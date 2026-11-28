@@ -923,10 +923,11 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
     assertEquals(1, smartFitCalls)
 
-    // Quick filter UI was cleanly removed in v1.7
+    // Quick filter UI was cleanly removed in v1.7; 7d Ratings pill moved exclusively to Engine/Settings
     composeTestRule.onNodeWithTag("timeline_filter_toggle_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("timeline_type_filter_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("timeline_filter_chip_reminders").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("rating_catch_up_pill").assertDoesNotExist()
 
     // Both timed and 0m reminder tasks render directly on the timeline
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Focus Sprint"))
@@ -1595,6 +1596,25 @@ class TaskModalBottomSheetUiTest {
     org.junit.Assert.assertTrue("Backup Vault must appear above DND ($backupTop < $dndTop)", backupTop < dndTop)
     org.junit.Assert.assertTrue("DND must appear above Battery ($dndTop < $batteryTop)", dndTop < batteryTop)
     org.junit.Assert.assertTrue("Battery must appear above Exact Alarm ($batteryTop < $alarmTop)", batteryTop < alarmTop)
+  }
+
+  @Test
+  fun `settingsScreen exposes settings_rating_catch_up_pill and opens 7d rating catch-up sheet`() {
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          pendingCatchUpCount = 2
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("settings_rating_catch_up_pill")
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("rating_catch_up_sheet").assertIsDisplayed()
   }
 }
 

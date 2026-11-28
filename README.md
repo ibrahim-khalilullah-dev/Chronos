@@ -6,10 +6,10 @@
 
 <div align="center">
   <br/>
-  <a href="https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download-v1.9%20APK%20(GitHub%20Releases)-10B981?style=for-the-badge&logo=android&logoColor=white&labelColor=0B0E14" height="54" alt="Download Chronos v1.9 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+  <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk" download="chronos.apk">
+    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v1.9 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v1.9 (<code>versionCode = 9</code>) • Recommended: <a href="https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk">GitHub Releases APK</a> or <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk">Direct chronos.apk</a> • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v1.9 (<code>versionCode = 9</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -23,7 +23,7 @@
 
 Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.8` installs directly in-place** without uninstalling or losing local routines.
 
-1. **Tap Download / `"Download anyway"`:** Download `chronos.apk` from [GitHub Releases (Recommended)](https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk) or the root [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk) link.
+1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk).
 2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
 3. **Tap `Install anyway` on Play Protect:** When Play Protect shows `"Play Protect hasn't seen an app from this developer before"`, tap **`Install anyway`** directly above the blue `Got it` button (**do NOT tap `Got it`**, as `Got it` cancels the installation).
 
@@ -31,7 +31,10 @@ Chronos is a 100% offline, self-signed APK distributed outside the Google Play S
 ```bash
 sha256sum chronos.apk
 ```
-Verify that the printed digest matches the release checksum published on the GitHub Release page before installing.
+Verify that the printed digest matches the `v1.9` SHA-256 checksum below before installing:
+```text
+PENDING_SHA256
+```
 
 ---
 

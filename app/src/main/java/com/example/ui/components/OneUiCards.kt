@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -111,6 +112,9 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.ZeroReminderBorderColor
 import com.example.ui.theme.ZeroReminderSubtleBrush
 import com.example.ui.theme.gradientBrushWithAlpha
+import com.example.ui.theme.ratingPillContainerColor
+import com.example.ui.theme.ratingPillTextColor
+import com.example.ui.theme.ratingScaleAccentColor
 
 fun isTaskActiveAt(task: RoutineTask, currentMinute: Int, isToday: Boolean = true): Boolean {
   if (!isToday || currentMinute < 0) return false
@@ -249,8 +253,8 @@ fun TaskCompletionRatingBar(
           } else {
             Surface(
               shape = RoundedCornerShape(8.dp),
-              color = Color(0xFF334155).copy(alpha = 0.45f),
-              border = BorderStroke(1.dp, Color(0xFF475569).copy(alpha = 0.6f)),
+              color = lerp(Color(0xFF0B0E14), Color(0xFF64748B), 0.30f),
+              border = BorderStroke(1.dp, Color(0xFF94A3B8).copy(alpha = 0.55f)),
               modifier = Modifier.testTag("rating_locked_badge_${task.id}")
             ) {
               Row(
@@ -260,7 +264,7 @@ fun TaskCompletionRatingBar(
                 Icon(
                   imageVector = Icons.Default.Lock,
                   contentDescription = "Locked Rating",
-                  tint = Color(0xFF94A3B8),
+                  tint = Color(0xFFCBD5E1),
                   modifier = Modifier.size(11.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -268,7 +272,7 @@ fun TaskCompletionRatingBar(
                   text = "Locked",
                   fontSize = 10.sp,
                   fontWeight = FontWeight.SemiBold,
-                  color = Color(0xFF94A3B8)
+                  color = Color(0xFFCBD5E1)
                 )
               }
             }
@@ -312,6 +316,7 @@ fun TaskCompletionRatingBar(
         ) {
           percentages.forEach { pct ->
             val isCurrent = activeRating == pct
+            val scaleAccent = ratingScaleAccentColor(pct)
             Surface(
               onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -321,10 +326,10 @@ fun TaskCompletionRatingBar(
                 pendingPct = null
               },
               shape = RoundedCornerShape(10.dp),
-              color = if (isCurrent) Color(0xFF10B981).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+              color = ratingPillContainerColor(pct, isCurrent),
               border = BorderStroke(
                 width = if (isCurrent) 1.5.dp else 1.dp,
-                color = if (isCurrent) Color(0xFF10B981) else Color.White.copy(alpha = 0.15f)
+                color = scaleAccent.copy(alpha = if (isCurrent) 0.95f else 0.50f)
               ),
               modifier = Modifier
                 .weight(1f)
@@ -339,7 +344,7 @@ fun TaskCompletionRatingBar(
                   text = "$pct%",
                   fontSize = 11.sp,
                   fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = if (isCurrent) Color(0xFF10B981) else TextPrimary
+                  color = ratingPillTextColor(pct, isCurrent)
                 )
               }
             }
@@ -361,15 +366,15 @@ fun TaskCompletionRatingBar(
           if (windowState == RatingWindowState.SINGLE_RATE_FINAL_7D) {
             Surface(
               shape = RoundedCornerShape(6.dp),
-              color = WarningAmber.copy(alpha = 0.15f),
-              border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
+              color = lerp(Color(0xFF0B0E14), WarningAmber, 0.26f),
+              border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
               modifier = Modifier.testTag("single_rate_hint_${task.id}")
             ) {
               Text(
                 text = "1x Final • Locks",
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                color = WarningAmber,
+                color = lerp(WarningAmber, Color.White, 0.40f),
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
               )
             }
@@ -385,6 +390,7 @@ fun TaskCompletionRatingBar(
         ) {
           percentages.forEach { pct ->
             val isPending = pendingPct == pct
+            val scaleAccent = ratingScaleAccentColor(pct)
             Surface(
               onClick = {
                 if (isPending) {
@@ -399,10 +405,10 @@ fun TaskCompletionRatingBar(
                 }
               },
               shape = RoundedCornerShape(10.dp),
-              color = if (isPending) Color(0xFF10B981).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+              color = ratingPillContainerColor(pct, isPending),
               border = BorderStroke(
                 width = if (isPending) 1.5.dp else 1.dp,
-                color = if (isPending) Color(0xFF10B981) else Color.White.copy(alpha = 0.15f)
+                color = scaleAccent.copy(alpha = if (isPending) 0.95f else 0.50f)
               ),
               modifier = Modifier
                 .weight(1f)
@@ -417,7 +423,7 @@ fun TaskCompletionRatingBar(
                   text = if (isPending) "Save ✓" else "$pct%",
                   fontSize = 11.sp,
                   fontWeight = if (isPending) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = if (isPending) Color(0xFF10B981) else TextPrimary
+                  color = ratingPillTextColor(pct, isPending)
                 )
               }
             }
@@ -1031,9 +1037,9 @@ fun DynamicTaskCard(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(domainStyle.accentColor.copy(alpha = 0.14f))
+                .background(domainStyle.containerColor(false))
                 .border(
-                  BorderStroke(1.dp, domainStyle.accentColor.copy(alpha = 0.35f)),
+                  BorderStroke(1.dp, domainStyle.borderColor(false)),
                   RoundedCornerShape(6.dp)
                 )
                 .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1041,7 +1047,7 @@ fun DynamicTaskCard(
             ) {
               Text(
                 text = "${domainStyle.icon} ${domainStyle.title}",
-                color = domainStyle.accentColor,
+                color = domainStyle.textColor(false),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1

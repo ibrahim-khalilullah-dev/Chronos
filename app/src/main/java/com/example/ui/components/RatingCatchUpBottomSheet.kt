@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -241,10 +242,10 @@ fun RatingCatchUpBottomSheet(
             filterUnratedOnly = false
           },
           shape = RoundedCornerShape(12.dp),
-          color = if (allSelected) Color(0xFF3B82F6).copy(alpha = 0.2f) else OneUiSurfaceElevated,
+          color = lerp(Color(0xFF0B0E14), Color(0xFF3B82F6), if (allSelected) 0.34f else 0.16f),
           border = BorderStroke(
-            width = 1.dp,
-            color = if (allSelected) Color(0xFF3B82F6) else OneUiBorder
+            width = if (allSelected) 1.5.dp else 1.dp,
+            color = Color(0xFF3B82F6).copy(alpha = if (allSelected) 0.9f else 0.42f)
           ),
           modifier = Modifier
             .weight(1f)
@@ -256,7 +257,7 @@ fun RatingCatchUpBottomSheet(
               text = "All (${eligibleOccurrences.size})",
               fontSize = 12.sp,
               fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (allSelected) Color(0xFF93C5FD) else TextSecondary
+              color = lerp(Color(0xFF3B82F6), Color.White, if (allSelected) 0.52f else 0.36f)
             )
           }
         }
@@ -268,10 +269,10 @@ fun RatingCatchUpBottomSheet(
             filterUnratedOnly = true
           },
           shape = RoundedCornerShape(12.dp),
-          color = if (unratedSelected) Color(0xFFFBBF24).copy(alpha = 0.2f) else OneUiSurfaceElevated,
+          color = lerp(Color(0xFF0B0E14), Color(0xFFFBBF24), if (unratedSelected) 0.34f else 0.16f),
           border = BorderStroke(
-            width = 1.dp,
-            color = if (unratedSelected) Color(0xFFFBBF24) else OneUiBorder
+            width = if (unratedSelected) 1.5.dp else 1.dp,
+            color = Color(0xFFFBBF24).copy(alpha = if (unratedSelected) 0.9f else 0.42f)
           ),
           modifier = Modifier
             .weight(1f)
@@ -283,7 +284,7 @@ fun RatingCatchUpBottomSheet(
               text = "Unrated ($unratedCount)",
               fontSize = 12.sp,
               fontWeight = if (unratedSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (unratedSelected) Color(0xFFFDE68A) else TextSecondary
+              color = lerp(Color(0xFFFBBF24), Color.White, if (unratedSelected) 0.52f else 0.36f)
             )
           }
         }
@@ -436,14 +437,45 @@ fun RatingCatchUpBottomSheet(
                         Box(
                           modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(lerp(Color(0xFF0B0E14), Color(0xFF38BDF8), 0.18f))
+                            .border(BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f)), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                           Text(
                             text = if (occ.durationMinutes <= 0) "Alert Only" else syntheticTask.formattedDuration,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = Color(0xFFBAE6FD)
+                          )
+                        }
+                        val statusLabel: String
+                        val statusAccent: Color
+                        when (windowState) {
+                          RatingWindowState.EDITABLE_24H -> {
+                            statusLabel = "Editable"
+                            statusAccent = Color(0xFF10B981)
+                          }
+                          RatingWindowState.SINGLE_RATE_FINAL_7D -> {
+                            statusLabel = "1x Final"
+                            statusAccent = WarningAmber
+                          }
+                          RatingWindowState.LOCKED, RatingWindowState.EXPIRED -> {
+                            statusLabel = "🔒 Locked"
+                            statusAccent = Color(0xFF94A3B8)
+                          }
+                        }
+                        Box(
+                          modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(lerp(Color(0xFF0B0E14), statusAccent, 0.24f))
+                            .border(BorderStroke(1.dp, statusAccent.copy(alpha = 0.55f)), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                          Text(
+                            text = statusLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = lerp(statusAccent, Color.White, 0.38f)
                           )
                         }
                       }
@@ -454,13 +486,13 @@ fun RatingCatchUpBottomSheet(
                     Box(
                       modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(domainStyle.accentColor.copy(alpha = 0.14f))
-                        .border(BorderStroke(1.dp, domainStyle.accentColor.copy(alpha = 0.35f)), RoundedCornerShape(8.dp))
+                        .background(domainStyle.containerColor(false))
+                        .border(BorderStroke(1.dp, domainStyle.borderColor(false)), RoundedCornerShape(8.dp))
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                       Text(
                         text = "${domainStyle.icon} ${domainStyle.title}",
-                        color = domainStyle.accentColor,
+                        color = domainStyle.textColor(false),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                       )

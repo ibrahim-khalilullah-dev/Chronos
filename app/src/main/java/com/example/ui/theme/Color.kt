@@ -3,6 +3,7 @@ package com.example.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.example.model.RoutineTask
 import com.example.model.TaskType
 import com.example.model.WorkloadTier
@@ -105,7 +106,30 @@ data class DomainStyle(
   val analyticsName: String,
   val defaultTaskName: String,
   val accentColor: Color
-)
+) {
+  fun containerColor(selected: Boolean = false): Color =
+    lerp(Color(0xFF0B0E14), accentColor, if (selected) 0.38f else 0.24f)
+
+  fun borderColor(selected: Boolean = false): Color =
+    accentColor.copy(alpha = if (selected) 0.95f else 0.55f)
+
+  fun textColor(selected: Boolean = false): Color =
+    lerp(accentColor, Color.White, if (selected) 0.50f else 0.36f)
+}
+
+fun ratingScaleAccentColor(pct: Int): Color = when {
+  pct <= 0 -> Color(0xFFF43F5E)
+  pct <= 25 -> Color(0xFFF97316)
+  pct <= 50 -> Color(0xFFF59E0B)
+  pct <= 75 -> Color(0xFF0EA5E9)
+  else -> Color(0xFF10B981)
+}
+
+fun ratingPillContainerColor(pct: Int, highlighted: Boolean): Color =
+  lerp(Color(0xFF0B0E14), ratingScaleAccentColor(pct), if (highlighted) 0.38f else 0.22f)
+
+fun ratingPillTextColor(pct: Int, highlighted: Boolean): Color =
+  lerp(ratingScaleAccentColor(pct), Color.White, if (highlighted) 0.50f else 0.38f)
 
 object RoutineDomainPalette {
   val domains: List<DomainStyle> = listOf(

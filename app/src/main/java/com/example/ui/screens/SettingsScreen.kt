@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -638,10 +639,18 @@ fun SettingsScreen(
           Surface(
             onClick = { showRatingCatchUpSheet = true },
             shape = RoundedCornerShape(12.dp),
-            color = if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.16f) else Color(0xFF161B26),
+            color = if (pendingCatchUpCount > 0) {
+              Color(0xFFFBBF24).copy(alpha = 0.16f)
+            } else {
+              lerp(Color(0xFF0B0E14), Color(0xFF38BDF8), 0.18f)
+            },
             border = BorderStroke(
               1.dp,
-              if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.55f) else Color(0xFF1F2637)
+              if (pendingCatchUpCount > 0) {
+                Color(0xFFFBBF24).copy(alpha = 0.55f)
+              } else {
+                Color(0xFF38BDF8).copy(alpha = 0.45f)
+              }
             ),
             modifier = Modifier.testTag("settings_rating_catch_up_pill")
           ) {
@@ -660,7 +669,7 @@ fun SettingsScreen(
                 text = if (pendingCatchUpCount > 0) "7d Ratings ($pendingCatchUpCount)" else "7d Ratings",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (pendingCatchUpCount > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1)
+                color = if (pendingCatchUpCount > 0) Color(0xFFFDE68A) else Color(0xFFBAE6FD)
               )
             }
           }
@@ -2260,7 +2269,7 @@ fun SettingsScreen(
           Column(modifier = Modifier.fillMaxWidth()) {
             filteredOverviewTasks.forEachIndexed { index, task ->
               key("${task.id}_$index") {
-                val cat = resolveTaskCategory(task)
+                val domainStyle = RoutineDomainPalette.forTask(task)
                 val isPaused = task.isCurrentlyPaused(dayEvalMillis)
                 val isSlot1 = task.slotNumber == 1
                 val isAnchorTask = task.slotNumber != null ||
@@ -2403,20 +2412,20 @@ fun SettingsScreen(
 
                     Surface(
                       shape = RoundedCornerShape(8.dp),
-                      color = cat.color.copy(alpha = 0.14f),
-                      border = BorderStroke(1.dp, cat.color.copy(alpha = 0.35f))
+                      color = domainStyle.containerColor(false),
+                      border = BorderStroke(1.dp, domainStyle.borderColor(false))
                     ) {
                       Row(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                       ) {
-                        Text(text = cat.icon, fontSize = 10.sp)
+                        Text(text = domainStyle.icon, fontSize = 10.sp)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                          text = cat.name,
+                          text = domainStyle.analyticsName,
                           fontSize = 10.5.sp,
                           fontWeight = FontWeight.SemiBold,
-                          color = cat.color,
+                          color = domainStyle.textColor(false),
                           maxLines = 1
                         )
                       }

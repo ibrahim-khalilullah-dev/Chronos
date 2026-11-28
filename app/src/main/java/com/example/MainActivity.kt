@@ -439,12 +439,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               viewModel.requestBatteryOptimizationExemption()
               viewModel.refreshPermissions()
             },
-            taskRatingHistory = taskRatingHistory,
-            completedOccurrences7d = completedOccurrences7d,
-            pendingCatchUpCount = pendingCatchUpCount,
-            onRateOccurrence = { occ, pct ->
-              viewModel.recordOccurrenceRating(occ, pct)
-            }
+            taskRatingHistory = taskRatingHistory
           )
         }
 

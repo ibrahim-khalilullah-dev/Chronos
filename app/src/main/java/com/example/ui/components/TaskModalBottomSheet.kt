@@ -1612,16 +1612,17 @@ fun TaskModalBottomSheet(
             )
 
             // Interactive Category Pill Dropdown
+            val domainStyle = RoutineDomainPalette.forId(selectedCategory.id)
             Surface(
               modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
                 .border(
-                  BorderStroke(1.dp, selectedCategory.accentColor.copy(alpha = 0.45f)),
+                  BorderStroke(1.2.dp, domainStyle.borderColor(selected = true)),
                   RoundedCornerShape(20.dp)
                 )
                 .clickable { showCategoryGridModal = true }
                 .testTag("category_selector_card"),
-              color = selectedCategory.accentColor.copy(alpha = 0.14f)
+              color = domainStyle.containerColor(selected = false)
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1633,13 +1634,13 @@ fun TaskModalBottomSheet(
                   text = selectedCategory.title,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold,
-                  color = selectedCategory.accentColor
+                  color = domainStyle.textColor(selected = true)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                   imageVector = Icons.Default.KeyboardArrowDown,
                   contentDescription = null,
-                  tint = selectedCategory.accentColor.copy(alpha = 0.85f),
+                  tint = domainStyle.textColor(selected = true),
                   modifier = Modifier.size(14.dp)
                 )
               }
@@ -2661,6 +2662,7 @@ fun TaskModalBottomSheet(
             ) {
               pair.forEach { cat ->
                 val isSelected = selectedCategory.id == cat.id
+                val domainStyle = RoutineDomainPalette.forId(cat.id)
                 Surface(
                   modifier = Modifier
                     .weight(1f)
@@ -2668,7 +2670,7 @@ fun TaskModalBottomSheet(
                     .border(
                       BorderStroke(
                         if (isSelected) 1.5.dp else 1.dp,
-                        if (isSelected) cat.accentColor else cat.accentColor.copy(alpha = 0.25f)
+                        domainStyle.borderColor(selected = isSelected)
                       ),
                       RoundedCornerShape(14.dp)
                     )
@@ -2676,7 +2678,7 @@ fun TaskModalBottomSheet(
                       selectedCategory = cat
                       showCategoryGridModal = false
                     },
-                  color = if (isSelected) cat.accentColor.copy(alpha = 0.18f) else Color(0xFF0F141E)
+                  color = domainStyle.containerColor(selected = isSelected)
                 ) {
                   Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -2686,7 +2688,7 @@ fun TaskModalBottomSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                       text = cat.title,
-                      color = if (isSelected) cat.accentColor else Color(0xFFF1F5F9),
+                      color = domainStyle.textColor(selected = isSelected),
                       fontSize = 11.5.sp,
                       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                       maxLines = 2,
