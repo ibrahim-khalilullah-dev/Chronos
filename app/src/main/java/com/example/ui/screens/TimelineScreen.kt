@@ -47,10 +47,11 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BackupSyncState
 import com.example.engine.ScheduleImpactItem
 import com.example.engine.ScheduleResult
 import com.example.engine.SchedulerEngine
@@ -121,6 +123,8 @@ import com.example.engine.VerticalDropTarget
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskType
+import com.example.model.WorkloadTier
+import com.example.model.currentLocalDateIso
 import com.example.service.ActiveAutomationState
 import com.example.service.AutomationManager
 import com.example.ui.TimelineSortMode
@@ -144,6 +148,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.workloadAccentColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -193,6 +198,17 @@ fun TimelineScreen(
   onCompactAndRescueSchedule: ((onNoChanges: () -> Unit) -> Unit)? = null,
   hasSmartAutoPlaceCandidate: Boolean = false,
   onSmartAutoPlace: ((onNoChanges: () -> Unit) -> Unit)? = null,
+  todayDateKey: String = currentLocalDateIso(),
+  hasBackupStoragePermission: Boolean = true,
+  backupSyncState: BackupSyncState = BackupSyncState.IDENTICAL,
+  isHomeBackupSkipped: Boolean = true,
+  isBatteryOptimizationIgnored: Boolean = true,
+  weeklyWorkloads: Map<RoutineDay, WorkloadTier> = emptyMap(),
+  onRequestBackupStoragePermission: () -> Unit = {},
+  onRestoreBackupNow: () -> Unit = {},
+  onTriggerBackupNow: () -> Unit = {},
+  onSkipHomeBackup: () -> Unit = {},
+  onRequestBatteryOptimization: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -220,53 +236,26 @@ fun TimelineScreen(
   // State for Confirmation Dialog (Requirement 1: Safe Delete)
   var taskToDeleteConfirm by remember { mutableStateOf<RoutineTask?>(null) }
 
-  // Timeline Type & Category Filters (embedded inside Daily Timeline section header so headerItemsOffset stays unchanged)
-  var timelineTypeFilter by remember { mutableStateOf("all") }
-  var timelineCategoryFilter by remember { mutableStateOf("all") }
-  var isTimelineFilterExpanded by remember { mutableStateOf(false) }
-
-  val timelineCategoryOptions = remember(scheduleResult.scheduledTasks) {
-    scheduleResult.scheduledTasks
-      .map { resolveTaskCategory(it) }
-      .distinctBy { it.id }
-      .sortedBy { it.name }
+  val freeGapsBeforeTaskId = remember(scheduleResult.scheduledTasks) {
+    SchedulerEngine.computeTimelineFreeGaps(scheduleResult.scheduledTasks)
   }
 
-  LaunchedEffect(timelineCategoryOptions) {
-    if (timelineCategoryFilter != "all" && timelineCategoryOptions.none { it.id == timelineCategoryFilter }) {
-      timelineCategoryFilter = "all"
-    }
-  }
-
-  val displayedTasks = remember(scheduleResult.scheduledTasks, timelineTypeFilter, timelineCategoryFilter) {
-    scheduleResult.scheduledTasks.filter { task ->
-      val typeMatches = when (timelineTypeFilter) {
-        "anchors" -> task.type != TaskType.DYNAMIC
-        "dynamic" -> task.type == TaskType.DYNAMIC
-        "reminders" -> task.type == TaskType.DYNAMIC && task.durationMinutes <= 0
-        else -> true
-      }
-      val catMatches = timelineCategoryFilter == "all" || resolveTaskCategory(task).id == timelineCategoryFilter
-      typeMatches && catMatches
-    }
-  }
-
-  val freeGapsBeforeTaskId = remember(displayedTasks) {
-    SchedulerEngine.computeTimelineFreeGaps(displayedTasks)
-  }
+  val showBackupOnboardingStep = !isHomeBackupSkipped &&
+    (!hasBackupStoragePermission || backupSyncState != BackupSyncState.IDENTICAL)
+  val showOnboardingCard = !isDndGranted || showBackupOnboardingStep || !isBatteryOptimizationIgnored
 
   // Header offset in LazyColumn items:
   // Item 0: OneUiHeader
-  // Item 1 (if !isDndGranted): DndPermissionBanner
-  // Item: Section Title "Daily Timeline & Anchors" + collapsible filter chips
-  val headerItemsOffset = 1 + (if (!isDndGranted) 1 else 0) + 1
+  // Item 1 (if showOnboardingCard): HomeOnboardingCard
+  // Item: Section Title "Daily Timeline & Anchors"
+  val headerItemsOffset = 1 + (if (showOnboardingCard) 1 else 0) + 1
 
   // Real-time active running task (strictly evaluated only when viewing today)
-  val activeTaskIndex = remember(displayedTasks, currentMinute, isToday) {
+  val activeTaskIndex = remember(scheduleResult.scheduledTasks, currentMinute, isToday) {
     if (!isToday) {
       -1
     } else {
-      displayedTasks.indexOfFirst {
+      scheduleResult.scheduledTasks.indexOfFirst {
         isTaskActiveAt(it, currentMinute, isToday = true)
       }
     }
@@ -336,7 +325,7 @@ fun TimelineScreen(
   var optimalToastCounter by remember { mutableIntStateOf(0) }
   var showImpactDialog by remember { mutableStateOf(false) }
 
-  val latestScheduledTasks by rememberUpdatedState(displayedTasks)
+  val latestScheduledTasks by rememberUpdatedState(scheduleResult.scheduledTasks)
   val latestAnchors by rememberUpdatedState(anchors)
   val latestActiveDay by rememberUpdatedState(activeDay)
   val latestHeaderOffset by rememberUpdatedState(headerItemsOffset)
@@ -955,7 +944,7 @@ fun TimelineScreen(
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(OneUiBackground)
+      .background(Color.Transparent)
       .statusBarsPadding()
       .onGloballyPositioned { coords ->
         outerBoxTopInRootPx = coords.positionInRoot().y
@@ -1011,173 +1000,75 @@ fun TimelineScreen(
           onOpenTrashBin = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onOpenTrashBin()
-          }
+          },
+          weeklyWorkloads = weeklyWorkloads
         )
       }
 
-      // DND Permission Alert Banner
-      if (!isDndGranted) {
+      // Single Sequential Permission & Backup Onboarding Card (DND -> Backup -> Battery)
+      if (showOnboardingCard) {
         item {
-          DndPermissionBanner(
-            onOpenSettings = {
+          HomeOnboardingCard(
+            isDndGranted = isDndGranted,
+            hasBackupStoragePermission = hasBackupStoragePermission,
+            backupSyncState = backupSyncState,
+            isHomeBackupSkipped = isHomeBackupSkipped,
+            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+            onOpenDndSettings = {
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               AutomationManager.openDndSettings(context)
               onRefreshDndPermission()
+            },
+            onRequestBackupStorage = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              onRequestBackupStoragePermission()
+            },
+            onRestoreBackup = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              onRestoreBackupNow()
+            },
+            onBackupNow = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              onTriggerBackupNow()
+            },
+            onSkipBackup = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onSkipHomeBackup()
+            },
+            onRequestBatteryOptimization = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              onRequestBatteryOptimization()
             }
           )
         }
       }
 
-      // Section Title: Daily Timeline & Filters
+      // Section Title: Daily Timeline & Anchors
       item {
-        val hasActiveTimelineFilter = timelineTypeFilter != "all" || timelineCategoryFilter != "all"
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Text(
-              text = "Daily Timeline & Anchors",
-              fontSize = 17.sp,
-              fontWeight = FontWeight.Bold,
-              color = TextPrimary
-            )
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (hasActiveTimelineFilter || isTimelineFilterExpanded) CyanAccent.copy(alpha = 0.16f) else OneUiSurfaceElevated,
-                border = BorderStroke(
-                  1.dp,
-                  if (hasActiveTimelineFilter || isTimelineFilterExpanded) CyanAccent.copy(alpha = 0.55f) else OneUiBorder
-                ),
-                modifier = Modifier
-                  .clip(RoundedCornerShape(10.dp))
-                  .clickable { isTimelineFilterExpanded = !isTimelineFilterExpanded }
-                  .testTag("timeline_filter_toggle_button")
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.FilterList,
-                    contentDescription = "Filter Timeline",
-                    tint = if (hasActiveTimelineFilter || isTimelineFilterExpanded) CyanAccent else TextSecondary,
-                    modifier = Modifier.size(13.dp)
-                  )
-                  Text(
-                    text = if (hasActiveTimelineFilter) "Filtered" else "Filter",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (hasActiveTimelineFilter || isTimelineFilterExpanded) CyanAccent else TextSecondary
-                  )
-                }
-              }
-              Text(
-                text = "${scheduleResult.totalScheduledMinutes / 60}h ${scheduleResult.totalScheduledMinutes % 60}m active",
-                fontSize = 12.sp,
-                color = TextSecondary
-              )
-            }
-          }
-
-          AnimatedVisibility(visible = isTimelineFilterExpanded || hasActiveTimelineFilter) {
-            Column(
-              modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              val typeOptions = listOf(
-                "all" to "All (${scheduleResult.scheduledTasks.size})",
-                "anchors" to "Anchors (${scheduleResult.scheduledTasks.count { it.type != TaskType.DYNAMIC }})",
-                "dynamic" to "Dynamic (${scheduleResult.scheduledTasks.count { it.type == TaskType.DYNAMIC }})",
-                "reminders" to "🔔 Reminders (${scheduleResult.scheduledTasks.count { it.type == TaskType.DYNAMIC && it.durationMinutes <= 0 }})"
-              )
-              LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().testTag("timeline_type_filter_row")
-              ) {
-                items(typeOptions, key = { it.first }) { (typeKey, label) ->
-                  val isSel = timelineTypeFilter == typeKey
-                  Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSel) CyanAccent.copy(alpha = 0.18f) else OneUiSurfaceElevated,
-                    border = BorderStroke(1.dp, if (isSel) CyanAccent else OneUiBorder),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(10.dp))
-                      .clickable { timelineTypeFilter = typeKey }
-                      .testTag("timeline_filter_chip_$typeKey")
-                  ) {
-                    Text(
-                      text = label,
-                      fontSize = 11.sp,
-                      fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                      color = if (isSel) CyanAccent else TextSecondary,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                  }
-                }
-              }
-
-              if (timelineCategoryOptions.size > 1) {
-                LazyRow(
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  modifier = Modifier.fillMaxWidth().testTag("timeline_category_filter_row")
-                ) {
-                  item {
-                    val isAllCat = timelineCategoryFilter == "all"
-                    Surface(
-                      shape = RoundedCornerShape(10.dp),
-                      color = if (isAllCat) SuccessGreen.copy(alpha = 0.18f) else OneUiSurfaceElevated,
-                      border = BorderStroke(1.dp, if (isAllCat) SuccessGreen else OneUiBorder),
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { timelineCategoryFilter = "all" }
-                        .testTag("timeline_filter_cat_all")
-                    ) {
-                      Text(
-                        text = "All Categories",
-                        fontSize = 11.sp,
-                        fontWeight = if (isAllCat) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isAllCat) SuccessGreen else TextSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                      )
-                    }
-                  }
-                  items(timelineCategoryOptions, key = { it.id }) { cat ->
-                    val isCatSel = timelineCategoryFilter == cat.id
-                    Surface(
-                      shape = RoundedCornerShape(10.dp),
-                      color = if (isCatSel) cat.color.copy(alpha = 0.2f) else OneUiSurfaceElevated,
-                      border = BorderStroke(1.dp, if (isCatSel) cat.color else OneUiBorder),
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { timelineCategoryFilter = cat.id }
-                        .testTag("timeline_filter_cat_${cat.id}")
-                    ) {
-                      Text(
-                        text = "${cat.icon} ${cat.name}",
-                        fontSize = 11.sp,
-                        fontWeight = if (isCatSel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isCatSel) cat.color else TextSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "Daily Timeline & Anchors",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
+          )
+          Text(
+            text = "${scheduleResult.totalScheduledMinutes / 60}h ${scheduleResult.totalScheduledMinutes % 60}m active",
+            fontSize = 12.sp,
+            color = TextSecondary
+          )
         }
       }
 
       // Scheduled items: 7 Anchors and fitted Dynamic Tasks
       itemsIndexed(
-        items = displayedTasks,
+        items = scheduleResult.scheduledTasks,
         key = { _, task -> task.id }
       ) { index, task ->
         val activeDrag = draggedTask
@@ -1188,9 +1079,9 @@ fun TimelineScreen(
         val targetCardHeightDp = with(density) { draggedCardHeightPx.coerceAtLeast(0).toDp() }
         val isDropBeforeThisItem = isVerticalDropActive && hoveredDrop != null && hoveredDrop.splitIndex == index
         val isDropAtEndAfterLastItem = isVerticalDropActive &&
-          index == displayedTasks.lastIndex &&
+          index == scheduleResult.scheduledTasks.lastIndex &&
           hoveredDrop != null &&
-          hoveredDrop.splitIndex == displayedTasks.size
+          hoveredDrop.splitIndex == scheduleResult.scheduledTasks.size
 
         fun liveTaskFor(t: RoutineTask): RoutineTask {
           return if (isHorizontalScrubActive && activeDrag?.id == t.id) {
@@ -1266,6 +1157,7 @@ fun TimelineScreen(
                 sleepDurationMinutes = sleepDurationMinutes,
                 currentMinute = cardCurrentMinute,
                 isToday = isToday,
+                todayDateKey = todayDateKey,
                 isCompleted = isCardCompleted,
                 onQuickAdjust = { delta ->
                   liveCurrentTask.slotNumber?.let { slot -> onQuickAdjustAnchor(slot, delta) }
@@ -1282,6 +1174,7 @@ fun TimelineScreen(
                 task = liveCurrentTask,
                 currentMinute = cardCurrentMinute,
                 isToday = isToday,
+                todayDateKey = todayDateKey,
                 isCompleted = isCardCompleted,
                 isDragging = isScrubbingThisCard,
                 isDragSourceGhost = isGhostSource,
@@ -1298,10 +1191,10 @@ fun TimelineScreen(
 
           // Corner Stopwatch Free-Time Gap Pill (Right-aligned capsule, ignoring 0m Fixed Reminders so pins never invent/split free gaps)
           if (sortMode == TimelineSortMode.EARLIEST_START && liveCurrentTask.durationMinutes > 0) {
-            val nextTimedIndex = ((index + 1) until displayedTasks.size)
-              .firstOrNull { displayedTasks[it].durationMinutes > 0 }
+            val nextTimedIndex = ((index + 1) until scheduleResult.scheduledTasks.size)
+              .firstOrNull { scheduleResult.scheduledTasks[it].durationMinutes > 0 }
             if (nextTimedIndex != null) {
-              val nextRawTask = displayedTasks[nextTimedIndex]
+              val nextRawTask = scheduleResult.scheduledTasks[nextTimedIndex]
               val gapMinutes = if (isHorizontalScrubActive &&
                 (activeDrag?.id == task.id || activeDrag?.id == nextRawTask.id)
               ) {
@@ -1353,7 +1246,7 @@ fun TimelineScreen(
           }
 
           // Bottom Full-Sized Destination Drop Shadow Slot (expands cleanly below last item when splitIndex == scheduled.size)
-          if (index == displayedTasks.lastIndex) {
+          if (index == scheduleResult.scheduledTasks.lastIndex) {
             DestinationDropShadowSlot(
               visible = isDropAtEndAfterLastItem,
               targetCardHeightDp = targetCardHeightDp,
@@ -1365,7 +1258,7 @@ fun TimelineScreen(
               isBottomSlot = true,
               onSlotTopPositioned = { slotRootY ->
                 if (outerBoxTopInRootPx >= 0f) {
-                  openSlotSplitIndex = displayedTasks.size
+                  openSlotSplitIndex = scheduleResult.scheduledTasks.size
                   openSlotTopPx = slotRootY - outerBoxTopInRootPx
                 }
               }
@@ -1374,43 +1267,9 @@ fun TimelineScreen(
         }
       }
 
-      if (displayedTasks.isEmpty() && scheduleResult.scheduledTasks.isNotEmpty()) {
-        item {
-          Surface(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(22.dp))
-              .border(BorderStroke(1.dp, OneUiBorder), RoundedCornerShape(22.dp)),
-            color = OneUiSurfaceElevated
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(
-                text = "No timeline tasks match the active filter.",
-                color = TextSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.weight(1f)
-              )
-              TextButton(
-                onClick = {
-                  timelineTypeFilter = "all"
-                  timelineCategoryFilter = "all"
-                },
-                modifier = Modifier.testTag("timeline_filter_reset_button")
-              ) {
-                Text("Reset", color = CyanAccent, fontWeight = FontWeight.Bold)
-              }
-            }
-          }
-        }
-      }
-
       // Empty State for Dynamic Tasks
       val dynamicCount = scheduleResult.scheduledTasks.count { it.type == TaskType.DYNAMIC }
-      if (dynamicCount == 0 && timelineTypeFilter == "all" && timelineCategoryFilter == "all") {
+      if (dynamicCount == 0) {
         item {
           Surface(
             modifier = Modifier
@@ -1810,6 +1669,7 @@ fun TimelineScreen(
           task = displayFloatingTask,
           currentMinute = if (isFloatingActive) currentMinute else -1,
           isToday = isToday,
+          todayDateKey = todayDateKey,
           isCompleted = isFloatingCompleted,
           isDragging = settlingPhase != 2,
           onEditClick = {},
@@ -2246,7 +2106,8 @@ fun OneUiHeader(
   sortMode: TimelineSortMode,
   onSelectSortMode: (TimelineSortMode) -> Unit,
   onCompactAndRescue: (() -> Unit)? = null,
-  onOpenTrashBin: () -> Unit
+  onOpenTrashBin: () -> Unit,
+  weeklyWorkloads: Map<RoutineDay, WorkloadTier> = emptyMap()
 ) {
   val haptic = LocalHapticFeedback.current
   var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -2301,8 +2162,10 @@ fun OneUiHeader(
       items(RoutineDay.entries, key = { it.name }) { day ->
         val isRealToday = day == systemToday
         val isSelected = day == activeDay
+        val workloadTier = weeklyWorkloads[day] ?: WorkloadTier.NO_WORK
+        val workloadTint = workloadAccentColor(workloadTier)
 
-        // Visual Duality Styling
+        // Visual Duality Styling + Workload Accent Indicator
         val (pillBorder, pillBackground, pillTextColor) = when {
           isSelected && isRealToday -> Triple(
             BorderStroke(1.5.dp, Color(0xFF10B981)), // Emerald glow for active real today
@@ -2316,12 +2179,15 @@ fun OneUiHeader(
           )
           !isSelected && isRealToday -> Triple(
             BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)), // Subtle emerald for unselected real today
-            OneUiSurfaceElevated,
+            workloadTint.copy(alpha = 0.10f),
             Color(0xFFE2E8F0)
           )
           else -> Triple(
-            BorderStroke(1.dp, OneUiBorder),
-            OneUiSurfaceElevated,
+            BorderStroke(
+              1.dp,
+              if (workloadTier == WorkloadTier.NO_WORK) OneUiBorder else workloadTint.copy(alpha = 0.42f)
+            ),
+            if (workloadTier == WorkloadTier.NO_WORK) OneUiSurfaceElevated else workloadTint.copy(alpha = 0.10f),
             TextSecondary
           )
         }
@@ -2366,6 +2232,14 @@ fun OneUiHeader(
                   .size(6.dp)
                   .clip(CircleShape)
                   .background(Color(0xFFEF4444))
+              )
+            } else if (workloadTier != WorkloadTier.NO_WORK) {
+              Spacer(modifier = Modifier.width(5.dp))
+              Box(
+                modifier = Modifier
+                  .size(5.dp)
+                  .clip(CircleShape)
+                  .background(workloadTint)
               )
             }
           }
@@ -2514,7 +2388,7 @@ fun OneUiHeader(
         }
         val reminderPinFractions = remember(scheduledTasks) {
           scheduledTasks
-            .filter { it.type == TaskType.DYNAMIC && it.durationMinutes <= 0 }
+            .filter { it.durationMinutes <= 0 }
             .map { (it.startTimeMinute.coerceIn(0, 1439).toFloat() / 1440f) }
         }
         Canvas(
@@ -2707,60 +2581,238 @@ fun ActiveAutomationBanner(
 }
 
 @Composable
-fun DndPermissionBanner(
-  onOpenSettings: () -> Unit
+fun HomeOnboardingCard(
+  isDndGranted: Boolean,
+  hasBackupStoragePermission: Boolean,
+  backupSyncState: BackupSyncState,
+  isHomeBackupSkipped: Boolean,
+  isBatteryOptimizationIgnored: Boolean,
+  onOpenDndSettings: () -> Unit,
+  onRequestBackupStorage: () -> Unit,
+  onRestoreBackup: () -> Unit,
+  onBackupNow: () -> Unit,
+  onSkipBackup: () -> Unit,
+  onRequestBatteryOptimization: () -> Unit
 ) {
-  Surface(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(20.dp))
-      .border(BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)), RoundedCornerShape(20.dp)),
-    color = WarningAmber.copy(alpha = 0.12f)
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(
-        modifier = Modifier.weight(1f),
-        verticalAlignment = Alignment.CenterVertically
+  val showBackupStep = !isHomeBackupSkipped &&
+    (!hasBackupStoragePermission || backupSyncState != BackupSyncState.IDENTICAL)
+
+  when {
+    !isDndGranted -> {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(20.dp))
+          .border(BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)), RoundedCornerShape(20.dp))
+          .testTag("home_onboarding_card"),
+        color = WarningAmber.copy(alpha = 0.12f)
       ) {
-        Icon(
-          imageVector = Icons.Default.Security,
-          contentDescription = null,
-          tint = WarningAmber,
-          modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Text(
-            text = "DND Policy Access Needed",
-            color = WarningAmber,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
-          )
-          Text(
-            text = "Grant permission for automatic Do Not Disturb mode switching",
-            color = TextSecondary,
-            fontSize = 11.sp
-          )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.Security,
+              contentDescription = null,
+              tint = WarningAmber,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = "DND Policy Access Needed",
+                color = WarningAmber,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+              Text(
+                text = "Grant permission for automatic Do Not Disturb mode switching",
+                color = TextSecondary,
+                fontSize = 11.sp
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Button(
+            onClick = onOpenDndSettings,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("grant_dnd_permission_button")
+          ) {
+            Text("Enable", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
         }
       }
+    }
 
-      Button(
-        onClick = onOpenSettings,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = WarningAmber,
-          contentColor = Color.Black
-        ),
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = Modifier.testTag("grant_dnd_permission_button")
+    showBackupStep -> {
+      val isRestoreMode = hasBackupStoragePermission && backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
+      val accentColor = if (isRestoreMode) Color(0xFF38BDF8) else WarningAmber
+      val titleText = when {
+        !hasBackupStoragePermission -> "Backup Storage Access"
+        isRestoreMode -> "Previous Backup Found"
+        else -> "Sync Backup Vault"
+      }
+      val subtitleText = when {
+        !hasBackupStoragePermission -> "Allow storage access to sync Documents/Chronos backup"
+        isRestoreMode -> "Restore your saved routine & ratings from Documents"
+        else -> "Save your latest changes to the Documents backup"
+      }
+      val primaryLabel = when {
+        !hasBackupStoragePermission -> "Grant Access"
+        isRestoreMode -> "Restore"
+        else -> "Backup Now"
+      }
+      val primaryTag = when {
+        !hasBackupStoragePermission -> "grant_home_backup_storage_button"
+        isRestoreMode -> "home_restore_backup_button"
+        else -> "home_backup_now_button"
+      }
+      val primaryAction = when {
+        !hasBackupStoragePermission -> onRequestBackupStorage
+        isRestoreMode -> onRestoreBackup
+        else -> onBackupNow
+      }
+
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(20.dp))
+          .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)), RoundedCornerShape(20.dp))
+          .testTag("home_onboarding_card"),
+        color = accentColor.copy(alpha = 0.10f)
       ) {
-        Text("Enable", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.CloudDone,
+              contentDescription = null,
+              tint = accentColor,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = titleText,
+                color = accentColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+              Text(
+                text = subtitleText,
+                color = TextSecondary,
+                fontSize = 11.sp
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            TextButton(
+              onClick = onSkipBackup,
+              modifier = Modifier.testTag("skip_home_backup_button")
+            ) {
+              Text("Skip for now", color = TextSecondary, fontSize = 11.sp)
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Button(
+              onClick = primaryAction,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = accentColor,
+                contentColor = Color.Black
+              ),
+              shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag(primaryTag)
+            ) {
+              Text(primaryLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    }
+
+    !isBatteryOptimizationIgnored -> {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(20.dp))
+          .border(BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)), RoundedCornerShape(20.dp))
+          .testTag("home_onboarding_card"),
+        color = WarningAmber.copy(alpha = 0.12f)
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.BatteryChargingFull,
+              contentDescription = null,
+              tint = WarningAmber,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = "Battery Optimization Active",
+                color = WarningAmber,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+              Text(
+                text = "Allow unrestricted background alarms for exact schedules",
+                color = TextSecondary,
+                fontSize = 11.sp
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Button(
+            onClick = onRequestBatteryOptimization,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("home_whitelist_battery_button")
+          ) {
+            Text("Whitelist", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+        }
       }
     }
   }

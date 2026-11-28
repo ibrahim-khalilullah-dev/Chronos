@@ -157,7 +157,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XII • OFFICIAL ARCHITECTURAL SPECIFICATION (v1.6)",
+              text = "VOL. XIV • OFFICIAL ARCHITECTURAL SPECIFICATION (v1.8)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -207,7 +207,7 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-          text = "An authoritative engineering specification on zero-encroachment anchors, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, Alarm-stream TTS with hardware-button stop, and zero-lag 4GB RAM optimization.",
+          text = "An authoritative engineering specification on zero-encroachment anchors, 0m point-alert reminders, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, AutomaticZenRule system DND labeling, Alarm-stream TTS with hardware-button stop, and Android 7–16 4-state smart-diff SHA-256 backup vaults.",
           fontSize = 12.sp,
           fontStyle = FontStyle.Italic,
           color = Color(0xFF94A3B8),
@@ -300,7 +300,7 @@ fun ChronosArchitectureGuideSheet(
           Spacer(modifier = Modifier.height(10.dp))
 
           Text(
-            text = "All 7 Anchors—including Slot 1 (Sleep) and Slot 5 (Elastic Buffer)—support configurable 0–25m Auto DND Delay timers.",
+            text = "All 7 Anchors—including Slot 1 (Sleep 0m–12h) and Slot 5 (Auto-Span or 0m Point Alert)—support 0m Alert-Only mode as well as configurable 0–25m Auto DND Delay timers for timed blocks.",
             color = TextTertiary,
             fontSize = 11.sp,
             lineHeight = 15.sp
@@ -350,10 +350,10 @@ fun ChronosArchitectureGuideSheet(
           accentColor = ElasticGradientStart
         ) {
           Text(
-            text = "Slot 5 functions as an accordion buffer mathematically calibrated to bridge the exact duration between Slot 4 (Asr End) and Slot 6 (Maghrib Start):\n\n" +
-              "• Dynamic Recalculation: When Slot 4 or Slot 6 moves, Slot 5 automatically stretches or contracts to absorb routine drift without shifting surrounding dynamic tasks.\n" +
-              "• Protected 15-Minute Floor: Slot 5 can never be compressed below 15 minutes under routine expansion, guaranteeing physiological decompression time.\n" +
-              "• Full Hardware Alert Persistence & Weekly Recurrence: Slot 5 persists custom phone ringtones, sound alert & voice toggles, voice volume, haptic pulse, and 0–25m Auto DND Delay alongside its granular 7-day recurrence selector (Saturday–Friday). When deactivated on any designated day, 100% of the Slot 4 → Slot 6 interval is liberated for dynamic tasks.",
+            text = "Slot 5 operates either as an elastic accordion buffer bridging Slot 4 (Asr End) to Slot 6 (Maghrib Start) or as a non-blocking 0m Point Alert reminder:\n\n" +
+              "• Auto-Span Elastic Mode: When Slot 4 or Slot 6 shifts, Slot 5 automatically stretches or contracts while maintaining its 15m protected safety floor.\n" +
+              "• 0m Point Alert Mode: Fires a transient voice/sound/haptic cue at Slot 4 End while leaving the entire Slot 4 → Slot 6 gap 100% open for dynamic tasks and disengaging Auto DND & End Voice.\n" +
+              "• Full Hardware Alert Persistence & Weekly Recurrence: Slot 5 persists custom ringtones, sound alert & voice toggles, voice volume, haptic pulse, and 0–25m Auto DND Delay alongside its granular 7-day recurrence selector (Saturday–Friday, including NONE).",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -421,11 +421,9 @@ fun ChronosArchitectureGuideSheet(
           accentColor = Color(0xFFF59E0B)
         ) {
           Text(
-            text = "In Settings, Chronos provides a non-destructive vacation and pause management engine with Day-of-Week & Type filters for every Anchor, Dynamic Task, and 0m Fixed Reminder (even when all routines are paused):\n\n" +
-              "• Pause for Today Only: Deactivates the task for the remainder of today; automatically resumes at midnight or cleanly on next cold launch after an overnight rollover via persistent epoch-day tracking.\n" +
-              "• Pause for N Days: Configurable day countdown (e.g. 5 days) that persists across app restarts and auto-reactivates on day N+1.\n" +
-              "• Pause Indefinitely: Keeps the task suspended indefinitely until manually resumed via a single tap.\n" +
-              "• Gap Liberation: Pausing any task opens up 100% of its scheduled interval as an available open gap for other tasks.",
+            text = "In the Engine tab (Routine Tasks Overview), Chronos defaults to All Days with a single streamlined filter bar (All, Anchors, Dynamic, Reminders, plus conditional Twins and Paused chips) and 2-line Samsung One UI 8.5 rows:\n\n" +
+              "• Pause for Today Only / N Days / Indefinitely: Suspend any Anchor, Dynamic Task, or 0m Reminder without losing birth schedules; pausing liberates 100% of the scheduled interval.\n" +
+              "• 0m Task Auto-Delete: 0m Fixed Reminders support an opt-in Auto-Delete countdown (1–365 days, default 7) that softly moves expired reminders into the Trash Bin on startup or foreground resume.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -435,20 +433,21 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(18.dp))
 
         // ==============================================================
-        // 8. EDITORIAL DISPATCH VI: HARDWARE TELEMETRY & SLEEP IMMUNITY
+        // 8. EDITORIAL DISPATCH VI: HARDWARE TELEMETRY & UNINSTALL-PROOF VAULT
         // ==============================================================
         EditorialArticleCard(
           dispatchNumber = "DISPATCH VI",
-          title = "Hardware Telemetry & Deep Sleep Immunity",
-          lead = "AlarmClock Engine, Delayed DND & Audio Ducking",
+          title = "Hardware Telemetry & Uninstall-Proof Backup Vault",
+          lead = "AlarmClock Engine, SHA-256 Documents/Chronos Vault & Auto-Recovery",
           icon = Icons.Default.Security,
           accentColor = Color(0xFF10B981)
         ) {
           Text(
-            text = "Engineered specifically for zero-lag 4GB RAM reliability and complete immunity against aggressive OEM task killers (such as Samsung One UI Device Care deep sleep):\n\n" +
-              "• Single-Earliest setAlarmClock() Promotion + 7-Day Horizon: Only the single earliest upcoming alarm across Start, bounded Delayed DND (delay < duration), and DND-End uses AlarmManager.setAlarmClock() to pierce Deep Doze without flooding SystemUI; remaining alarms across dayOffset -1..6 register cleanly via setExactAndAllowWhileIdle(), with goAsync() coroutines offloading receiver and BootReceiver alarm promotion off the main thread.\n" +
-              "• Silent Notification Channel & USAGE_ALARM Ringtone Playback: Foreground banners run on chronos_automation_silent_channel (setSound(null, null), enableVibration(false)) to eliminate double chimes, while custom user ringtones play cleanly via AudioAttributes.USAGE_ALARM Ringtone with automatic MediaPlayer fallback.\n" +
-              "• Lazy Self-Releasing TTS & 25s WakeLock Cap: TextToSpeech(applicationContext) initializes strictly when isVoiceEnabled == true, immediately executes stop() + shutdown() upon UtteranceProgressListener.onDone/onError or a 20-second safety timeout so com.google.android.tts RAM unbinds immediately, caps WakeLocks at 25 seconds, uses START_NOT_STICKY lifecycle semantics, and keeps 4-Tier chronos_vault.json backup intact without idle background polling.",
+            text = "Engineered specifically for zero-lag 4GB RAM reliability, aggressive OEM sleep immunity, and seamless Android 7–16 reinstall survival:\n\n" +
+              "• Single-Earliest setAlarmClock() Promotion + 7-Day Horizon: Only the single earliest upcoming alarm across Start, bounded Delayed DND (delay < duration), and DND-End uses AlarmManager.setAlarmClock() to pierce Deep Doze; remaining alarms across dayOffset -1..6 register cleanly via setExactAndAllowWhileIdle().\n" +
+              "• Silent Notification Channel & USAGE_ALARM Playback: Foreground banners run on chronos_automation_silent_channel (setSound(null, null), enableVibration(false)) to eliminate double chimes, while custom user ringtones play via AudioAttributes.USAGE_ALARM with MediaPlayer fallback.\n" +
+              "• Lazy Self-Releasing TTS & 25s WakeLock Cap: TextToSpeech(applicationContext) initializes strictly when isVoiceEnabled == true and stops/shuts down immediately on completion or 20s safety timeout.\n" +
+              "• Android 7–16 Uninstall-Proof Backup Vault: Atomically writes a versioned SHA-256 verified envelope to Documents/Chronos/chronos_backup.json alongside a private mirror, auto-restoring routines, settings, and 90-day ratings on fresh installs and resolving external conflicts safely.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -485,7 +484,7 @@ fun ChronosArchitectureGuideSheet(
           ) {
             Column(modifier = Modifier.padding(12.dp)) {
               Text(
-                text = "1. ANCHOR | Slot(1-7) | Title | Start | Dur | DND | Delay | Voice | Msg | [FriOverrides] | [Days | Sound | VoiceVol] | [EndMessage=... | FriEndMessage=...]",
+                text = "1. ANCHOR | Slot(1-7) | Title | Start | Dur(0=Alert) | DND | Delay | Voice | Msg | [FriOverrides] | [Days(or NONE) | Sound | VoiceVol] | [EndMessage=... | FriEndMessage=...]",
                 color = Color(0xFF06B6D4),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -499,7 +498,7 @@ fun ChronosArchitectureGuideSheet(
                 fontWeight = FontWeight.Bold
               )
               Text(
-                text = "3. DYNAMIC | Name | Dur(0m=Reminder) | Start | DND | Days | Voice | Msg | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndMessage=...]",
+                text = "3. DYNAMIC | Name | Dur(0=Reminder) | Start | DND | Days | Voice | Msg | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndMessage=...] | [AutoDelete=1..365]",
                 color = Color(0xFF34D399),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -507,7 +506,7 @@ fun ChronosArchitectureGuideSheet(
               )
               Spacer(modifier = Modifier.height(8.dp))
               Text(
-                text = "Example:\nDeep Work | 90 | 09:30 | Y | Mon,Wed,Fri | Y | Focus session starting now | 15 | 0 | Y | work | 100 | Y | 5 | EndMessage=Focus session complete",
+                text = "Example:\nDeep Work | 90 | 09:30 | Y | Mon,Wed,Fri | Y | Focus session starting now | 15 | 0 | Y | work | 100 | Y | 5 | EndMessage=Focus session complete\nTake Vitamins | 0 | 08:00 | N | ALL | Y | Vitamin reminder | 0 | 0 | N | eating | 100 | Y | 0 | AutoDelete=7",
                 color = Color(0xFFE2E8F0),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -519,7 +518,7 @@ fun ChronosArchitectureGuideSheet(
           Spacer(modifier = Modifier.height(8.dp))
 
           Text(
-            text = "Ghost Autocomplete & Clean Backups: The terminal predicts upcoming syntax fields as you type, supports optional EndMessage=/FriEndMessage= tags plus 0m Fixed Reminders, and Backup exports purely live ANCHOR, TWIN, and dynamic lines using each task's birth start time without filling blank voice messages.",
+            text = "Ghost Autocomplete & Clean Backups: Supports optional EndMessage=/FriEndMessage=/P1EndMessage=/P2EndMessage= tags (cleanly stripped on re-export), 0m Anchors, NONE Slot 5 days, and AutoDelete=<days> on 0m Dynamic reminders while preserving Trash items across Replace All.",
             color = TextTertiary,
             fontSize = 11.sp,
             lineHeight = 15.sp
@@ -645,7 +644,7 @@ fun ChronosArchitectureGuideSheet(
             text = "Real-time free space and upcoming boundary telemetry stay scannable without extra cards:\n\n" +
               "• Sticky Top-Right Obsidian Glass Capsule: Opposite the Chronos masthead and pinned above a 48.dp vertical fade scrim while scrolling, a frosted capsule ticks down to the next scheduled task or anchor—wrapping smoothly past midnight to tomorrow's earliest slot.\n" +
               "• Corner Stopwatch Gap Pills: Under Earliest Start sorting, sleek right-aligned dark obsidian capsules display exact net open intervals between tasks (excluding reserved interTaskBufferMinutes via computeNetFreeGapMinutes), hiding automatically whenever net gap ≤ 0m.\n" +
-              "• Live Scrub Telemetry: While scrubbing a task horizontally, neighboring corner gap pills recalculate live frame-by-frame (e.g., 3m → 2m → 1m → hidden at 0m) so tight fits are visible before you lift your finger.",
+              "• Live Scrub Telemetry: While scrubbing a task horizontally, neighboring corner gap pills recalculate live frame-by-frame (3m → 2m → 1m → hidden at 0m) so tight fits are visible before you lift your finger.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -706,7 +705,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v1.6 • 100% PRIVATE • ZERO ANALYTICS",
+          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v1.8 • 100% PRIVATE • ZERO ANALYTICS",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),

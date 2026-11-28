@@ -2436,4 +2436,147 @@ class ExampleUnitTest {
     assertTrue(proposal!!.resolvedCount >= 1)
     assertEquals(60, proposal.proposedResult.scheduledTasks.first { it.id == "ap_twin2" }.durationMinutes)
   }
+
+  @Test
+  fun testZeroMinuteAnchorsAndSlot5PointAlertScheduleWithoutBlocking() {
+    val baseAnchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360).map { a ->
+      when (a.slotNumber) {
+        2 -> a.copy(durationMinutes = 0, originalDurationMinutes = 0)
+        5 -> a.copy(durationMinutes = 0, originalDurationMinutes = 0)
+        else -> a
+      }
+    }
+    val calculated = com.example.engine.SchedulerEngine.calculateAnchors(baseAnchors, sleepDurationMinutes = 360)
+    val slot2 = calculated.first { it.slotNumber == 2 }
+    val slot5 = calculated.first { it.slotNumber == 5 }
+    assertEquals(0, slot2.durationMinutes)
+    assertEquals("0m Point Alert Slot 5 must remain 0m instead of forcing 15m", 0, slot5.durationMinutes)
+
+    // Dynamic task spanning right across Slot 2 (05:00 AM 0m) and Slot 5 (04:55 PM 0m) should schedule cleanly
+    val throughSlot2 = RoutineTask(
+      id = "span_slot2",
+      title = "Dawn Focus",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 300, // starts at 05:00 AM right on 0m Slot 2
+      durationMinutes = 45,
+      selectedDays = setOf(RoutineDay.MONDAY)
+    )
+    val throughSlot5 = RoutineTask(
+      id = "span_slot5",
+      title = "Late Afternoon Block",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 1015, // starts at 04:55 PM right on 0m Slot 5
+      durationMinutes = 60,
+      selectedDays = setOf(RoutineDay.MONDAY)
+    )
+    val sched = com.example.engine.SchedulerEngine.scheduleDay(
+      anchors = calculated,
+      dynamicTasks = listOf(throughSlot2, throughSlot5),
+      activeDay = RoutineDay.MONDAY,
+      interTaskBufferMinutes = 0
+    )
+    assertTrue(sched.overflowTasks.isEmpty())
+    assertEquals(300, sched.scheduledTasks.first { it.id == "span_slot2" }.startTimeMinute)
+    assertEquals(1015, sched.scheduledTasks.first { it.id == "span_slot5" }.startTimeMinute)
+  }
+
+  @Test
+  fun testConsoleParserV17StripsNamedEndMessagesSupportsNoneSlot5AndAutoDelete() {
+    val script = """
+      ANCHOR | 2 | Fajr Alert | 05:00 | 0 | N | 0 | Y | Wake alert | ALL | Y | 100 | EndMessage=ShouldStrip
+      ANCHOR | 3 | Dhuhr | 13:15 | 35 | Y | 8 | Y | Dhuhr go | Jumuah | 12:30 | 120 | Jumuah go | ALL | Y | 100 | EndMessage=Dhuhr finished | FriEndMessage=Jumuah finished
+      ANCHOR | 5 | Break Point | 16:55 | 0 | N | 0 | Y | Break cue | NONE | Y | 100
+      TWIN | 120 | Twin A | 09:00 | 60 | Go A | Twin B | 15:00 | 60 | Go B | Y | Mon | 10 | 0 | work | 0 | 0 | Y | Y | 100 | 100 | Y | 5 | P1EndMessage=A complete | P2EndMessage=B complete
+      DYNAMIC | Vitamins | 0 | 08:00 | N | ALL | Y | Take vitamins | 0 | 0 | N | eating | 100 | Y | 0 | AutoDelete=14
+    """.trimIndent()
+
+    val parsed = ConsoleParser.parse(script)
+    assertEquals(0, parsed.errorCount)
+    assertEquals(3, parsed.parsedAnchors.size)
+
+    val a2 = parsed.parsedAnchors.first { it.slotNumber == 2 }
+    assertEquals(0, a2.durationMinutes)
+    assertEquals("", a2.endVoiceMessage)
+
+    val a3 = parsed.parsedAnchors.first { it.slotNumber == 3 }
+    assertEquals("Dhuhr finished", a3.endVoiceMessage)
+    assertEquals("Jumuah finished", a3.fridayEndVoiceMessage)
+
+    val a5 = parsed.parsedAnchors.first { it.slotNumber == 5 }
+    assertEquals(0, a5.durationMinutes)
+    assertEquals(0, a5.originalDurationMinutes)
+    assertTrue("NONE token must yield empty selectedDays for Slot 5", a5.selectedDays.isEmpty())
+
+    val p1 = parsed.validTasks.first { it.title == "Twin A" }
+    val p2 = parsed.validTasks.first { it.title == "Twin B" }
+    assertEquals("A complete", p1.endVoiceMessage)
+    assertEquals("B complete", p2.endVoiceMessage)
+
+    val rem = parsed.validTasks.first { it.title == "Vitamins" }
+    assertTrue(rem.isAutoDeleteEnabled)
+    assertEquals(14, rem.autoDeleteDays)
+    assertNotNull(rem.autoDeleteExpiresAtMillis)
+
+    // Export and reparse should round-trip cleanly without duplicating EndMessage= prefixes
+    val exported = ConsoleParser.generateRoutineScript(
+      anchors = parsed.parsedAnchors,
+      dynamicTasks = parsed.validTasks,
+      sleepMinutes = 360,
+      bufferMinutes = 0
+    )
+    assertTrue(exported.contains("| NONE |"))
+    assertTrue(exported.contains("| AutoDelete=14"))
+    assertFalse(exported.contains("EndMessage=EndMessage="))
+    val reparsed = ConsoleParser.parse(exported)
+    assertEquals(0, reparsed.errorCount)
+    assertEquals("Dhuhr finished", reparsed.parsedAnchors.first { it.slotNumber == 3 }.endVoiceMessage)
+    assertEquals("Jumuah finished", reparsed.parsedAnchors.first { it.slotNumber == 3 }.fridayEndVoiceMessage)
+    assertEquals(14, reparsed.validTasks.first { it.title == "Vitamins" }.autoDeleteDays)
+  }
+
+  @Test
+  fun testV18ConsoleParserOmittedOptionalFieldsDomainPaletteAndDateKeys() {
+    // Omitted trailing optional fields with named EndMessage= and AutoDelete=
+    val compactScript = """
+      ANCHOR | 2 | Fajr | 05:00 | 20 | Y | 5 | Y | Fajr start | EndMessage=Fajr end
+      DYNAMIC | Focus | 60 | 09:00 | Y | ALL | Y | Focus start | EndMessage=Focus done
+      DYNAMIC | Pills | 0 | 08:00 | N | ALL | Y | Take pills | AutoDelete=400
+      DYNAMIC | BadAutoDel | 0 | 10:00 | N | ALL | Y | Bad | AutoDelete=0
+    """.trimIndent()
+
+    val parsed = ConsoleParser.parse(compactScript)
+    assertEquals(1, parsed.errorCount)
+    assertEquals(1, parsed.parsedAnchors.size)
+    assertEquals("Fajr end", parsed.parsedAnchors.first().endVoiceMessage)
+
+    val focus = parsed.validTasks.first { it.title == "Focus" }
+    assertEquals("Focus done", focus.endVoiceMessage)
+    assertEquals("general", focus.category)
+
+    val pills = parsed.validTasks.first { it.title == "Pills" }
+    assertTrue(pills.isAutoDeleteEnabled)
+    assertEquals(365, pills.autoDeleteDays)
+
+    // 14 chart-matched RoutineDomainPalette domains
+    val domains = com.example.ui.theme.RoutineDomainPalette.domains
+    assertEquals(14, domains.size)
+    assertEquals(14, domains.map { it.id }.toSet().size)
+    assertEquals("general", com.example.ui.theme.RoutineDomainPalette.forId("unknown_domain").id)
+    assertEquals("work", com.example.ui.theme.RoutineDomainPalette.forId("WORK").id)
+
+    // Date-scoped rating keys
+    val r1 = com.example.model.TaskRatingRecord(
+      taskId = "t1",
+      taskTitle = "Focus",
+      category = "work",
+      durationMinutes = 60,
+      ratingPct = 100,
+      dateKey = "2026-11-28"
+    )
+    val r2 = r1.copy(dateKey = "2026-11-29", ratingPct = 50)
+    org.junit.Assert.assertNotEquals(
+      com.example.ui.components.taskRatingCacheKey(r1.taskId, r1.dateKey),
+      com.example.ui.components.taskRatingCacheKey(r2.taskId, r2.dateKey)
+    )
+  }
 }

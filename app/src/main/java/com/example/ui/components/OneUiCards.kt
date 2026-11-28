@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.ScheduleGap
+import com.example.model.currentLocalDateIso
 import com.example.ui.theme.AnchorBrush
 import com.example.ui.theme.AnchorGradientEnd
 import com.example.ui.theme.AnchorGradientStart
@@ -88,11 +89,16 @@ import com.example.ui.theme.DynamicSubtleBrush
 import com.example.ui.theme.ElasticBrush
 import com.example.ui.theme.ElasticGradientEnd
 import com.example.ui.theme.ElasticGradientStart
+import com.example.ui.theme.FluidTwinBorderColor
+import com.example.ui.theme.FluidTwinSubtleBrush
+import com.example.ui.theme.HighPriorityBorderColor
+import com.example.ui.theme.HighPrioritySubtleBrush
 import com.example.ui.theme.OneUiBorder
 import com.example.ui.theme.OneUiSurfaceElevated
 import com.example.ui.theme.OneUiSurfaceHigh
 import com.example.ui.theme.OverflowBrush
 import com.example.ui.theme.OverflowSubtleBrush
+import com.example.ui.theme.RoutineDomainPalette
 import com.example.ui.theme.SleepBrush
 import com.example.ui.theme.SleepGradientEnd
 import com.example.ui.theme.SleepGradientStart
@@ -100,6 +106,8 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
 import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.ZeroReminderBorderColor
+import com.example.ui.theme.ZeroReminderSubtleBrush
 import com.example.ui.theme.gradientBrushWithAlpha
 
 fun isTaskActiveAt(task: RoutineTask, currentMinute: Int, isToday: Boolean = true): Boolean {
@@ -130,15 +138,19 @@ fun isTaskCompletedAt(task: RoutineTask, currentMinute: Int, isToday: Boolean = 
 
 val taskRatingCache = mutableStateMapOf<String, Int>()
 
+fun taskRatingCacheKey(taskId: String, dateKey: String): String = "${taskId}_${dateKey}"
+
 @Composable
 fun TaskCompletionRatingBar(
   task: RoutineTask,
   onRate: (Int) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  dateKey: String = currentLocalDateIso()
 ) {
   val haptic = LocalHapticFeedback.current
-  val existingRating = taskRatingCache[task.id]
-  var pendingPct by remember(task.id) { mutableStateOf<Int?>(null) }
+  val cacheKey = taskRatingCacheKey(task.id, dateKey)
+  val existingRating = taskRatingCache[cacheKey]
+  var pendingPct by remember(task.id, dateKey) { mutableStateOf<Int?>(null) }
 
   Surface(
     modifier = modifier
@@ -196,7 +208,7 @@ fun TaskCompletionRatingBar(
           IconButton(
             onClick = {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              taskRatingCache.remove(task.id)
+              taskRatingCache.remove(cacheKey)
             },
             modifier = Modifier.size(24.dp).testTag("re_rate_task_${task.id}")
           ) {
@@ -230,7 +242,7 @@ fun TaskCompletionRatingBar(
               onClick = {
                 if (isPending) {
                   haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  taskRatingCache[task.id] = pct
+                  taskRatingCache[cacheKey] = pct
                   onRate(pct)
                   pendingPct = null
                 } else {
@@ -278,7 +290,8 @@ fun AnchorSlotCard(
   onQuickAdjust: (deltaMinutes: Int) -> Unit,
   onEditClick: () -> Unit,
   onRateTask: ((taskId: String, ratingPct: Int) -> Unit)? = null,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  todayDateKey: String = currentLocalDateIso()
 ) {
   val slotNum = task.slotNumber ?: 0
   val isSleepSlot = slotNum == 1
@@ -454,13 +467,17 @@ fun AnchorSlotCard(
         }
       }
 
-      // Live progress timer if currently active, or task completion rating if completed
+      // Live progress timer if currently active, or task completion rating if completed on today
       if (isActive && currentMinute >= 0) {
         Spacer(modifier = Modifier.height(10.dp))
         ActiveTaskLiveProgressBar(task = task, currentMinute = currentMinute, accentColor = Color(0xFF10B981))
-      } else if (isCompleted || (isToday && taskRatingCache.containsKey(task.id))) {
+      } else if (isToday && (isCompleted || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
         Spacer(modifier = Modifier.height(10.dp))
-        TaskCompletionRatingBar(task = task, onRate = { r -> onRateTask?.invoke(task.id, r) })
+        TaskCompletionRatingBar(
+          task = task,
+          onRate = { r -> onRateTask?.invoke(task.id, r) },
+          dateKey = todayDateKey
+        )
       }
 
       Spacer(modifier = Modifier.height(14.dp))
@@ -482,11 +499,14 @@ fun AnchorSlotCard(
             Spacer(modifier = Modifier.width(6.dp))
             val effectiveStart = (task.startTimeMinute + pendingDeltaMinutes + 1440) % 1440
             val effectiveEnd = (effectiveStart + task.durationMinutes) % 1440
+            val isZeroAnchor = task.durationMinutes <= 0
             Text(
-              text = if (pendingDeltaMinutes != 0) {
-                "${RoutineTask.formatTime(effectiveStart)} → ${RoutineTask.formatTime(effectiveEnd)}"
-              } else {
-                "${task.formattedStartTime} → ${task.formattedEndTime}"
+              text = when {
+                isZeroAnchor && pendingDeltaMinutes != 0 -> RoutineTask.formatTime(effectiveStart)
+                isZeroAnchor -> task.formattedStartTime
+                pendingDeltaMinutes != 0 ->
+                  "${RoutineTask.formatTime(effectiveStart)} → ${RoutineTask.formatTime(effectiveEnd)}"
+                else -> "${task.formattedStartTime} → ${task.formattedEndTime}"
               },
               color = if (pendingDeltaMinutes != 0) WarningAmber else TextPrimary,
               fontWeight = FontWeight.Bold,
@@ -501,14 +521,17 @@ fun AnchorSlotCard(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.12f))
+                .background(
+                  if (task.durationMinutes <= 0) Color(0xFF06B6D4).copy(alpha = 0.16f)
+                  else Color.White.copy(alpha = 0.12f)
+                )
                 .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
               Text(
-                text = task.formattedDuration,
-                color = TextPrimary,
+                text = if (task.durationMinutes <= 0) "🔔 Alert Only" else task.formattedDuration,
+                color = if (task.durationMinutes <= 0) Color(0xFF67E8F9) else TextPrimary,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = if (task.durationMinutes <= 0) FontWeight.SemiBold else FontWeight.Medium
               )
             }
 
@@ -639,15 +662,19 @@ fun AnchorSlotCard(
             )
           }
         } else if (isElasticSlot) {
+          val isPointAlert = task.durationMinutes <= 0 || task.originalDurationMinutes == 0
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(12.dp))
-              .background(Color.White.copy(alpha = 0.08f))
+              .background(
+                if (isPointAlert) Color(0xFF06B6D4).copy(alpha = 0.16f)
+                else Color.White.copy(alpha = 0.08f)
+              )
               .padding(horizontal = 10.dp, vertical = 6.dp)
           ) {
             Text(
-              text = "Auto-Spanned (Slot 4→6)",
-              color = WarningAmber,
+              text = if (isPointAlert) "0m Point Alert" else "Auto-Spanned (Slot 4→6)",
+              color = if (isPointAlert) Color(0xFF67E8F9) else WarningAmber,
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold
             )
@@ -698,10 +725,26 @@ fun DynamicTaskCard(
   onEditClick: () -> Unit,
   onDeleteClick: ((RoutineTask) -> Unit)? = null,
   onRateTask: ((taskId: String, ratingPct: Int) -> Unit)? = null,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  todayDateKey: String = currentLocalDateIso()
 ) {
   val haptic = LocalHapticFeedback.current
   val isActive = isTaskActiveAt(task, currentMinute, isToday)
+  val isZeroReminder = task.durationMinutes <= 0 && !task.isFluidTwin
+
+  // Precedence: 0m Fixed Reminder > Fluid Twin > High Priority > Normal Dynamic
+  val cardSubtleBrush = when {
+    isZeroReminder -> ZeroReminderSubtleBrush
+    task.isFluidTwin -> FluidTwinSubtleBrush
+    task.isHighPriority -> HighPrioritySubtleBrush
+    else -> DynamicSubtleBrush
+  }
+  val typeBorderColor = when {
+    isZeroReminder -> ZeroReminderBorderColor
+    task.isFluidTwin -> FluidTwinBorderColor
+    task.isHighPriority -> HighPriorityBorderColor
+    else -> OneUiBorder
+  }
 
   Box(modifier = modifier.fillMaxWidth()) {
     Surface(
@@ -721,7 +764,7 @@ fun DynamicTaskCard(
                 color = when {
                   isDragging -> CyanAccent
                   isActive -> DynamicGradientEnd
-                  else -> OneUiBorder
+                  else -> typeBorderColor
                 }
               ),
               RoundedCornerShape(24.dp)
@@ -735,7 +778,7 @@ fun DynamicTaskCard(
     ) {
       Column(
         modifier = Modifier
-          .background(DynamicSubtleBrush)
+          .background(cardSubtleBrush)
           .padding(16.dp)
       ) {
       Row(
@@ -818,9 +861,8 @@ fun DynamicTaskCard(
           }
 
           Spacer(modifier = Modifier.height(4.dp))
-          val categoryItem = remember(task.category) {
-            val normalizedCat = task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
-            ROUTINE_CATEGORIES.firstOrNull { it.id == normalizedCat } ?: ROUTINE_CATEGORIES.first()
+          val domainStyle = remember(task.category, task.type, task.slotNumber) {
+            RoutineDomainPalette.forTask(task)
           }
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -829,14 +871,17 @@ fun DynamicTaskCard(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)), RoundedCornerShape(6.dp))
+                .background(domainStyle.accentColor.copy(alpha = 0.14f))
+                .border(
+                  BorderStroke(1.dp, domainStyle.accentColor.copy(alpha = 0.35f)),
+                  RoundedCornerShape(6.dp)
+                )
                 .padding(horizontal = 6.dp, vertical = 2.dp)
                 .testTag("dynamic_task_category_badge_${task.id}")
             ) {
               Text(
-                text = "${categoryItem.icon} ${categoryItem.title}",
-                color = TextPrimary.copy(alpha = 0.9f),
+                text = "${domainStyle.icon} ${domainStyle.title}",
+                color = domainStyle.accentColor,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1
@@ -893,13 +938,17 @@ fun DynamicTaskCard(
         }
       }
 
-      // Live progress timer if currently active, or task completion rating if completed
+      // Live progress timer if currently active, or task completion rating if completed on today
       if (isActive && currentMinute >= 0) {
         Spacer(modifier = Modifier.height(10.dp))
         ActiveTaskLiveProgressBar(task = task, currentMinute = currentMinute, accentColor = DynamicGradientEnd)
-      } else if (isCompleted || (isToday && taskRatingCache.containsKey(task.id))) {
+      } else if (isToday && (isCompleted || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
         Spacer(modifier = Modifier.height(10.dp))
-        TaskCompletionRatingBar(task = task, onRate = { r -> onRateTask?.invoke(task.id, r) })
+        TaskCompletionRatingBar(
+          task = task,
+          onRate = { r -> onRateTask?.invoke(task.id, r) },
+          dateKey = todayDateKey
+        )
       }
 
       Spacer(modifier = Modifier.height(10.dp))
@@ -988,8 +1037,9 @@ fun DynamicTaskCard(
       val isDurationFlexed = birthDur > task.durationMinutes && task.durationMinutes > 0
       val birthStart = task.originalStartTimeMinute ?: task.startTimeMinute
       val isRelocated = task.originalStartTimeMinute != null && birthStart != task.startTimeMinute
+      val showAutoDeleteBadge = task.durationMinutes <= 0 && task.isAutoDeleteEnabled
 
-      if (isDurationFlexed || isRelocated) {
+      if (isDurationFlexed || isRelocated || showAutoDeleteBadge) {
         Spacer(modifier = Modifier.height(6.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1025,6 +1075,23 @@ fun DynamicTaskCard(
               Text(
                 text = "↪ ${RoutineTask.formatTime(birthStart)}",
                 color = Color(0xFF7DD3FC),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+          if (showAutoDeleteBadge) {
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFFF59E0B).copy(alpha = 0.16f))
+                .border(BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)), RoundedCornerShape(8.dp))
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+                .testTag("auto_delete_badge_${task.id}")
+            ) {
+              Text(
+                text = "⏳ Auto-Del ${task.autoDeleteDays}d",
+                color = Color(0xFFFCD34D),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
@@ -1134,9 +1201,9 @@ fun ActiveTaskLiveProgressBar(
       )
       Text(
         text = "Remaining: ${RoutineTask.formatLiveProgressDuration(remaining)} ($pct%)",
-        color = accentColor,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold
+        color = Color(0xFFF8FAFC),
+        fontSize = 15.sp,
+        fontWeight = FontWeight.ExtraBold
       )
     }
 

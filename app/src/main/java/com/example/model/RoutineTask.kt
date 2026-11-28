@@ -1,6 +1,22 @@
 package com.example.model
 
 import androidx.compose.runtime.Immutable
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun localDateIsoFromMillis(millis: Long): String {
+  return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+}
+
+fun currentLocalDateIso(): String = localDateIsoFromMillis(System.currentTimeMillis())
+
+enum class WorkloadTier {
+  NO_WORK,
+  LOW,
+  MODERATE,
+  HEAVY
+}
 
 enum class RoutineDay(val shortName: String, val fullName: String) {
   SATURDAY("Sat", "Saturday"),
@@ -94,14 +110,26 @@ data class RoutineTask(
   val manualPlacementOrder: Long = 0L, // Monotonic priority tie-breaker from manual drag-and-drop placement
   val originalDurationMinutes: Int? = null, // Birth duration in minutes (preserved across elastic auto-flexing)
   val endVoiceMessage: String = "",
-  val fridayEndVoiceMessage: String? = null
+  val fridayEndVoiceMessage: String? = null,
+  val isAutoDeleteEnabled: Boolean = false,
+  val autoDeleteDays: Int = 7,
+  val autoDeleteExpiresAtMillis: Long? = null
 ) {
+  fun isAutoDeleteExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    if (type != TaskType.DYNAMIC || durationMinutes > 0 || !isAutoDeleteEnabled) return false
+    val expiresAt = autoDeleteExpiresAtMillis ?: return false
+    return nowMillis >= expiresAt
+  }
+
   fun isCurrentlyPaused(currentDateMillis: Long = System.currentTimeMillis()): Boolean {
     if (isPausedIndefinitely) return true
     if (pausedUntilDateMillis != null) {
       return currentDateMillis < pausedUntilDateMillis
     }
-    return isPausedTodayOnly
+    if (isPausedTodayOnly) {
+      return localDateIsoFromMillis(currentDateMillis) == currentLocalDateIso()
+    }
+    return false
   }
   val endTimeMinute: Int
     get() = (startTimeMinute + durationMinutes) % 1440
@@ -194,6 +222,13 @@ data class RoutineTask(
         "${clamped}m"
       }
     }
+
+    fun computeAutoDeleteExpiryMillis(
+      days: Int,
+      fromMillis: Long = System.currentTimeMillis()
+    ): Long {
+      return fromMillis + days.coerceIn(1, 365) * 24L * 60L * 60L * 1000L
+    }
   }
 }
 
@@ -211,5 +246,6 @@ data class TaskRatingRecord(
   val category: String,
   val durationMinutes: Int,
   val ratingPct: Int,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val dateKey: String = currentLocalDateIso()
 )

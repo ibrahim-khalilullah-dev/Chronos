@@ -109,13 +109,17 @@ import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
+import com.example.model.currentLocalDateIso
 import com.example.service.AutomationManager
 import com.example.ui.components.taskRatingCache
+import com.example.ui.components.taskRatingCacheKey
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DomainStyle
 import com.example.ui.theme.OneUiBackground
 import com.example.ui.theme.OneUiBorder
 import com.example.ui.theme.OneUiSurfaceElevated
 import com.example.ui.theme.OneUiSurfaceHigh
+import com.example.ui.theme.RoutineDomainPalette
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
@@ -136,24 +140,12 @@ data class AnalyticsCategory(
   val color: Color
 )
 
-val ANALYTICS_CATEGORIES = mapOf(
-  "sleep" to AnalyticsCategory("sleep", "☁️", "Sleep Recovery", Color(0xFF6366F1)),
-  "work" to AnalyticsCategory("work", "💼", "Productive Work", Color(0xFF3B82F6)),
-  "studying" to AnalyticsCategory("studying", "👓", "Deep Study", Color(0xFF06B6D4)),
-  "break" to AnalyticsCategory("break", "☕", "Rest & Break", Color(0xFFF97316)),
-  "training" to AnalyticsCategory("training", "🏃", "Fitness & Health", Color(0xFF10B981)),
-  "eating" to AnalyticsCategory("eating", "🍴", "Nutrition & Meals", Color(0xFFF59E0B)),
-  "goals" to AnalyticsCategory("goals", "🎯", "Personal Goals", Color(0xFFA855F7)),
-  "reading" to AnalyticsCategory("reading", "📖", "Deep Reading", Color(0xFF14B8A6)),
-  "family" to AnalyticsCategory("family", "🏠", "Home & Family", Color(0xFFEC4899)),
-  "relationship" to AnalyticsCategory("relationship", "❤️", "Relationships", Color(0xFFF43F5E)),
-  "commuting" to AnalyticsCategory("commuting", "🚗", "Commute & Transit", Color(0xFF64748B)),
-  "internet" to AnalyticsCategory("internet", "🖥️", "Web & Research", Color(0xFF8B5CF6)),
-  "tv" to AnalyticsCategory("tv", "📺", "Leisure & Media", Color(0xFF6B7280)),
-  "general" to AnalyticsCategory("general", "⚡", "General", Color(0xFF06B6D4)),
-  "anchor_elastic" to AnalyticsCategory("anchor_elastic", "🛡️", "Elastic Buffer", Color(0xFF8B5CF6)),
-  "anchor_standard" to AnalyticsCategory("anchor_standard", "⚓", "Anchor Pillar", Color(0xFF3B82F6))
-)
+private fun DomainStyle.toAnalyticsCategory(): AnalyticsCategory =
+  AnalyticsCategory(id = id, icon = icon, name = analyticsName, color = accentColor)
+
+val ANALYTICS_CATEGORIES: Map<String, AnalyticsCategory> =
+  (RoutineDomainPalette.domains + RoutineDomainPalette.anchorElastic + RoutineDomainPalette.anchorStandard)
+    .associate { it.id to it.toAnalyticsCategory() }
 
 fun resolveTaskCategory(task: RoutineTask): AnalyticsCategory {
   if (task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1) {
@@ -257,13 +249,6 @@ data class CategoryAggregate(
   val avgRating: Int?
 )
 
-data class OverviewCategoryItem(
-  val id: String,
-  val icon: String,
-  val name: String,
-  val count: Int
-)
-
 /**
  * PHASE 5B / 6C / PART 2: 24-Hour Circular Donut & Dual-Mode Analytics Chart Engine in SettingsScreen.
  * Pure real-rating driven historical metrics & categorized overview list with task length counts.
@@ -289,6 +274,7 @@ fun SettingsScreen(
   anchors: List<RoutineTask> = emptyList(),
   dynamicTasks: List<RoutineTask> = emptyList(),
   onEditTask: ((RoutineTask) -> Unit)? = null,
+  todayDateKey: String = currentLocalDateIso(),
   modifier: Modifier = Modifier
 ) {
   // Expanded category in PROGRESS_BARS view
@@ -330,14 +316,14 @@ fun SettingsScreen(
   }
 
   // Aggregated Categories (pure user-rating driven for historical modes; scheduled routine for Day mode)
-  val categoryAggregates = remember(effectiveTasks, selectedRange, rangeFilteredHistory) {
+  val categoryAggregates = remember(effectiveTasks, selectedRange, rangeFilteredHistory, todayDateKey) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
       val totalTimePool = 1440
       val grouped = effectiveTasks.groupBy { resolveTaskCategory(it) }
       grouped.map { (category, tasks) ->
         val totalMins = tasks.sumOf { it.durationMinutes }
         val pct = if (totalTimePool > 0) (totalMins.toFloat() / totalTimePool.toFloat()) * 100f else 0f
-        val ratings = tasks.mapNotNull { taskRatingCache[it.id] }
+        val ratings = tasks.mapNotNull { taskRatingCache[taskRatingCacheKey(it.id, todayDateKey)] }
         val avgRating = if (ratings.isNotEmpty()) ratings.average().toInt() else null
         CategoryAggregate(
           category = category,
@@ -367,9 +353,9 @@ fun SettingsScreen(
   }
 
   // Overall Focus Rating average from all tasks with ratings
-  val overallAvgRating = remember(selectedRange, effectiveTasks, rangeFilteredHistory) {
+  val overallAvgRating = remember(selectedRange, effectiveTasks, rangeFilteredHistory, todayDateKey) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
-      val ratings = effectiveTasks.mapNotNull { taskRatingCache[it.id] }
+      val ratings = effectiveTasks.mapNotNull { taskRatingCache[taskRatingCacheKey(it.id, todayDateKey)] }
       if (ratings.isNotEmpty()) ratings.average().toInt() else null
     } else {
       if (rangeFilteredHistory.isNotEmpty()) rangeFilteredHistory.map { it.ratingPct }.average().toInt() else null
@@ -381,16 +367,16 @@ fun SettingsScreen(
     if (allTasks.isNotEmpty()) allTasks else effectiveTasks
   }
 
-  // Deep Overview Filters: Day-of-Week + Type + Category
-  var selectedOverviewDay by remember { mutableStateOf(RoutineDay.today()) }
+  // Deep Overview Filters: Day-of-Week (default null = "All Days") + Single Type Filter Bar
+  var selectedOverviewDay by remember { mutableStateOf<RoutineDay?>(null) }
   var overviewDayDropdownExpanded by remember { mutableStateOf(false) }
-  var selectedOverviewType by remember { mutableStateOf("all") } // "all", "anchors", "dynamic", "reminders"
-  var selectedOverviewCategoryId by remember { mutableStateOf<String?>("all") }
+  var selectedOverviewType by remember { mutableStateOf("all") } // "all", "anchors", "dynamic", "reminders", "twins", "paused"
 
   val dayEvalMillis = remember(selectedOverviewDay) {
+    val targetDay = selectedOverviewDay ?: return@remember System.currentTimeMillis()
     val cal = java.util.Calendar.getInstance()
     val todayCalDay = cal.get(java.util.Calendar.DAY_OF_WEEK)
-    val targetCalDay = when (selectedOverviewDay) {
+    val targetCalDay = when (targetDay) {
       RoutineDay.SUNDAY -> java.util.Calendar.SUNDAY
       RoutineDay.MONDAY -> java.util.Calendar.MONDAY
       RoutineDay.TUESDAY -> java.util.Calendar.TUESDAY
@@ -419,16 +405,21 @@ fun SettingsScreen(
   ) {
     if (anchors.isEmpty() && dynamicTasks.isEmpty()) {
       overviewSourceTasks
+    } else if (selectedOverviewDay == null) {
+      (anchors.filter { !it.isDeleted } + dynamicTasks.filter { !it.isDeleted })
+        .distinctBy { it.id }
+        .sortedBy { it.startTimeMinute }
     } else {
+      val day = selectedOverviewDay!!
       val res = SchedulerEngine.scheduleDay(
         anchors = anchors,
         dynamicTasks = dynamicTasks,
-        activeDay = selectedOverviewDay,
+        activeDay = day,
         evaluationMillis = dayEvalMillis
       )
       val pausedForDay = (
         anchors.filter { it.isCurrentlyPaused(dayEvalMillis) && it.slotNumber != 1 } +
-          dynamicTasks.filter { !it.isDeleted && it.isCurrentlyPaused(dayEvalMillis) && it.selectedDays.contains(selectedOverviewDay) }
+          dynamicTasks.filter { !it.isDeleted && it.isCurrentlyPaused(dayEvalMillis) && it.selectedDays.contains(day) }
         )
       (res.scheduledTasks + res.overflowTasks + pausedForDay)
         .distinctBy { it.id }
@@ -436,45 +427,46 @@ fun SettingsScreen(
     }
   }
 
-  val overviewTypeFilteredTasks = remember(dayResolvedOverviewTasks, selectedOverviewType) {
+  val anchorsCount = remember(dayResolvedOverviewTasks) {
+    dayResolvedOverviewTasks.count { it.type != TaskType.DYNAMIC }
+  }
+  val dynamicCount = remember(dayResolvedOverviewTasks) {
+    dayResolvedOverviewTasks.count { it.type == TaskType.DYNAMIC }
+  }
+  val remindersCount = remember(dayResolvedOverviewTasks) {
+    dayResolvedOverviewTasks.count { it.type == TaskType.DYNAMIC && it.durationMinutes <= 0 }
+  }
+  val overviewTwinsCount = remember(dayResolvedOverviewTasks) {
+    dayResolvedOverviewTasks.count { it.isFluidTwin }
+  }
+  val overviewPausedCount = remember(dayResolvedOverviewTasks, dayEvalMillis) {
+    dayResolvedOverviewTasks.count { it.isCurrentlyPaused(dayEvalMillis) }
+  }
+
+  LaunchedEffect(anchorsCount, dynamicCount, remindersCount, overviewTwinsCount, overviewPausedCount) {
+    val activeFilterCount = when (selectedOverviewType) {
+      "anchors" -> anchorsCount
+      "dynamic" -> dynamicCount
+      "reminders" -> remindersCount
+      "twins" -> overviewTwinsCount
+      "paused" -> overviewPausedCount
+      else -> 1
+    }
+    if (activeFilterCount == 0) {
+      selectedOverviewType = "all"
+    }
+  }
+
+  val filteredOverviewTasks = remember(dayResolvedOverviewTasks, selectedOverviewType, dayEvalMillis) {
     dayResolvedOverviewTasks.filter { task ->
       when (selectedOverviewType) {
         "anchors" -> task.type != TaskType.DYNAMIC
         "dynamic" -> task.type == TaskType.DYNAMIC
         "reminders" -> task.type == TaskType.DYNAMIC && task.durationMinutes <= 0
+        "twins" -> task.isFluidTwin
+        "paused" -> task.isCurrentlyPaused(dayEvalMillis)
         else -> true
       }
-    }
-  }
-
-  val overviewCategoryChips = remember(overviewTypeFilteredTasks) {
-    overviewTypeFilteredTasks
-      .groupBy { resolveTaskCategory(it) }
-      .map { (cat, tasks) ->
-        OverviewCategoryItem(
-          id = cat.id,
-          icon = cat.icon,
-          name = cat.name,
-          count = tasks.size
-        )
-      }
-      .sortedByDescending { it.count }
-  }
-
-  LaunchedEffect(overviewCategoryChips) {
-    if (selectedOverviewCategoryId != null &&
-      selectedOverviewCategoryId != "all" &&
-      overviewCategoryChips.none { it.id == selectedOverviewCategoryId }
-    ) {
-      selectedOverviewCategoryId = "all"
-    }
-  }
-
-  val filteredOverviewTasks = remember(overviewTypeFilteredTasks, selectedOverviewCategoryId) {
-    if (selectedOverviewCategoryId == null || selectedOverviewCategoryId == "all") {
-      overviewTypeFilteredTasks
-    } else {
-      overviewTypeFilteredTasks.filter { resolveTaskCategory(it).id == selectedOverviewCategoryId }
     }
   }
 
@@ -491,7 +483,7 @@ fun SettingsScreen(
   Column(
     modifier = modifier
       .fillMaxSize()
-      .background(Color(0xFF080A0F)) // Pure AMOLED Deep Obsidian
+      .background(Color.Transparent)
       .statusBarsPadding()
       .verticalScroll(rememberScrollState())
       .padding(horizontal = 20.dp, vertical = 16.dp)
@@ -818,6 +810,7 @@ fun SettingsScreen(
               // 3. Draw active task segments or historical category slices
               if (selectedRange == AnalyticsTimeRange.DAY) {
                 effectiveTasks.forEach { task ->
+                  if (task.durationMinutes <= 0) return@forEach
                   val isSelected = task.id == inspectedTaskId
                   val category = resolveTaskCategory(task)
                   val startAngle = ((task.startTimeMinute / 1440f) * 360f) - 90f
@@ -1154,7 +1147,7 @@ fun SettingsScreen(
                           )
                         } else {
                           matchingTasks.forEach { t ->
-                            val rating = taskRatingCache[t.id]
+                            val rating = taskRatingCache[taskRatingCacheKey(t.id, todayDateKey)]
                             Row(
                               modifier = Modifier
                                 .fillMaxWidth()
@@ -2049,7 +2042,12 @@ fun SettingsScreen(
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold,
           letterSpacing = 0.8.sp,
-          color = Color(0xFFA5B4FC)
+          color = Color(0xFFA5B4FC),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier
+            .weight(1f)
+            .padding(end = 8.dp)
         )
 
         Box {
@@ -2067,7 +2065,7 @@ fun SettingsScreen(
               verticalAlignment = Alignment.CenterVertically
             ) {
               Text(
-                text = selectedOverviewDay.shortName,
+                text = selectedOverviewDay?.shortName ?: "All Days",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF7DD3FC)
@@ -2087,6 +2085,20 @@ fun SettingsScreen(
             onDismissRequest = { overviewDayDropdownExpanded = false },
             modifier = Modifier.background(Color(0xFF121620))
           ) {
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = "All Days",
+                  color = if (selectedOverviewDay == null) Color(0xFF38BDF8) else TextPrimary,
+                  fontWeight = if (selectedOverviewDay == null) FontWeight.Bold else FontWeight.Normal,
+                  fontSize = 13.sp
+                )
+              },
+              onClick = {
+                selectedOverviewDay = null
+                overviewDayDropdownExpanded = false
+              }
+            )
             RoutineDay.entries.forEach { day ->
               DropdownMenuItem(
                 text = {
@@ -2107,18 +2119,20 @@ fun SettingsScreen(
         }
       }
 
-      // Type Filter Chips (All / Anchors / Dynamic / Reminders)
+      // Single Clean Horizontal Filter Bar (only render categories with count > 0)
       if (dayResolvedOverviewTasks.isNotEmpty()) {
-        val typeFilterItems = listOf(
-          "all" to "All (${dayResolvedOverviewTasks.size})",
-          "anchors" to "Anchors (${dayResolvedOverviewTasks.count { it.type != TaskType.DYNAMIC }})",
-          "dynamic" to "Dynamic (${dayResolvedOverviewTasks.count { it.type == TaskType.DYNAMIC }})",
-          "reminders" to "🔔 Reminders (${dayResolvedOverviewTasks.count { it.type == TaskType.DYNAMIC && it.durationMinutes <= 0 }})"
-        )
+        val typeFilterItems = buildList {
+          add("all" to "All (${dayResolvedOverviewTasks.size})")
+          if (anchorsCount > 0) add("anchors" to "Anchors ($anchorsCount)")
+          if (dynamicCount > 0) add("dynamic" to "Dynamic ($dynamicCount)")
+          if (remindersCount > 0) add("reminders" to "🔔 Reminders ($remindersCount)")
+          if (overviewTwinsCount > 0) add("twins" to "Twins ($overviewTwinsCount)")
+          if (overviewPausedCount > 0) add("paused" to "Paused ($overviewPausedCount)")
+        }
         LazyRow(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
+            .padding(bottom = 12.dp)
             .testTag("overview_type_filter_row"),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -2148,73 +2162,6 @@ fun SettingsScreen(
         }
       }
 
-      // Horizontal Scrollable Category Filter Chips with Task Length Counts
-      if (overviewTypeFilteredTasks.isNotEmpty()) {
-        LazyRow(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .testTag("overview_category_filter_row"),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          // 1. [ All (TotalCount) ] Chip
-          item {
-            val isAllSelected = selectedOverviewCategoryId == null || selectedOverviewCategoryId == "all"
-            Surface(
-              modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .border(
-                  BorderStroke(
-                    1.dp,
-                    if (isAllSelected) Color(0xFF10B981) else Color(0xFF1F2637)
-                  ),
-                  RoundedCornerShape(12.dp)
-                )
-                .clickable { selectedOverviewCategoryId = "all" }
-                .testTag("overview_chip_all"),
-              color = if (isAllSelected) Color(0xFF10B981).copy(alpha = 0.18f) else Color(0xFF161B26),
-              shape = RoundedCornerShape(12.dp)
-            ) {
-              Text(
-                text = "All (${overviewTypeFilteredTasks.size})",
-                fontSize = 12.sp,
-                fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isAllSelected) Color(0xFF6EE7B7) else Color(0xFF94A3B8),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-              )
-            }
-          }
-
-          // 2. Dynamic Category Chips present in the active schedule with Task Counts
-          itemsIndexed(overviewCategoryChips, key = { index, item -> "${item.id}_${item.name}_$index" }) { _, catItem ->
-            val isSelected = selectedOverviewCategoryId == catItem.id
-            Surface(
-              modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .border(
-                  BorderStroke(
-                    1.dp,
-                    if (isSelected) Color(0xFF38BDF8) else Color(0xFF1F2637)
-                  ),
-                  RoundedCornerShape(12.dp)
-                )
-                .clickable { selectedOverviewCategoryId = catItem.id }
-                .testTag("overview_chip_${catItem.id}"),
-              color = if (isSelected) Color(0xFF38BDF8).copy(alpha = 0.18f) else Color(0xFF161B26),
-              shape = RoundedCornerShape(12.dp)
-            ) {
-              Text(
-                text = "${catItem.icon} ${catItem.name} (${catItem.count})",
-                fontSize = 12.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) Color(0xFF7DD3FC) else Color(0xFF94A3B8),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-              )
-            }
-          }
-        }
-      }
-
       Surface(
         modifier = Modifier
           .fillMaxWidth()
@@ -2231,7 +2178,11 @@ fun SettingsScreen(
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "No active routine tasks scheduled for ${selectedOverviewDay.fullName}",
+              text = if (selectedOverviewDay == null) {
+                "No active routine tasks in your routine"
+              } else {
+                "No active routine tasks scheduled for ${selectedOverviewDay!!.fullName}"
+              },
               fontSize = 13.sp,
               color = TextTertiary
             )
@@ -2254,158 +2205,212 @@ fun SettingsScreen(
             filteredOverviewTasks.forEachIndexed { index, task ->
               key("${task.id}_$index") {
                 val cat = resolveTaskCategory(task)
+                val isPaused = task.isCurrentlyPaused(dayEvalMillis)
+                val isSlot1 = task.slotNumber == 1
+                val isAnchorTask = task.slotNumber != null ||
+                  task.type == TaskType.ANCHOR_STANDARD ||
+                  task.type == TaskType.ANCHOR_ELASTIC
                 val overviewDurationText = when {
-                  task.durationMinutes <= 0 -> "Fixed Reminder (0m)"
+                  task.durationMinutes <= 0 -> "0m Reminder"
                   task.durationMinutes >= 60 -> RoutineTask.formatLiveProgressDuration(task.durationMinutes)
                   else -> task.formattedDuration
                 }
-                Row(
+                val showFriBadge = selectedOverviewDay == null &&
+                  task.slotNumber == 3 &&
+                  task.fridayStartTimeMinute != null
+                val showAutoDelBadge = task.durationMinutes <= 0 && task.isAutoDeleteEnabled
+
+                Column(
                   modifier = Modifier
                     .fillMaxWidth()
                     .testTag("overview_task_row_${task.id}")
                     .padding(horizontal = 16.dp, vertical = 13.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                  verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                  // Left & Center: 1. Start Time + 2. Task Name / Title + 3. Duration Badge
+                  // Line 1: Tabular cyan start time + full-width title + compact Edit & Pause/Resume buttons
                   Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    // 1. Start Time (Formatted 12h e.g. "09:00 AM", Cyan accent)
                     Text(
                       text = task.formattedStartTime,
                       fontSize = 13.sp,
                       fontWeight = FontWeight.Bold,
                       color = Color(0xFF67E8F9),
-                      modifier = Modifier.width(74.dp)
+                      style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
-                    // 2. Task Name / Title + 3. Duration Badge
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = task.title,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF8FAFC),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                      Spacer(modifier = Modifier.height(2.dp))
-                      Text(
-                        text = overviewDurationText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (task.durationMinutes <= 0) Color(0xFF38BDF8) else Color(0xFF94A3B8)
-                      )
-                    }
-                  }
+                    Text(
+                      text = task.title,
+                      fontSize = 14.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = Color(0xFFF8FAFC),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f)
+                    )
 
-                  Spacer(modifier = Modifier.width(8.dp))
-
-                  // 4. Category Badge (Compact One UI squircle pill with icon + name)
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = cat.color.copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, cat.color.copy(alpha = 0.35f))
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                      verticalAlignment = Alignment.CenterVertically
-                    ) {
-                      Text(text = cat.icon, fontSize = 11.sp)
-                      Spacer(modifier = Modifier.width(4.dp))
-                      Text(
-                        text = cat.name,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cat.color,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                    }
-                  }
-
-                  // Edit Task button (when onEditTask callback is provided)
-                  if (onEditTask != null) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = Color(0xFF1E293B).copy(alpha = 0.7f),
-                      border = BorderStroke(1.dp, Color(0xFF334155)),
-                      modifier = Modifier
-                        .clickable { onEditTask(task) }
-                        .testTag("overview_task_edit_${task.id}")
-                    ) {
-                      Box(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                      ) {
-                        Icon(
-                          imageVector = Icons.Default.Edit,
-                          contentDescription = "Edit ${task.title}",
-                          tint = Color(0xFF7DD3FC),
-                          modifier = Modifier.size(13.dp)
-                        )
-                      }
-                    }
-                  }
-
-                  // 5. Pause / Vacation Control (Slot 1 Reverse Sleep is strictly protected and cannot be paused)
-                  val isSlot1 = task.slotNumber == 1
-                  if (!isSlot1) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val isPaused = task.isCurrentlyPaused(dayEvalMillis)
-                    val isAnchorTask = task.slotNumber != null || task.type == TaskType.ANCHOR_STANDARD || task.type == TaskType.ANCHOR_ELASTIC
-                    if (isPaused) {
-                      Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFF59E0B).copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
-                        modifier = Modifier
-                          .testTag("overview_task_resume_${task.id}")
-                          .clickable {
-                            onResumeTask(task.id, isAnchorTask, task.slotNumber)
-                          }
-                      ) {
-                        Row(
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                        ) {
-                          Text("⏸️", fontSize = 10.sp)
-                          Spacer(modifier = Modifier.width(3.dp))
-                          Text(
-                            text = "Resume",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFBBF24)
-                          )
-                        }
-                      }
-                    } else {
+                    if (onEditTask != null) {
+                      Spacer(modifier = Modifier.width(8.dp))
                       Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF1E293B).copy(alpha = 0.7f),
                         border = BorderStroke(1.dp, Color(0xFF334155)),
                         modifier = Modifier
-                          .testTag("overview_task_pause_${task.id}")
-                          .clickable {
-                            taskToPause = task
-                            pauseMode = PauseOption.TODAY_ONLY
-                            pauseDaysInput = "3"
-                          }
+                          .clickable { onEditTask(task) }
+                          .testTag("overview_task_edit_${task.id}")
                       ) {
                         Box(
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
                           contentAlignment = Alignment.Center
                         ) {
-                          Text(
-                            text = "⏸️",
-                            fontSize = 11.sp
+                          Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit ${task.title}",
+                            tint = Color(0xFF7DD3FC),
+                            modifier = Modifier.size(13.dp)
                           )
                         }
+                      }
+                    }
+
+                    if (!isSlot1) {
+                      Spacer(modifier = Modifier.width(6.dp))
+                      if (isPaused) {
+                        Surface(
+                          shape = RoundedCornerShape(8.dp),
+                          color = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                          border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                          modifier = Modifier
+                            .testTag("overview_task_resume_${task.id}")
+                            .clickable {
+                              onResumeTask(task.id, isAnchorTask, task.slotNumber)
+                            }
+                        ) {
+                          Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                          ) {
+                            Text("⏸️", fontSize = 10.sp)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                              text = "Resume",
+                              fontSize = 11.sp,
+                              fontWeight = FontWeight.Bold,
+                              color = Color(0xFFFBBF24)
+                            )
+                          }
+                        }
+                      } else {
+                        Surface(
+                          shape = RoundedCornerShape(8.dp),
+                          color = Color(0xFF1E293B).copy(alpha = 0.7f),
+                          border = BorderStroke(1.dp, Color(0xFF334155)),
+                          modifier = Modifier
+                            .testTag("overview_task_pause_${task.id}")
+                            .clickable {
+                              taskToPause = task
+                              pauseMode = PauseOption.TODAY_ONLY
+                              pauseDaysInput = "3"
+                            }
+                        ) {
+                          Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                          ) {
+                            Text(
+                              text = "⏸️",
+                              fontSize = 11.sp
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  // Line 2: Duration + compact role/category pill + optional Fri / Auto-Del / Paused status pills
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    Text(
+                      text = overviewDurationText,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = if (task.durationMinutes <= 0) Color(0xFF38BDF8) else Color(0xFF94A3B8)
+                    )
+
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = cat.color.copy(alpha = 0.14f),
+                      border = BorderStroke(1.dp, cat.color.copy(alpha = 0.35f))
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Text(text = cat.icon, fontSize = 10.sp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                          text = cat.name,
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = cat.color,
+                          maxLines = 1
+                        )
+                      }
+                    }
+
+                    if (showFriBadge) {
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF06B6D4).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.35f))
+                      ) {
+                        Text(
+                          text = "Fri: ${RoutineTask.formatTime(task.fridayStartTimeMinute!!)}",
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = Color(0xFF67E8F9),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+
+                    if (showAutoDelBadge) {
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f))
+                      ) {
+                        Text(
+                          text = "⏳ Auto-Del ${task.autoDeleteDays}d",
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = Color(0xFFFCD34D),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+
+                    if (isPaused) {
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f))
+                      ) {
+                        Text(
+                          text = "Paused",
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color(0xFFFBBF24),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
                       }
                     }
                   }

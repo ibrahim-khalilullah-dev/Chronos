@@ -1,7 +1,11 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.model.RoutineTask
+import com.example.model.TaskType
+import com.example.model.WorkloadTier
 
 // One UI Deep AMOLED Dark Palette
 val OneUiBackground = Color(0xFF0B0E14)
@@ -37,6 +41,50 @@ fun gradientBrushWithAlpha(start: Color, end: Color, alpha: Float): Brush =
 val DynamicSubtleBrush = gradientBrushWithAlpha(DynamicGradientStart, DynamicGradientEnd, 0.14f)
 val OverflowSubtleBrush = gradientBrushWithAlpha(OverflowGradientStart, OverflowGradientEnd, 0.35f)
 
+// 5-Type Dynamic Card Gradients & Borders (Sky-Indigo, Violet-Cyan, Amber-Rose)
+val ZeroReminderGradientStart = Color(0xFF0EA5E9)
+val ZeroReminderGradientEnd = Color(0xFF6366F1)
+val ZeroReminderSubtleBrush = gradientBrushWithAlpha(ZeroReminderGradientStart, ZeroReminderGradientEnd, 0.16f)
+val ZeroReminderBorderColor = Color(0xFF38BDF8).copy(alpha = 0.34f)
+
+val FluidTwinGradientStart = Color(0xFF8B5CF6)
+val FluidTwinGradientEnd = Color(0xFF06B6D4)
+val FluidTwinSubtleBrush = gradientBrushWithAlpha(FluidTwinGradientStart, FluidTwinGradientEnd, 0.16f)
+val FluidTwinBorderColor = Color(0xFFA78BFA).copy(alpha = 0.36f)
+
+val HighPriorityGradientStart = Color(0xFFF59E0B)
+val HighPriorityGradientEnd = Color(0xFFF43F5E)
+val HighPrioritySubtleBrush = gradientBrushWithAlpha(HighPriorityGradientStart, HighPriorityGradientEnd, 0.16f)
+val HighPriorityBorderColor = Color(0xFFFBBF24).copy(alpha = 0.36f)
+
+// Eye-Friendly AMOLED Global Background Gradients by Daily WorkloadTier
+private val NoWorkBackgroundBrush = Brush.verticalGradient(
+  listOf(Color(0xFF0E131D), Color(0xFF0B0E14), Color(0xFF080A0F))
+)
+private val LowWorkloadBackgroundBrush = Brush.verticalGradient(
+  listOf(Color(0xFF0D191B), Color(0xFF0B1015), Color(0xFF090C11))
+)
+private val ModerateWorkloadBackgroundBrush = Brush.verticalGradient(
+  listOf(Color(0xFF131426), Color(0xFF0C0F17), Color(0xFF090B11))
+)
+private val HeavyWorkloadBackgroundBrush = Brush.verticalGradient(
+  listOf(Color(0xFF1D1219), Color(0xFF100E15), Color(0xFF0A0C11))
+)
+
+fun workloadBackgroundBrush(tier: WorkloadTier): Brush = when (tier) {
+  WorkloadTier.NO_WORK -> NoWorkBackgroundBrush
+  WorkloadTier.LOW -> LowWorkloadBackgroundBrush
+  WorkloadTier.MODERATE -> ModerateWorkloadBackgroundBrush
+  WorkloadTier.HEAVY -> HeavyWorkloadBackgroundBrush
+}
+
+fun workloadAccentColor(tier: WorkloadTier): Color = when (tier) {
+  WorkloadTier.NO_WORK -> Color(0xFF64748B)
+  WorkloadTier.LOW -> Color(0xFF10B981)
+  WorkloadTier.MODERATE -> Color(0xFF818CF8)
+  WorkloadTier.HEAVY -> Color(0xFFF43F5E)
+}
+
 // Semantic Colors
 val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFF94A3B8)
@@ -48,3 +96,56 @@ val DangerRed = Color(0xFFEF4444)
 val PurpleAccent = Color(0xFFA855F7)
 val CyanAccent = Color(0xFF06B6D4)
 val BlueAccent = Color(0xFF3B82F6)
+
+@Immutable
+data class DomainStyle(
+  val id: String,
+  val icon: String,
+  val title: String,
+  val analyticsName: String,
+  val defaultTaskName: String,
+  val accentColor: Color
+)
+
+object RoutineDomainPalette {
+  val domains: List<DomainStyle> = listOf(
+    DomainStyle("general", "⚡", "General", "General", "Routine Task", Color(0xFF06B6D4)),
+    DomainStyle("break", "☕", "Break", "Rest & Break", "Coffee Break", Color(0xFFF97316)),
+    DomainStyle("commuting", "🚗", "Commuting", "Commute & Transit", "Commute & Travel", Color(0xFF64748B)),
+    DomainStyle("eating", "🍴", "Eating", "Nutrition & Meals", "Meal & Nutrition", Color(0xFFF59E0B)),
+    DomainStyle("family", "🏠", "Home & Family", "Home & Family", "Family & Home Care", Color(0xFFEC4899)),
+    DomainStyle("internet", "🖥️", "Internet", "Web & Research", "Web & Research", Color(0xFF8B5CF6)),
+    DomainStyle("goals", "🎯", "Personal Goals", "Personal Goals", "Personal Goal Sprint", Color(0xFFA855F7)),
+    DomainStyle("reading", "📖", "Reading", "Deep Reading", "Deep Reading", Color(0xFF14B8A6)),
+    DomainStyle("relationship", "❤️", "Relationship", "Relationships", "Quality Connection", Color(0xFFF43F5E)),
+    DomainStyle("sleep", "☁️", "Sleep", "Sleep Recovery", "Power Nap", Color(0xFF6366F1)),
+    DomainStyle("studying", "👓", "Studying", "Deep Study", "Focused Study", Color(0xFF0EA5E9)),
+    DomainStyle("training", "🏃", "Training", "Fitness & Health", "Workout & Training", Color(0xFF10B981)),
+    DomainStyle("tv", "📺", "TV", "Leisure & Media", "Screen & Entertainment", Color(0xFF6B7280)),
+    DomainStyle("work", "💼", "Work", "Productive Work", "Productive Work Sprint", Color(0xFF3B82F6))
+  )
+
+  val anchorElastic = DomainStyle("anchor_elastic", "🛡️", "Elastic Buffer", "Elastic Buffer", "Break", Color(0xFF8B5CF6))
+  val anchorStandard = DomainStyle("anchor_standard", "⚓", "Anchor Pillar", "Anchor Pillar", "Anchor", Color(0xFF3B82F6))
+
+  private val byId: Map<String, DomainStyle> = (domains + anchorElastic + anchorStandard).associateBy { it.id }
+
+  fun forId(rawId: String?): DomainStyle {
+    val key = rawId?.trim()?.lowercase().orEmpty()
+    return byId[key] ?: byId.getValue("general")
+  }
+
+  fun forTask(task: RoutineTask): DomainStyle {
+    if (task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1) {
+      return forId("sleep")
+    }
+    if (task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5) {
+      return anchorElastic
+    }
+    if (task.type == TaskType.ANCHOR_STANDARD) {
+      return anchorStandard
+    }
+    return forId(task.category)
+  }
+}
+

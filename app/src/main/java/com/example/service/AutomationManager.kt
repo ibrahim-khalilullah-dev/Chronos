@@ -1,10 +1,12 @@
 package com.example.service
 
 import android.app.AlarmManager
+import android.app.AutomaticZenRule
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -12,11 +14,13 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.service.notification.Condition
 import android.speech.tts.TextToSpeech
 import com.example.data.RoutineRepository
 import com.example.engine.SchedulerEngine
@@ -47,6 +51,7 @@ object AutomationManager {
   const val EXTRA_CATEGORY_NAME = "extra_category_name"
   const val EXTRA_FORMATTED_DURATION = "extra_formatted_duration"
   const val EXTRA_FORMATTED_END_TIME = "extra_formatted_end_time"
+  const val EXTRA_FORMATTED_DND_START_TIME = "extra_formatted_dnd_start_time"
   const val EXTRA_DND_DELAY_MINUTES = "extra_dnd_delay_minutes"
   const val EXTRA_TASK_END_MILLIS = "extra_task_end_millis"
   const val EXTRA_END_VOICE_MESSAGE = "extra_end_voice_message"
@@ -557,16 +562,171 @@ object AutomationManager {
     }
   }
 
+  fun hasBackupStoragePermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      try {
+        Environment.isExternalStorageManager()
+      } catch (_: Throwable) {
+        false
+      }
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val readGranted = context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+        PackageManager.PERMISSION_GRANTED
+      val writeGranted = context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+        PackageManager.PERMISSION_GRANTED
+      readGranted && writeGranted
+    } else {
+      true
+    }
+  }
+
+  fun openBackupStorageSettings(context: Context) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+          data = Uri.parse("package:${context.packageName}")
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+      } else {
+        openAppDetailsSettings(context)
+      }
+    } catch (_: Exception) {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+          }
+          context.startActivity(fallback)
+        } else {
+          openAppDetailsSettings(context)
+        }
+      } catch (_: Exception) {
+        openAppDetailsSettings(context)
+      }
+    }
+  }
+
+  private fun openAppDetailsSettings(context: Context) {
+    try {
+      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.parse("package:${context.packageName}")
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+      }
+      context.startActivity(intent)
+    } catch (_: Exception) {}
+  }
+
   private const val PREFS_DND = "chronos_dnd_prefs"
   private const val KEY_PREVIOUS_DND_FILTER = "key_previous_dnd_filter"
   private const val KEY_ACTIVE_DND_TASK_ID = "key_active_dnd_task_id"
+  private const val KEY_ZEN_RULE_ID = "key_zen_rule_id"
+  internal val CHRONOS_ZEN_CONDITION_ID: Uri by lazy { Uri.parse("chronos://dnd/active") }
 
   fun getActiveDndTaskId(context: Context): String? {
     val prefs = context.getSharedPreferences(PREFS_DND, Context.MODE_PRIVATE)
     return prefs.getString(KEY_ACTIVE_DND_TASK_ID, null)
   }
 
-  fun setDndMode(context: Context, enabled: Boolean, taskId: String? = null): Boolean {
+  fun buildDndRuleDescription(
+    taskTitle: String?,
+    startTimeLabel: String?,
+    endTimeLabel: String?
+  ): String {
+    val safeTitle = taskTitle?.trim().takeIf { !it.isNullOrBlank() } ?: "Chronos Focus"
+    val cleanStart = startTimeLabel?.trim().orEmpty()
+    val cleanEnd = endTimeLabel?.trim().orEmpty()
+    return when {
+      cleanStart.isNotEmpty() && cleanEnd.isNotEmpty() -> "$safeTitle • $cleanStart → $cleanEnd"
+      cleanEnd.isNotEmpty() -> "$safeTitle • Ends $cleanEnd"
+      else -> safeTitle
+    }
+  }
+
+  private fun applyOrUpdateChronosZenRule(
+    context: Context,
+    nm: NotificationManager,
+    prefs: SharedPreferences,
+    enabled: Boolean,
+    ruleLabel: String
+  ): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    return try {
+      val existingRules = try {
+        nm.automaticZenRules ?: emptyMap()
+      } catch (_: Throwable) {
+        emptyMap()
+      }
+      var ruleId = prefs.getString(KEY_ZEN_RULE_ID, null)
+      for ((id, rule) in existingRules) {
+        if (rule.conditionId == CHRONOS_ZEN_CONDITION_ID) {
+          if (ruleId == null) {
+            ruleId = id
+            prefs.edit().putString(KEY_ZEN_RULE_ID, id).commit()
+          } else if (id != ruleId) {
+            try {
+              nm.removeAutomaticZenRule(id)
+            } catch (_: Throwable) {}
+          }
+        }
+      }
+      if (ruleId != null && existingRules.isNotEmpty() && !existingRules.containsKey(ruleId)) {
+        ruleId = null
+      }
+
+      val effectiveName = if (enabled) ruleLabel else "Chronos Auto DND"
+      val configActivity = android.content.ComponentName(context.packageName, "com.example.MainActivity")
+      val rule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        AutomaticZenRule.Builder(effectiveName, CHRONOS_ZEN_CONDITION_ID)
+          .setConfigurationActivity(configActivity)
+          .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+          .setEnabled(enabled)
+          .setTriggerDescription(effectiveName)
+          .build()
+      } else {
+        AutomaticZenRule(
+          effectiveName,
+          null,
+          configActivity,
+          CHRONOS_ZEN_CONDITION_ID,
+          null,
+          NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+          enabled
+        )
+      }
+
+      if (ruleId != null) {
+        val updated = nm.updateAutomaticZenRule(ruleId, rule)
+        if (!updated) return false
+        try {
+          val state = if (enabled) Condition.STATE_TRUE else Condition.STATE_FALSE
+          nm.setAutomaticZenRuleState(ruleId, Condition(CHRONOS_ZEN_CONDITION_ID, effectiveName, state))
+        } catch (_: Throwable) {}
+        true
+      } else {
+        if (!enabled) return false
+        val createdId = nm.addAutomaticZenRule(rule)
+        if (createdId.isNullOrBlank()) return false
+        prefs.edit().putString(KEY_ZEN_RULE_ID, createdId).commit()
+        try {
+          nm.updateAutomaticZenRule(createdId, rule)
+          nm.setAutomaticZenRuleState(createdId, Condition(CHRONOS_ZEN_CONDITION_ID, effectiveName, Condition.STATE_TRUE))
+        } catch (_: Throwable) {}
+        true
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  fun setDndMode(
+    context: Context,
+    enabled: Boolean,
+    taskId: String? = null,
+    taskTitle: String? = null,
+    startTimeLabel: String? = null,
+    endTimeLabel: String? = null
+  ): Boolean {
     if (!isDndPermissionGranted(context)) return false
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
     val prefs = context.getSharedPreferences(PREFS_DND, Context.MODE_PRIVATE)
@@ -583,11 +743,18 @@ object AutomationManager {
           editor.putString(KEY_ACTIVE_DND_TASK_ID, taskId)
         }
         editor.commit()
-        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        val ruleLabel = buildDndRuleDescription(taskTitle, startTimeLabel, endTimeLabel)
+        val zenApplied = applyOrUpdateChronosZenRule(context, nm, prefs, enabled = true, ruleLabel = ruleLabel)
+        if (!zenApplied) {
+          nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        }
       } else {
         val savedFilter = prefs.getInt(KEY_PREVIOUS_DND_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
         prefs.edit().remove(KEY_ACTIVE_DND_TASK_ID).commit()
-        nm.setInterruptionFilter(savedFilter)
+        val zenDeactivated = applyOrUpdateChronosZenRule(context, nm, prefs, enabled = false, ruleLabel = "Chronos Auto DND")
+        if (!zenDeactivated || nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+          nm.setInterruptionFilter(savedFilter)
+        }
       }
       true
     } catch (_: SecurityException) {
@@ -605,8 +772,8 @@ object AutomationManager {
     }
   }
 
-  fun hasZeroDelayFollowUpDndTask(context: Context, endingTaskId: String?): Boolean {
-    if (endingTaskId.isNullOrBlank()) return false
+  fun findZeroDelayFollowUpDndTask(context: Context, endingTaskId: String?): RoutineTask? {
+    if (endingTaskId.isNullOrBlank()) return null
     return try {
       val repository = RoutineRepository(context)
       val anchors = repository.getAnchors().filter { !it.isDeleted }
@@ -622,9 +789,9 @@ object AutomationManager {
         bufferMinutes,
         nowMillis
       )
-      val endingTask = todaySchedule.scheduledTasks.firstOrNull { it.id == endingTaskId } ?: return false
+      val endingTask = todaySchedule.scheduledTasks.firstOrNull { it.id == endingTaskId } ?: return null
       val endMinuteOfDay = ((endingTask.startTimeMinute + endingTask.durationMinutes) % 1440 + 1440) % 1440
-      todaySchedule.scheduledTasks.any { other ->
+      todaySchedule.scheduledTasks.firstOrNull { other ->
         other.id != endingTaskId &&
           other.durationMinutes > 0 &&
           other.enableDnd &&
@@ -632,8 +799,12 @@ object AutomationManager {
           ((other.startTimeMinute % 1440) + 1440) % 1440 == endMinuteOfDay
       }
     } catch (_: Exception) {
-      false
+      null
     }
+  }
+
+  fun hasZeroDelayFollowUpDndTask(context: Context, endingTaskId: String?): Boolean {
+    return findZeroDelayFollowUpDndTask(context, endingTaskId) != null
   }
 
   fun triggerHaptic(context: Context) {
@@ -741,7 +912,7 @@ object AutomationManager {
   }
 
   fun scheduleTaskAlarms(context: Context, task: RoutineTask) {
-    if (task.isDeleted || task.isCurrentlyPaused() || task.isOverflow) {
+    if (task.isDeleted || task.isAutoDeleteExpired() || task.isCurrentlyPaused() || task.isOverflow) {
       cancelTaskAlarms(context, task.id)
       return
     }
@@ -811,7 +982,15 @@ object AutomationManager {
     targetRoutineDay: RoutineDay,
     now: Long = System.currentTimeMillis()
   ): List<PlannedAlarmItem> {
-    if (task.isDeleted || task.isCurrentlyPaused(startMillis) || task.isOverflow) {
+    if (task.isDeleted || task.isAutoDeleteExpired(now) || task.isCurrentlyPaused(startMillis) || task.isOverflow) {
+      return emptyList()
+    }
+    if (task.type == TaskType.DYNAMIC &&
+      task.durationMinutes <= 0 &&
+      task.isAutoDeleteEnabled &&
+      task.autoDeleteExpiresAtMillis != null &&
+      startMillis >= task.autoDeleteExpiresAtMillis
+    ) {
       return emptyList()
     }
     if (task.slotNumber == 5 && task.selectedDays.isEmpty()) {
@@ -837,8 +1016,11 @@ object AutomationManager {
     val targetCal = Calendar.getInstance().apply { timeInMillis = startMillis }
     val (catEmoji, catName) = resolveCategoryInfo(task, targetRoutineDay)
 
-    val endHourMin = ((targetCal.get(Calendar.HOUR_OF_DAY) * 60 + targetCal.get(Calendar.MINUTE) + effectiveDurationMin) % 1440 + 1440) % 1440
+    val startHourMin = targetCal.get(Calendar.HOUR_OF_DAY) * 60 + targetCal.get(Calendar.MINUTE)
+    val endHourMin = ((startHourMin + effectiveDurationMin) % 1440 + 1440) % 1440
+    val dndStartHourMin = ((startHourMin + if (isZeroDuration) 0 else effectiveDndDelay) % 1440 + 1440) % 1440
     val formattedEndTime = if (isZeroDuration) "" else RoutineTask.formatTime(endHourMin)
+    val formattedDndStartTime = if (isZeroDuration) "" else RoutineTask.formatTime(dndStartHourMin)
     val formattedEffectiveDuration = if (isZeroDuration) "0m Fixed" else formatDurationMinutes(effectiveDurationMin)
     val endMillis = startMillis + (effectiveDurationMin * 60L * 1000L)
     val items = mutableListOf<PlannedAlarmItem>()
@@ -862,6 +1044,7 @@ object AutomationManager {
         putExtra(EXTRA_CATEGORY_NAME, catName)
         putExtra(EXTRA_FORMATTED_DURATION, formattedEffectiveDuration)
         putExtra(EXTRA_FORMATTED_END_TIME, formattedEndTime)
+        putExtra(EXTRA_FORMATTED_DND_START_TIME, formattedDndStartTime)
         putExtra(EXTRA_DND_DELAY_MINUTES, if (isZeroDuration) 0 else effectiveDndDelay)
         putExtra(EXTRA_DURATION_MINUTES, effectiveDurationMin)
       }
@@ -882,9 +1065,12 @@ object AutomationManager {
         val dndIntent = Intent(context, RoutineAlarmReceiver::class.java).apply {
           action = ACTION_APPLY_DND
           putExtra(EXTRA_TASK_ID, task.id)
+          putExtra(EXTRA_TASK_TITLE, effectiveTitle)
           putExtra(EXTRA_ENABLE_DND, task.enableDnd)
           putExtra(EXTRA_DND_DELAY_MINUTES, effectiveDndDelay)
           putExtra(EXTRA_TASK_END_MILLIS, endMillis)
+          putExtra(EXTRA_FORMATTED_DND_START_TIME, formattedDndStartTime)
+          putExtra(EXTRA_FORMATTED_END_TIME, formattedEndTime)
         }
         val pendingDnd = PendingIntent.getBroadcast(
           context,
@@ -929,7 +1115,7 @@ object AutomationManager {
     now: Long = System.currentTimeMillis(),
     skipCancel: Boolean = false
   ) {
-    if (task.isDeleted || task.isCurrentlyPaused(startMillis) || task.isOverflow) {
+    if (task.isDeleted || task.isAutoDeleteExpired(now) || task.isCurrentlyPaused(startMillis) || task.isOverflow) {
       if (!skipCancel) cancelTaskAlarms(context, task.id)
       return
     }
@@ -1096,7 +1282,7 @@ object AutomationManager {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val repository = RoutineRepository(context)
         val anchors = repository.getAnchors().filter { !it.isDeleted }
-        val dynamicTasks = repository.getDynamicTasks().filter { !it.isDeleted }
+        val dynamicTasks = repository.getDynamicTasks().filter { !it.isDeleted && !it.isAutoDeleteExpired(now) }
         val sleepDuration = repository.getSleepDurationMinutes()
         val bufferMinutes = repository.getBufferMinutes()
         val calculatedAnchors = SchedulerEngine.calculateAnchors(anchors, sleepDuration)
@@ -1230,6 +1416,9 @@ object AutomationManager {
     val formattedEndTime = if (isZeroDuration) "" else RoutineTask.formatTime(endHourMin)
     val formattedDuration = if (isZeroDuration) "0m Fixed" else task.formattedDuration
 
+    val dndStartHourMin = ((task.startTimeMinute + if (isZeroDuration) 0 else task.dndDelayMinutes) % 1440 + 1440) % 1440
+    val formattedDndStartTime = if (isZeroDuration) "" else RoutineTask.formatTime(dndStartHourMin)
+
     val effectiveVoiceVolume = task.voiceVolume.coerceIn(0.0f, 1.0f)
 
     val serviceIntent = Intent(context, RoutineAutomationService::class.java).apply {
@@ -1249,6 +1438,7 @@ object AutomationManager {
       putExtra(EXTRA_CATEGORY_NAME, catName)
       putExtra(EXTRA_FORMATTED_DURATION, formattedDuration)
       putExtra(EXTRA_FORMATTED_END_TIME, formattedEndTime)
+      putExtra(EXTRA_FORMATTED_DND_START_TIME, formattedDndStartTime)
       putExtra(EXTRA_DND_DELAY_MINUTES, if (isZeroDuration) 0 else task.dndDelayMinutes)
       putExtra(EXTRA_DURATION_MINUTES, task.durationMinutes)
     }

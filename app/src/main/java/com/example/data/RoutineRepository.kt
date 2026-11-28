@@ -8,8 +8,10 @@ import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
+import com.example.model.localDateIsoFromMillis
 import com.example.ui.TimelineSortMode
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,22 +22,53 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class BackupSyncState {
+  IDENTICAL,
+  NO_LOCAL_DATA_BACKUP_EXISTS,
+  LOCAL_DATA_NO_BACKUP,
+  DIFF_DETECTED
+}
+
+data class BackupConflictState(
+  val externalTimestamp: Long,
+  val localTimestamp: Long,
+  val anchorCount: Int,
+  val dynamicTaskCount: Int
+)
+
+data class BackupVaultStatus(
+  val publicBackupExists: Boolean,
+  val privateMirrorExists: Boolean,
+  val lastBackupTimestamp: Long?,
+  val publicBackupPath: String,
+  val isPublicIntegrityValid: Boolean
+)
+
 class RoutineRepository(context: Context) {
 
   private val appContext: Context = context.applicationContext
   private val prefs: SharedPreferences =
     appContext.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
 
-  companion object {
-    @Volatile
-    private var hasCheckedStartupVault: Boolean = false
+  @Volatile
+  var restoredFromBackupOnStartup: Boolean = false
+    private set
 
+  private data class ParsedBackupEnvelope(
+    val timestamp: Long,
+    val sha256: String,
+    val payload: JSONObject,
+    val anchorsCount: Int,
+    val dynamicTasksCount: Int
+  )
+
+  companion object {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
     @Volatile
     private var vaultPersistJob: Job? = null
     @Volatile
-    private var lastPersistedVaultBody: String? = null
+    private var lastPersistedPrivatePayloadHash: String? = null
 
     private const val VAULT_DEBOUNCE_MS = 400L
     private const val KEY_ANCHORS = "key_anchors_json"
@@ -49,9 +82,20 @@ class RoutineRepository(context: Context) {
     private const val LEGACY_KEY_USE_SAME_VOICE_VOLUME_FOR_ALL = "key_use_same_voice_volume_for_all"
     private const val PURGE_THRESHOLD_MILLIS = 30L * 24 * 60 * 60 * 1000L // 30 Days
     private const val RATING_HISTORY_THRESHOLD_MILLIS = 90L * 24 * 60 * 60 * 1000L // 90 Days
-    private const val VAULT_FILE_NAME = "chronos_vault.json"
-    private const val VAULT_DIRECTORY_NAME = "ChronosBackup"
     private const val KEY_LAST_ACTIVE_EPOCH_DAY = "key_last_active_epoch_day"
+
+    private const val KEY_HAS_LOCAL_USER_STATE = "key_has_local_user_state"
+    private const val KEY_STORAGE_PROMPT_DISMISSED = "key_storage_prompt_dismissed"
+    private const val KEY_HOME_BACKUP_SKIPPED = "key_home_backup_skipped"
+    private const val KEY_DISMISSED_CONFLICT_TS = "key_dismissed_conflict_ts"
+    private const val KEY_LAST_BACKUP_TS = "key_last_backup_ts"
+
+    private const val BACKUP_MAGIC = "CHRONOS_VAULT"
+    private const val BACKUP_SCHEMA_VERSION = 2
+    const val CANONICAL_BACKUP_DIR = "Chronos"
+    const val CANONICAL_BACKUP_FILE = "chronos_backup.json"
+    private const val LEGACY_VAULT_DIR = "ChronosBackup"
+    private const val LEGACY_VAULT_FILE = "chronos_vault.json"
   }
 
   init {
@@ -59,245 +103,640 @@ class RoutineRepository(context: Context) {
     if (prefs.getInt(KEY_BUFFER_DURATION, 0) == 5) {
       prefs.edit().putInt(KEY_BUFFER_DURATION, 0).apply()
     }
-    // Upgrade safety from v1.4: scrub legacy unified-voice-volume flag from SharedPreferences & vault JSON
+    // Upgrade safety from v1.4: scrub legacy unified-voice-volume flag from SharedPreferences & private mirror
     if (prefs.contains(LEGACY_KEY_USE_SAME_VOICE_VOLUME_FOR_ALL)) {
       prefs.edit().remove(LEGACY_KEY_USE_SAME_VOICE_VOLUME_FOR_ALL).apply()
-      lastPersistedVaultBody = null
-      persistVaultAsync()
+      lastPersistedPrivatePayloadHash = null
+      persistPrivateMirrorAsync()
     }
-    if (!hasCheckedStartupVault) {
-      hasCheckedStartupVault = true
-      val hasAnchors = !prefs.getString(KEY_ANCHORS, null).isNullOrEmpty()
-      val hasDynamic = !prefs.getString(KEY_DYNAMIC_TASKS, null).isNullOrEmpty()
-      if (!hasAnchors || !hasDynamic) {
-        checkAndAutoRestoreVault()
+  }
+
+  fun hasLocalUserState(): Boolean = prefs.getBoolean(KEY_HAS_LOCAL_USER_STATE, false)
+
+  fun isStoragePromptDismissed(): Boolean = prefs.getBoolean(KEY_STORAGE_PROMPT_DISMISSED, false)
+
+  fun dismissStoragePrompt() {
+    prefs.edit().putBoolean(KEY_STORAGE_PROMPT_DISMISSED, true).apply()
+  }
+
+  fun isHomeBackupSkipped(): Boolean = prefs.getBoolean(KEY_HOME_BACKUP_SKIPPED, false)
+
+  fun setHomeBackupSkipped(skipped: Boolean) {
+    prefs.edit().putBoolean(KEY_HOME_BACKUP_SKIPPED, skipped).apply()
+  }
+
+  fun getPublicBackupFile(): File {
+    val dir = File(
+      Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+      CANONICAL_BACKUP_DIR
+    )
+    return File(dir, CANONICAL_BACKUP_FILE)
+  }
+
+  fun getPrivateMirrorFile(): File {
+    val dir = File(appContext.filesDir, CANONICAL_BACKUP_DIR)
+    return File(dir, CANONICAL_BACKUP_FILE)
+  }
+
+  private fun findLegacyVaultFile(): File? {
+    val candidates = listOfNotNull(
+      try {
+        File(File(appContext.getExternalFilesDir(null), LEGACY_VAULT_DIR), LEGACY_VAULT_FILE)
+      } catch (_: Exception) {
+        null
+      },
+      try {
+        File(
+          File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+            LEGACY_VAULT_DIR
+          ),
+          LEGACY_VAULT_FILE
+        )
+      } catch (_: Exception) {
+        null
+      },
+      try {
+        File(
+          File(appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), LEGACY_VAULT_DIR),
+          LEGACY_VAULT_FILE
+        )
+      } catch (_: Exception) {
+        null
+      },
+      try {
+        File(File(appContext.filesDir, LEGACY_VAULT_DIR), LEGACY_VAULT_FILE)
+      } catch (_: Exception) {
+        null
+      }
+    )
+    return candidates.firstOrNull { file ->
+      try {
+        file.exists() && file.canRead() && file.length() > 0L
+      } catch (_: Exception) {
+        false
       }
     }
   }
 
-  /**
-   * Checks for persistent offline local vault and automatically restores data if
-   * SharedPreferences is in a pristine or unpopulated state.
-   * Returns true if a restore was executed.
-   */
-  fun checkAndAutoRestoreVault(): Boolean {
-    val hasStoredAnchors = prefs.contains(KEY_ANCHORS) && !prefs.getString(KEY_ANCHORS, null).isNullOrEmpty()
-    val hasStoredDynamic = prefs.contains(KEY_DYNAMIC_TASKS) && !prefs.getString(KEY_DYNAMIC_TASKS, null).isNullOrEmpty()
+  private fun computeSha256(input: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
+  }
 
-    // If SharedPreferences already contains data, avoid overwriting
-    if (hasStoredAnchors && hasStoredDynamic) {
+  private fun canonicalJsonString(value: Any?): String {
+    return when (value) {
+      null, JSONObject.NULL -> "null"
+      is JSONObject -> {
+        val keys = mutableListOf<String>()
+        val iter = value.keys()
+        while (iter.hasNext()) {
+          keys.add(iter.next())
+        }
+        keys.sort()
+        keys.joinToString(prefix = "{", postfix = "}", separator = ",") { key ->
+          "${JSONObject.quote(key)}:${canonicalJsonString(value.opt(key))}"
+        }
+      }
+      is JSONArray -> {
+        (0 until value.length()).joinToString(prefix = "[", postfix = "]", separator = ",") { idx ->
+          canonicalJsonString(value.opt(idx))
+        }
+      }
+      is String -> JSONObject.quote(value)
+      is Boolean, is Int, is Long -> value.toString()
+      is Number -> {
+        val d = value.toDouble()
+        if (d.isFinite() && d == d.toLong().toDouble()) {
+          d.toLong().toString()
+        } else {
+          value.toString()
+        }
+      }
+      else -> JSONObject.quote(value.toString())
+    }
+  }
+
+  private fun buildCanonicalPayloadJson(
+    sleepDurationMinutes: Int,
+    bufferMinutes: Int,
+    sortModeName: String,
+    voicePresetId: String,
+    anchorsList: List<RoutineTask>,
+    dynamicTasksList: List<RoutineTask>,
+    ratingRecords: List<TaskRatingRecord>,
+    nowMillis: Long = System.currentTimeMillis()
+  ): JSONObject {
+    val cleanSleep = sleepDurationMinutes.coerceIn(0, 720)
+    val cleanBuffer = bufferMinutes.let { if (it == 5) 0 else it }.coerceIn(0, 30)
+    val cleanSort = try {
+      TimelineSortMode.valueOf(sortModeName).name
+    } catch (_: Exception) {
+      TimelineSortMode.EARLIEST_START.name
+    }
+    val cleanVoicePreset = voicePresetId.takeIf { it.isNotBlank() } ?: "natural_female"
+
+    val anchorsArray = JSONArray(serializeTaskList(anchorsList))
+    val cleanDynamics = dynamicTasksList.filter { task ->
+      !task.isSplitPart && if (task.isDeleted && task.deletedTimestamp != null) {
+        (nowMillis - task.deletedTimestamp) < PURGE_THRESHOLD_MILLIS
+      } else {
+        true
+      }
+    }
+    val dynamicArray = JSONArray(serializeTaskList(cleanDynamics))
+
+    val cutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
+    val ratingArray = JSONArray()
+    for (record in ratingRecords) {
+      if (record.timestamp >= cutoff) {
+        val cleanDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(record.timestamp) }
+        ratingArray.put(
+          JSONObject().apply {
+            put("taskId", record.taskId)
+            put("taskTitle", record.taskTitle)
+            put("category", record.category.ifBlank { "General" })
+            put("durationMinutes", record.durationMinutes.coerceAtLeast(0))
+            put("ratingPct", record.ratingPct.coerceIn(0, 100))
+            put("timestamp", record.timestamp)
+            put("dateKey", cleanDateKey)
+          }
+        )
+      }
+    }
+
+    return JSONObject().apply {
+      put("sleepDurationMinutes", cleanSleep)
+      put("bufferMinutes", cleanBuffer)
+      put("sortMode", cleanSort)
+      put("voicePresetId", cleanVoicePreset)
+      put("anchors", anchorsArray)
+      put("dynamicTasks", dynamicArray)
+      put("ratingHistory", ratingArray)
+    }
+  }
+
+  private fun parseRatingsFromJsonArray(ratingArr: JSONArray?): List<TaskRatingRecord> {
+    if (ratingArr == null) return emptyList()
+    val result = mutableListOf<TaskRatingRecord>()
+    for (i in 0 until ratingArr.length()) {
+      val obj = ratingArr.optJSONObject(i) ?: continue
+      val ts = obj.optLong("timestamp", 0L)
+      val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(ts)
+      result.add(
+        TaskRatingRecord(
+          taskId = obj.optString("taskId", ""),
+          taskTitle = obj.optString("taskTitle", ""),
+          category = obj.optString("category", "General"),
+          durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(0),
+          ratingPct = obj.optInt("ratingPct", 0).coerceIn(0, 100),
+          timestamp = ts,
+          dateKey = dateKey
+        )
+      )
+    }
+    return result
+  }
+
+  private fun sanitizeParsedPayload(payload: JSONObject): JSONObject {
+    val sleepDur = payload.optInt("sleepDurationMinutes", 360)
+    val bufferMins = payload.optInt("bufferMinutes", 0)
+    val rawSort = if (payload.has("sortMode") && !payload.isNull("sortMode")) {
+      payload.optString("sortMode", TimelineSortMode.EARLIEST_START.name)
+    } else {
+      TimelineSortMode.EARLIEST_START.name
+    }
+    val voicePreset = payload.optString("voicePresetId", "natural_female")
+
+    val anchorsArr = payload.optJSONArray("anchors") ?: JSONArray()
+    val anchorsList = try {
+      deserializeTaskList(anchorsArr.toString())
+    } catch (_: Exception) {
+      emptyList()
+    }
+
+    val dynamicArr = payload.optJSONArray("dynamicTasks") ?: JSONArray()
+    val dynamicList = try {
+      deserializeTaskList(dynamicArr.toString())
+    } catch (_: Exception) {
+      emptyList()
+    }
+
+    val ratingList = parseRatingsFromJsonArray(payload.optJSONArray("ratingHistory"))
+    return buildCanonicalPayloadJson(
+      sleepDurationMinutes = sleepDur,
+      bufferMinutes = bufferMins,
+      sortModeName = rawSort,
+      voicePresetId = voicePreset,
+      anchorsList = anchorsList,
+      dynamicTasksList = dynamicList,
+      ratingRecords = ratingList
+    )
+  }
+
+  private fun parseBackupEnvelope(file: File): ParsedBackupEnvelope? {
+    return try {
+      if (!file.exists() || !file.canRead() || file.length() <= 0L) return null
+      val raw = file.readText(Charsets.UTF_8)
+      if (raw.isBlank()) return null
+      val root = JSONObject(raw)
+
+      val isV2 = root.optString("magic", "") == BACKUP_MAGIC &&
+        root.optInt("schemaVersion", 0) == BACKUP_SCHEMA_VERSION &&
+        root.has("payload")
+
+      val rawPayload: JSONObject
+      val timestamp: Long
+      val verifiedSha: String
+
+      if (isV2) {
+        val payloadObj = root.optJSONObject("payload") ?: return null
+        val declaredSha = root.optString("sha256", "").trim()
+        if (declaredSha.isEmpty()) return null
+        val computedSha = computeSha256(canonicalJsonString(payloadObj))
+        if (!declaredSha.equals(computedSha, ignoreCase = true)) {
+          return null
+        }
+        rawPayload = sanitizeParsedPayload(payloadObj)
+        timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
+        verifiedSha = computeSha256(canonicalJsonString(rawPayload))
+      } else if (root.has("anchors") || root.has("dynamicTasks")) {
+        rawPayload = sanitizeParsedPayload(root)
+        timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
+        verifiedSha = computeSha256(canonicalJsonString(rawPayload))
+      } else {
+        return null
+      }
+
+      val anchorsCount = rawPayload.optJSONArray("anchors")?.length() ?: 0
+      val dynamicCount = rawPayload.optJSONArray("dynamicTasks")?.length() ?: 0
+      if (anchorsCount == 0 && dynamicCount == 0) return null
+
+      ParsedBackupEnvelope(
+        timestamp = timestamp,
+        sha256 = verifiedSha,
+        payload = rawPayload,
+        anchorsCount = anchorsCount,
+        dynamicTasksCount = dynamicCount
+      )
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun applyParsedBackupToPrefs(parsed: ParsedBackupEnvelope): Boolean {
+    val payload = parsed.payload
+    val anchorsJson = payload.optJSONArray("anchors")
+    val dynamicTasksJson = payload.optJSONArray("dynamicTasks")
+    val sleepDuration = payload.optInt("sleepDurationMinutes", 360).coerceIn(0, 720)
+    val bufferMinutes = payload.optInt("bufferMinutes", 0).coerceIn(0, 30)
+    val sortModeName = payload.optString("sortMode", TimelineSortMode.EARLIEST_START.name)
+    val ratingHistoryJson = payload.optJSONArray("ratingHistory")
+    val voicePresetId = payload.optString("voicePresetId", "natural_female")
+
+    val editor = prefs.edit()
+    editor.putInt(KEY_SLEEP_DURATION, sleepDuration)
+    editor.putInt(KEY_BUFFER_DURATION, bufferMinutes)
+    editor.putString(KEY_SORT_MODE, sortModeName)
+    editor.putString(KEY_VOICE_PRESET_ID, voicePresetId)
+    if (anchorsJson != null && anchorsJson.length() > 0) {
+      editor.putString(KEY_ANCHORS, anchorsJson.toString())
+    }
+    if (dynamicTasksJson != null) {
+      editor.putString(KEY_DYNAMIC_TASKS, dynamicTasksJson.toString())
+    }
+    if (ratingHistoryJson != null) {
+      editor.putString(KEY_TASK_RATING_HISTORY, ratingHistoryJson.toString())
+    }
+    editor.putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+    editor.putLong(KEY_LAST_BACKUP_TS, parsed.timestamp)
+    val committed = editor.commit()
+    if (committed) {
+      lastPersistedPrivatePayloadHash = null
+    }
+    return committed
+  }
+
+  /**
+   * Returns true if the local database contains any user-authored tasks (active or deleted),
+   * ratings, customized settings, or modified anchors beyond fresh-install defaults.
+   */
+  fun hasMeaningfulLocalUserData(): Boolean {
+    val dynamicsRaw = prefs.getString(KEY_DYNAMIC_TASKS, null)
+    if (!dynamicsRaw.isNullOrBlank()) {
+      val parsedDynamics = try {
+        deserializeTaskList(dynamicsRaw)
+      } catch (_: Exception) {
+        emptyList()
+      }
+      if (parsedDynamics.isNotEmpty()) return true
+    }
+
+    if (getTaskRatingHistory().isNotEmpty()) return true
+    if (getSleepDurationMinutes() != 360) return true
+    if (getVoicePresetId() != "natural_female") return true
+
+    val anchorsRaw = prefs.getString(KEY_ANCHORS, null)
+    if (!anchorsRaw.isNullOrBlank()) {
+      val currentAnchors = try {
+        SchedulerEngine.calculateAnchors(deserializeTaskList(anchorsRaw), getSleepDurationMinutes())
+      } catch (_: Exception) {
+        return false
+      }
+      val baselineAnchors = SchedulerEngine.calculateAnchors(
+        SchedulerEngine.createDefaultAnchors(360),
+        360
+      )
+      if (currentAnchors != baselineAnchors) return true
+    }
+    return false
+  }
+
+  fun evaluateBackupSyncState(): BackupSyncState {
+    val hasLocalData = hasMeaningfulLocalUserData()
+    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
+    if (!hasLocalData) {
+      return if (publicParsed != null) {
+        BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
+      } else {
+        BackupSyncState.IDENTICAL
+      }
+    }
+    if (publicParsed == null) {
+      return BackupSyncState.LOCAL_DATA_NO_BACKUP
+    }
+    val localSha = computeSha256(canonicalJsonString(buildCurrentPayloadObject()))
+    return if (localSha.equals(publicParsed.sha256, ignoreCase = true)) {
+      BackupSyncState.IDENTICAL
+    } else {
+      BackupSyncState.DIFF_DETECTED
+    }
+  }
+
+  fun checkAndAutoRestoreVault(): Boolean {
+    val hasStoredAnchors = !prefs.getString(KEY_ANCHORS, null).isNullOrEmpty()
+    val hasStoredDynamic = !prefs.getString(KEY_DYNAMIC_TASKS, null).isNullOrEmpty()
+
+    if (hasLocalUserState() || hasStoredAnchors || hasStoredDynamic) {
       return false
     }
 
-    val vaultFile = findVaultFile() ?: return false
+    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
+    val privateParsed = parseBackupEnvelope(getPrivateMirrorFile())
+
+    val chosen = when {
+      publicParsed != null && privateParsed != null ->
+        if (publicParsed.timestamp >= privateParsed.timestamp) publicParsed else privateParsed
+      publicParsed != null -> publicParsed
+      privateParsed != null -> privateParsed
+      else -> findLegacyVaultFile()?.let { parseBackupEnvelope(it) }
+    } ?: return false
+
+    val restored = applyParsedBackupToPrefs(chosen)
+    if (restored) {
+      restoredFromBackupOnStartup = true
+      persistPrivateMirrorAsync()
+    }
+    return restored
+  }
+
+  fun tryAutoRestoreWhenPermissionGranted(): Boolean {
+    if (hasMeaningfulLocalUserData()) return false
+    return restoreFromPublicBackupNow()
+  }
+
+  fun checkBackupConflict(): BackupConflictState? {
+    val publicParsed = parseBackupEnvelope(getPublicBackupFile()) ?: return null
+    val dismissedTs = prefs.getLong(KEY_DISMISSED_CONFLICT_TS, -1L)
+    if (publicParsed.timestamp == dismissedTs) return null
+
+    val localPayload = buildCurrentPayloadObject()
+    val localSha = computeSha256(canonicalJsonString(localPayload))
+    if (publicParsed.sha256.equals(localSha, ignoreCase = true)) {
+      return null
+    }
+
+    val localTs = prefs.getLong(KEY_LAST_BACKUP_TS, 0L)
+    if (!hasMeaningfulLocalUserData() || publicParsed.timestamp > localTs) {
+      return BackupConflictState(
+        externalTimestamp = publicParsed.timestamp,
+        localTimestamp = localTs,
+        anchorCount = publicParsed.anchorsCount,
+        dynamicTaskCount = publicParsed.dynamicTasksCount
+      )
+    }
+    return null
+  }
+
+  fun restoreFromPublicBackupNow(): Boolean {
+    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
+      ?: findLegacyVaultFile()?.let { parseBackupEnvelope(it) }
+      ?: return false
+    val restored = applyParsedBackupToPrefs(publicParsed)
+    if (restored) {
+      prefs.edit().remove(KEY_DISMISSED_CONFLICT_TS).apply()
+      persistPrivateMirrorNow()
+    }
+    return restored
+  }
+
+  fun resolveBackupConflictRestore(): Boolean = restoreFromPublicBackupNow()
+
+  fun resolveBackupConflictKeepLocal(externalTimestamp: Long? = null) {
+    if (externalTimestamp != null && externalTimestamp > 0L) {
+      prefs.edit().putLong(KEY_DISMISSED_CONFLICT_TS, externalTimestamp).apply()
+    }
+    writePublicBackupNow()
+  }
+
+  fun getBackupVaultStatus(): BackupVaultStatus {
+    val publicFile = getPublicBackupFile()
+    val privateFile = getPrivateMirrorFile()
+    val publicExists = try {
+      publicFile.exists() && publicFile.length() > 0L
+    } catch (_: Exception) {
+      false
+    }
+    val privateExists = try {
+      privateFile.exists() && privateFile.length() > 0L
+    } catch (_: Exception) {
+      false
+    }
+    val publicParsed = if (publicExists) parseBackupEnvelope(publicFile) else null
+    val privateParsed = if (privateExists) parseBackupEnvelope(privateFile) else null
+    val lastTs = prefs.getLong(KEY_LAST_BACKUP_TS, 0L).takeIf { it > 0L }
+      ?: publicParsed?.timestamp
+      ?: privateParsed?.timestamp
+    return BackupVaultStatus(
+      publicBackupExists = publicExists,
+      privateMirrorExists = privateExists,
+      lastBackupTimestamp = lastTs,
+      publicBackupPath = "Documents/$CANONICAL_BACKUP_DIR/$CANONICAL_BACKUP_FILE",
+      isPublicIntegrityValid = publicParsed != null
+    )
+  }
+
+  private fun buildCurrentPayloadObject(): JSONObject {
+    val sleepDuration = getSleepDurationMinutes()
+    val anchorsRaw = prefs.getString(KEY_ANCHORS, null)
+    val anchorsList = if (anchorsRaw.isNullOrBlank()) {
+      SchedulerEngine.calculateAnchors(SchedulerEngine.createDefaultAnchors(sleepDuration), sleepDuration)
+    } else {
+      try {
+        deserializeTaskList(anchorsRaw)
+      } catch (_: Exception) {
+        SchedulerEngine.calculateAnchors(SchedulerEngine.createDefaultAnchors(sleepDuration), sleepDuration)
+      }
+    }
+
+    val dynamicRaw = prefs.getString(KEY_DYNAMIC_TASKS, null)
+    val dynamicList = if (dynamicRaw.isNullOrBlank()) {
+      emptyList()
+    } else {
+      try {
+        deserializeTaskList(dynamicRaw)
+      } catch (_: Exception) {
+        emptyList()
+      }
+    }
+
+    val ratingRaw = prefs.getString(KEY_TASK_RATING_HISTORY, null)
+    val ratingList = if (ratingRaw.isNullOrBlank()) {
+      emptyList()
+    } else {
+      try {
+        parseRatingsFromJsonArray(JSONArray(ratingRaw))
+      } catch (_: Exception) {
+        emptyList()
+      }
+    }
+
+    return buildCanonicalPayloadJson(
+      sleepDurationMinutes = sleepDuration,
+      bufferMinutes = getBufferMinutes(),
+      sortModeName = getSortMode().name,
+      voicePresetId = getVoicePresetId(),
+      anchorsList = anchorsList,
+      dynamicTasksList = dynamicList,
+      ratingRecords = ratingList
+    )
+  }
+
+  private fun writeFileAtomically(target: File, content: String): Boolean {
     return try {
-      val jsonStr = vaultFile.readText()
-      if (jsonStr.isBlank()) return false
-      val vaultObj = JSONObject(jsonStr)
-
-      val anchorsJson = vaultObj.optJSONArray("anchors")
-      val dynamicTasksJson = vaultObj.optJSONArray("dynamicTasks")
-      val sleepDuration = vaultObj.optInt("sleepDurationMinutes", 360)
-      val bufferMinutes = vaultObj.optInt("bufferMinutes", 0).let { if (it == 5) 0 else it }
-
-      val editor = prefs.edit()
-      if (!prefs.contains(KEY_SLEEP_DURATION)) {
-        editor.putInt(KEY_SLEEP_DURATION, sleepDuration)
+      val parent = target.parentFile
+      if (parent != null && !parent.exists()) {
+        parent.mkdirs()
       }
-      if (!prefs.contains(KEY_BUFFER_DURATION)) {
-        editor.putInt(KEY_BUFFER_DURATION, bufferMinutes)
+      val tmpFile = File(parent, "${target.name}.tmp")
+      tmpFile.writeText(content, Charsets.UTF_8)
+      if (target.exists() && !target.delete()) {
+        // Fallback overwrite directly if delete refused
+        target.writeText(content, Charsets.UTF_8)
+        tmpFile.delete()
+        return true
       }
-
-      var restoredSomething = false
-      if (!hasStoredAnchors && anchorsJson != null && anchorsJson.length() > 0) {
-        editor.putString(KEY_ANCHORS, anchorsJson.toString())
-        restoredSomething = true
+      if (!tmpFile.renameTo(target)) {
+        target.writeText(content, Charsets.UTF_8)
+        tmpFile.delete()
       }
-      if (!hasStoredDynamic && dynamicTasksJson != null && dynamicTasksJson.length() > 0) {
-        editor.putString(KEY_DYNAMIC_TASKS, dynamicTasksJson.toString())
-        restoredSomething = true
-      }
-
-      val sortModeName = if (vaultObj.has("sortMode") && !vaultObj.isNull("sortMode")) {
-        vaultObj.optString("sortMode")
-      } else {
-        null
-      }
-      if (sortModeName != null && !prefs.contains(KEY_SORT_MODE)) {
-        editor.putString(KEY_SORT_MODE, sortModeName)
-        restoredSomething = true
-      }
-
-      val ratingHistoryJson = vaultObj.optJSONArray("ratingHistory")
-      if (ratingHistoryJson != null && ratingHistoryJson.length() > 0 && !prefs.contains(KEY_TASK_RATING_HISTORY)) {
-        editor.putString(KEY_TASK_RATING_HISTORY, ratingHistoryJson.toString())
-        restoredSomething = true
-      }
-
-      val voicePresetId = vaultObj.optString("voicePresetId", "")
-      if (voicePresetId.isNotBlank() && !prefs.contains(KEY_VOICE_PRESET_ID)) {
-        editor.putString(KEY_VOICE_PRESET_ID, voicePresetId)
-        restoredSomething = true
-      }
-
-      if (restoredSomething) {
-        editor.commit() // Commit synchronously to ensure immediate availability
-        true
-      } else {
-        false
-      }
+      true
     } catch (_: Exception) {
       false
     }
   }
 
-  private fun findVaultFile(): File? {
-    // 1. App-specific external files root directory (survives app updates & accessible without storage permissions)
-    try {
-      val extDir = File(appContext.getExternalFilesDir(null), VAULT_DIRECTORY_NAME)
-      val extFile = File(extDir, VAULT_FILE_NAME)
-      if (extFile.exists() && extFile.length() > 0) {
-        return extFile
-      }
-    } catch (_: Exception) {}
-
-    // 2. Primary Public Documents directory (survives app uninstall on shared storage)
-    try {
-      val primaryDir = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-        VAULT_DIRECTORY_NAME
-      )
-      val primaryFile = File(primaryDir, VAULT_FILE_NAME)
-      if (primaryFile.exists() && primaryFile.length() > 0) {
-        return primaryFile
-      }
-    } catch (_: Exception) {}
-
-    // 3. Fallback App-specific external documents directory
-    try {
-      val fallbackDir = File(
-        appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS),
-        VAULT_DIRECTORY_NAME
-      )
-      val fallbackFile = File(fallbackDir, VAULT_FILE_NAME)
-      if (fallbackFile.exists() && fallbackFile.length() > 0) {
-        return fallbackFile
-      }
-    } catch (_: Exception) {}
-
-    // 4. App internal files directory (included in backup_rules.xml)
-    try {
-      val internalDir = File(appContext.filesDir, VAULT_DIRECTORY_NAME)
-      val internalFile = File(internalDir, VAULT_FILE_NAME)
-      if (internalFile.exists() && internalFile.length() > 0) {
-        return internalFile
-      }
-    } catch (_: Exception) {}
-
-    return null
-  }
-
-  private fun persistVaultAsync() {
+  /**
+   * Real-time mutations update ONLY the private mirror asynchronously; they never overwrite
+   * Documents/Chronos/chronos_backup.json until the user explicitly triggers a backup.
+   */
+  private fun persistPrivateMirrorAsync() {
     vaultPersistJob?.cancel()
     vaultPersistJob = ioScope.launch {
       delay(VAULT_DEBOUNCE_MS)
       try {
-        persistVaultInternal()
+        persistPrivateMirrorNow(forceWrite = false)
       } catch (_: Exception) {}
     }
   }
 
-  private fun persistVaultInternal() {
-    val anchorsRaw = prefs.getString(KEY_ANCHORS, null)?.takeIf { it.isNotBlank() } ?: "[]"
-    val dynamicRaw = prefs.getString(KEY_DYNAMIC_TASKS, null)?.takeIf { it.isNotBlank() } ?: "[]"
-    val sleepDuration = getSleepDurationMinutes()
-    val bufferMinutes = getBufferMinutes()
-    val sortModeName = prefs.getString(KEY_SORT_MODE, TimelineSortMode.EARLIEST_START.name)
-      ?: TimelineSortMode.EARLIEST_START.name
-    val voicePresetId = getVoicePresetId()
-    val ratingHistoryRaw = prefs.getString(KEY_TASK_RATING_HISTORY, null)?.takeIf { it.isNotBlank() } ?: "[]"
+  private fun persistPrivateMirrorNow(forceWrite: Boolean = true): Boolean {
+    val payloadObj = buildCurrentPayloadObject()
+    val payloadHash = computeSha256(canonicalJsonString(payloadObj))
+    val privateFile = getPrivateMirrorFile()
 
-    val payloadBody = buildString {
-      append("\"version\":1,")
-      append("\"sleepDurationMinutes\":").append(sleepDuration).append(',')
-      append("\"bufferMinutes\":").append(bufferMinutes).append(',')
-      append("\"sortMode\":").append(JSONObject.quote(sortModeName)).append(',')
-      append("\"voicePresetId\":").append(JSONObject.quote(voicePresetId)).append(',')
-      append("\"anchors\":").append(anchorsRaw).append(',')
-      append("\"dynamicTasks\":").append(dynamicRaw).append(',')
-      append("\"ratingHistory\":").append(ratingHistoryRaw)
+    if (!forceWrite &&
+      payloadHash == lastPersistedPrivatePayloadHash &&
+      privateFile.exists() &&
+      privateFile.length() > 0L
+    ) {
+      return true
     }
 
-    val internalDir = File(appContext.filesDir, VAULT_DIRECTORY_NAME)
-    val internalFile = File(internalDir, VAULT_FILE_NAME)
-    if (payloadBody == lastPersistedVaultBody && internalFile.exists() && internalFile.length() > 0L) {
-      return
+    val now = System.currentTimeMillis()
+    val envelope = JSONObject().apply {
+      put("magic", BACKUP_MAGIC)
+      put("schemaVersion", BACKUP_SCHEMA_VERSION)
+      put("timestamp", now)
+      put("sha256", payloadHash)
+      put("payload", payloadObj)
     }
-    lastPersistedVaultBody = payloadBody
-
-    val content = "{\"timestamp\":${System.currentTimeMillis()},$payloadBody}"
-
-    // 1. App-specific external files root directory (guaranteed accessible)
-    try {
-      val extDir = File(appContext.getExternalFilesDir(null), VAULT_DIRECTORY_NAME)
-      if (!extDir.exists()) {
-        extDir.mkdirs()
-      }
-      val extFile = File(extDir, VAULT_FILE_NAME)
-      extFile.writeText(content)
-    } catch (_: Exception) {}
-
-    // 2. Primary Public Documents directory (survives app uninstall)
-    try {
-      val primaryDir = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-        VAULT_DIRECTORY_NAME
-      )
-      if (!primaryDir.exists()) {
-        primaryDir.mkdirs()
-      }
-      val primaryFile = File(primaryDir, VAULT_FILE_NAME)
-      primaryFile.writeText(content)
-    } catch (_: Exception) {}
-
-    // 3. Fallback App-specific external documents directory
-    try {
-      val fallbackDir = File(
-        appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS),
-        VAULT_DIRECTORY_NAME
-      )
-      if (!fallbackDir.exists()) {
-        fallbackDir.mkdirs()
-      }
-      val fallbackFile = File(fallbackDir, VAULT_FILE_NAME)
-      fallbackFile.writeText(content)
-    } catch (_: Exception) {}
-
-    // 4. App internal files directory (included in backup_rules.xml)
-    try {
-      if (!internalDir.exists()) {
-        internalDir.mkdirs()
-      }
-      internalFile.writeText(content)
-    } catch (_: Exception) {}
+    val privateOk = writeFileAtomically(privateFile, envelope.toString())
+    if (privateOk) {
+      lastPersistedPrivatePayloadHash = payloadHash
+    }
+    return privateOk
   }
 
+  fun writePublicBackupNow(): Boolean {
+    lastPersistedPrivatePayloadHash = null
+    val payloadObj = buildCurrentPayloadObject()
+    val payloadHash = computeSha256(canonicalJsonString(payloadObj))
+    val now = System.currentTimeMillis()
+    val envelope = JSONObject().apply {
+      put("magic", BACKUP_MAGIC)
+      put("schemaVersion", BACKUP_SCHEMA_VERSION)
+      put("timestamp", now)
+      put("sha256", payloadHash)
+      put("payload", payloadObj)
+    }
+    val content = envelope.toString()
+
+    val privateOk = writeFileAtomically(getPrivateMirrorFile(), content)
+    val publicOk = writeFileAtomically(getPublicBackupFile(), content)
+    if (privateOk) {
+      lastPersistedPrivatePayloadHash = payloadHash
+    }
+    if (publicOk || privateOk) {
+      prefs.edit().putLong(KEY_LAST_BACKUP_TS, now).apply()
+    }
+    return publicOk
+  }
+
+  fun persistVaultNow(): Boolean = writePublicBackupNow()
+
   fun getSleepDurationMinutes(): Int {
-    return prefs.getInt(KEY_SLEEP_DURATION, 360) // Default 6 hours (360 mins)
+    return prefs.getInt(KEY_SLEEP_DURATION, 360).coerceIn(0, 720)
   }
 
   fun setSleepDurationMinutes(minutes: Int) {
-    prefs.edit().putInt(KEY_SLEEP_DURATION, minutes).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putInt(KEY_SLEEP_DURATION, minutes.coerceIn(0, 720))
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getBufferMinutes(): Int {
-    return prefs.getInt(KEY_BUFFER_DURATION, 0)
+    return prefs.getInt(KEY_BUFFER_DURATION, 0).coerceIn(0, 30)
   }
 
   fun setBufferMinutes(minutes: Int) {
-    prefs.edit().putInt(KEY_BUFFER_DURATION, minutes).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putInt(KEY_BUFFER_DURATION, minutes.coerceIn(0, 30))
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getActiveDay(): RoutineDay {
@@ -337,8 +776,11 @@ class RoutineRepository(context: Context) {
   }
 
   fun setSortMode(mode: TimelineSortMode) {
-    prefs.edit().putString(KEY_SORT_MODE, mode.name).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putString(KEY_SORT_MODE, mode.name)
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getVoicePresetId(): String {
@@ -347,8 +789,11 @@ class RoutineRepository(context: Context) {
   }
 
   fun setVoicePresetId(presetId: String) {
-    prefs.edit().putString(KEY_VOICE_PRESET_ID, presetId).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putString(KEY_VOICE_PRESET_ID, presetId)
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getTaskRatingHistory(): List<TaskRatingRecord> {
@@ -362,6 +807,7 @@ class RoutineRepository(context: Context) {
         val obj = array.getJSONObject(i)
         val ts = obj.optLong("timestamp", 0L)
         if (ts >= cutoff) {
+          val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(ts)
           list.add(
             TaskRatingRecord(
               taskId = obj.optString("taskId", ""),
@@ -369,7 +815,8 @@ class RoutineRepository(context: Context) {
               category = obj.optString("category", "General"),
               durationMinutes = obj.optInt("durationMinutes", 0),
               ratingPct = obj.optInt("ratingPct", 0),
-              timestamp = ts
+              timestamp = ts,
+              dateKey = dateKey
             )
           )
         } else {
@@ -387,7 +834,7 @@ class RoutineRepository(context: Context) {
 
   fun recordTaskRating(record: TaskRatingRecord) {
     val existing = getTaskRatingHistory().toMutableList()
-    val index = existing.indexOfFirst { it.taskId == record.taskId }
+    val index = existing.indexOfFirst { it.taskId == record.taskId && it.dateKey == record.dateKey }
     if (index >= 0) {
       existing[index] = record
     } else {
@@ -406,24 +853,25 @@ class RoutineRepository(context: Context) {
         put("durationMinutes", r.durationMinutes)
         put("ratingPct", r.ratingPct)
         put("timestamp", r.timestamp)
+        put("dateKey", r.dateKey.ifBlank { localDateIsoFromMillis(r.timestamp) })
       }
       array.put(obj)
     }
-    prefs.edit().putString(KEY_TASK_RATING_HISTORY, array.toString()).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putString(KEY_TASK_RATING_HISTORY, array.toString())
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getAnchors(): List<RoutineTask> {
-    var rawJson = prefs.getString(KEY_ANCHORS, null)
-    if (rawJson.isNullOrEmpty()) {
-      if (checkAndAutoRestoreVault()) {
-        rawJson = prefs.getString(KEY_ANCHORS, null)
-      }
-    }
+    val rawJson = prefs.getString(KEY_ANCHORS, null)
     val sleepDuration = getSleepDurationMinutes()
     if (rawJson.isNullOrEmpty()) {
       val defaultAnchors = SchedulerEngine.createDefaultAnchors(sleepDuration)
-      saveAnchors(defaultAnchors)
+      // Seed defaults without flagging as user-edited so BackupSyncState sees fresh install accurately
+      val json = serializeTaskList(defaultAnchors)
+      prefs.edit().putString(KEY_ANCHORS, json).apply()
       return defaultAnchors
     }
 
@@ -439,18 +887,15 @@ class RoutineRepository(context: Context) {
 
   fun saveAnchors(anchors: List<RoutineTask>) {
     val json = serializeTaskList(anchors)
-    prefs.edit().putString(KEY_ANCHORS, json).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putString(KEY_ANCHORS, json)
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
   }
 
   fun getDynamicTasks(): List<RoutineTask> {
-    var rawJson = prefs.getString(KEY_DYNAMIC_TASKS, null)
-    if (rawJson.isNullOrEmpty() && !hasCheckedStartupVault) {
-      hasCheckedStartupVault = true
-      if (checkAndAutoRestoreVault()) {
-        rawJson = prefs.getString(KEY_DYNAMIC_TASKS, null)
-      }
-    }
+    val rawJson = prefs.getString(KEY_DYNAMIC_TASKS, null)
     if (rawJson.isNullOrEmpty()) {
       return emptyList()
     }
@@ -478,8 +923,32 @@ class RoutineRepository(context: Context) {
   fun saveDynamicTasks(tasks: List<RoutineTask>) {
     val nonSplitTasks = tasks.filter { !it.isSplitPart }
     val json = serializeTaskList(nonSplitTasks)
-    prefs.edit().putString(KEY_DYNAMIC_TASKS, json).apply()
-    persistVaultAsync()
+    prefs.edit()
+      .putString(KEY_DYNAMIC_TASKS, json)
+      .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
+      .apply()
+    persistPrivateMirrorAsync()
+  }
+
+  fun sweepExpiredAutoDeleteTasks(nowMillis: Long = System.currentTimeMillis()): Int {
+    val current = getDynamicTasks()
+    if (current.isEmpty()) return 0
+    var expiredCount = 0
+    val updated = current.map { task ->
+      if (!task.isDeleted && task.isAutoDeleteExpired(nowMillis)) {
+        expiredCount++
+        task.copy(
+          isDeleted = true,
+          deletedTimestamp = nowMillis
+        )
+      } else {
+        task
+      }
+    }
+    if (expiredCount > 0) {
+      saveDynamicTasks(updated)
+    }
+    return expiredCount
   }
 
   fun softDeleteTask(taskId: String): List<RoutineTask> {
@@ -500,11 +969,18 @@ class RoutineRepository(context: Context) {
 
   fun restoreTask(taskId: String): List<RoutineTask> {
     val current = getDynamicTasks()
+    val now = System.currentTimeMillis()
     val updated = current.map { task ->
       if (task.id == taskId || task.parentTaskId == taskId) {
+        val recomputedExpiry = if (task.type == TaskType.DYNAMIC && task.durationMinutes <= 0 && task.isAutoDeleteEnabled) {
+          RoutineTask.computeAutoDeleteExpiryMillis(task.autoDeleteDays, now)
+        } else {
+          task.autoDeleteExpiresAtMillis
+        }
         task.copy(
           isDeleted = false,
-          deletedTimestamp = null
+          deletedTimestamp = null,
+          autoDeleteExpiresAtMillis = recomputedExpiry
         )
       } else {
         task
@@ -578,6 +1054,9 @@ class RoutineRepository(context: Context) {
         if (t.originalDurationMinutes != null) put("originalDurationMinutes", t.originalDurationMinutes)
         put("endVoiceMessage", t.endVoiceMessage)
         if (t.fridayEndVoiceMessage != null) put("fridayEndVoiceMessage", t.fridayEndVoiceMessage)
+        put("isAutoDeleteEnabled", t.isAutoDeleteEnabled)
+        put("autoDeleteDays", t.autoDeleteDays.coerceIn(1, 365))
+        if (t.autoDeleteExpiresAtMillis != null) put("autoDeleteExpiresAtMillis", t.autoDeleteExpiresAtMillis)
 
         val daysArray = JSONArray()
         t.selectedDays.forEach { daysArray.put(it.name) }
@@ -593,6 +1072,7 @@ class RoutineRepository(context: Context) {
     val jsonArray = JSONArray(jsonStr)
     for (i in 0 until jsonArray.length()) {
       val obj = jsonArray.getJSONObject(i)
+      val slotNum = if (obj.has("slotNumber") && !obj.isNull("slotNumber")) obj.getInt("slotNumber") else null
       val daysSet = mutableSetOf<RoutineDay>()
       val daysArray = obj.optJSONArray("selectedDays")
       if (daysArray != null) {
@@ -600,7 +1080,9 @@ class RoutineRepository(context: Context) {
           RoutineDay.fromString(daysArray.getString(d))?.let { daysSet.add(it) }
         }
       }
-      if (daysSet.isEmpty()) daysSet.addAll(RoutineDay.allDays())
+      if (daysArray == null || (daysSet.isEmpty() && slotNum != 5)) {
+        daysSet.addAll(RoutineDay.allDays())
+      }
 
       val task = RoutineTask(
         id = obj.getString("id"),
@@ -610,7 +1092,7 @@ class RoutineRepository(context: Context) {
         } catch (_: Exception) {
           TaskType.DYNAMIC
         },
-        slotNumber = if (obj.has("slotNumber")) obj.getInt("slotNumber") else null,
+        slotNumber = slotNum,
         startTimeMinute = obj.getInt("startTimeMinute"),
         durationMinutes = obj.getInt("durationMinutes"),
         voiceMessage = obj.optString("voiceMessage", ""),
@@ -621,35 +1103,42 @@ class RoutineRepository(context: Context) {
         customFlexibilityMinutes = obj.optInt("customFlexibilityMinutes", 0),
         selectedDays = daysSet,
         isDeleted = obj.optBoolean("isDeleted", false),
-        deletedTimestamp = if (obj.has("deletedTimestamp")) obj.getLong("deletedTimestamp") else null,
+        deletedTimestamp = if (obj.has("deletedTimestamp") && !obj.isNull("deletedTimestamp")) obj.getLong("deletedTimestamp") else null,
         isVoiceEnabled = obj.optBoolean("isVoiceEnabled", true),
         customNotificationTitle = obj.optString("customNotificationTitle", ""),
         customNotificationBody = obj.optString("customNotificationBody", ""),
         isFluidTwin = obj.optBoolean("isFluidTwin", false),
-        fluidTwinId = if (obj.has("fluidTwinId")) obj.getString("fluidTwinId") else null,
-        fluidTwinPart = if (obj.has("fluidTwinPart")) obj.getInt("fluidTwinPart") else null,
-        fluidTotalPoolMinutes = if (obj.has("fluidTotalPoolMinutes")) obj.getInt("fluidTotalPoolMinutes") else null,
+        fluidTwinId = if (obj.has("fluidTwinId") && !obj.isNull("fluidTwinId")) obj.getString("fluidTwinId") else null,
+        fluidTwinPart = if (obj.has("fluidTwinPart") && !obj.isNull("fluidTwinPart")) obj.getInt("fluidTwinPart") else null,
+        fluidTotalPoolMinutes = if (obj.has("fluidTotalPoolMinutes") && !obj.isNull("fluidTotalPoolMinutes")) obj.getInt("fluidTotalPoolMinutes") else null,
         fluidSafetyFloorMinutes = obj.optInt("fluidSafetyFloorMinutes", 0).coerceAtLeast(0),
-        customRingtoneUri = if (obj.has("customRingtoneUri")) obj.getString("customRingtoneUri") else null,
-        customRingtoneTitle = if (obj.has("customRingtoneTitle")) obj.getString("customRingtoneTitle") else null,
+        customRingtoneUri = if (obj.has("customRingtoneUri") && !obj.isNull("customRingtoneUri")) obj.getString("customRingtoneUri") else null,
+        customRingtoneTitle = if (obj.has("customRingtoneTitle") && !obj.isNull("customRingtoneTitle")) obj.getString("customRingtoneTitle") else null,
         isSoundAlertEnabled = obj.optBoolean("isSoundAlertEnabled", true),
         toleranceMinutes = obj.optInt("toleranceMinutes", 0),
         interTaskBufferMinutes = obj.optInt("interTaskBufferMinutes", 0).coerceIn(0, 30),
-        category = if (obj.has("category")) obj.getString("category") else null,
-        fridayTitle = if (obj.has("fridayTitle")) obj.getString("fridayTitle") else null,
-        fridayStartTimeMinute = if (obj.has("fridayStartTimeMinute")) obj.getInt("fridayStartTimeMinute") else null,
-        fridayDurationMinutes = if (obj.has("fridayDurationMinutes")) obj.getInt("fridayDurationMinutes") else null,
-        fridayVoiceMessage = if (obj.has("fridayVoiceMessage")) obj.getString("fridayVoiceMessage") else null,
+        category = if (obj.has("category") && !obj.isNull("category")) obj.getString("category") else null,
+        fridayTitle = if (obj.has("fridayTitle") && !obj.isNull("fridayTitle")) obj.getString("fridayTitle") else null,
+        fridayStartTimeMinute = if (obj.has("fridayStartTimeMinute") && !obj.isNull("fridayStartTimeMinute")) obj.getInt("fridayStartTimeMinute") else null,
+        fridayDurationMinutes = if (obj.has("fridayDurationMinutes") && !obj.isNull("fridayDurationMinutes")) obj.getInt("fridayDurationMinutes") else null,
+        fridayVoiceMessage = if (obj.has("fridayVoiceMessage") && !obj.isNull("fridayVoiceMessage")) obj.getString("fridayVoiceMessage") else null,
         voiceVolume = if (obj.has("voiceVolume")) obj.getDouble("voiceVolume").toFloat() else 1.0f,
         isPausedIndefinitely = obj.optBoolean("isPausedIndefinitely", false),
-        pausedUntilDateMillis = if (obj.has("pausedUntilDateMillis")) obj.getLong("pausedUntilDateMillis") else null,
+        pausedUntilDateMillis = if (obj.has("pausedUntilDateMillis") && !obj.isNull("pausedUntilDateMillis")) obj.getLong("pausedUntilDateMillis") else null,
         isPausedTodayOnly = obj.optBoolean("isPausedTodayOnly", false),
         dndDelayMinutes = obj.optInt("dndDelayMinutes", 0).coerceIn(0, 25),
-        originalStartTimeMinute = if (obj.has("originalStartTimeMinute")) obj.getInt("originalStartTimeMinute") else null,
+        originalStartTimeMinute = if (obj.has("originalStartTimeMinute") && !obj.isNull("originalStartTimeMinute")) obj.getInt("originalStartTimeMinute") else null,
         manualPlacementOrder = obj.optLong("manualPlacementOrder", 0L),
-        originalDurationMinutes = if (obj.has("originalDurationMinutes")) obj.getInt("originalDurationMinutes") else null,
+        originalDurationMinutes = if (obj.has("originalDurationMinutes") && !obj.isNull("originalDurationMinutes")) obj.getInt("originalDurationMinutes") else null,
         endVoiceMessage = obj.optString("endVoiceMessage", ""),
-        fridayEndVoiceMessage = if (obj.has("fridayEndVoiceMessage") && !obj.isNull("fridayEndVoiceMessage")) obj.getString("fridayEndVoiceMessage") else null
+        fridayEndVoiceMessage = if (obj.has("fridayEndVoiceMessage") && !obj.isNull("fridayEndVoiceMessage")) obj.getString("fridayEndVoiceMessage") else null,
+        isAutoDeleteEnabled = obj.optBoolean("isAutoDeleteEnabled", false),
+        autoDeleteDays = obj.optInt("autoDeleteDays", 7).coerceIn(1, 365),
+        autoDeleteExpiresAtMillis = if (obj.has("autoDeleteExpiresAtMillis") && !obj.isNull("autoDeleteExpiresAtMillis")) {
+          obj.getLong("autoDeleteExpiresAtMillis")
+        } else {
+          null
+        }
       )
       list.add(task)
     }

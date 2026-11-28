@@ -250,6 +250,9 @@ fun AnchorEditBottomSheet(
   var customRingtoneUri by remember { mutableStateOf(anchor.customRingtoneUri) }
   var customRingtoneTitle by remember { mutableStateOf(anchor.customRingtoneTitle ?: "Default Chime") }
 
+  // Slot 5 Point Alert State
+  var isSlot5PointAlert by remember { mutableStateOf(isSlot5 && anchor.originalDurationMinutes == 0) }
+
   // Slot 3 Dual Mode State
   var activeSlot3Tab by remember { mutableIntStateOf(0) } // 0 = Regular Days, 1 = Friday Mode
   var fridayTitle by remember { mutableStateOf(anchor.fridayTitle ?: "Friday Jumu'ah & Reflection") }
@@ -503,6 +506,7 @@ fun AnchorEditBottomSheet(
       selectedDays != initialDays ||
       customRingtoneUri != initialRingtoneUri ||
       customRingtoneTitle != initialRingtoneTitle ||
+      (isSlot5 && isSlot5PointAlert != (anchor.originalDurationMinutes == 0)) ||
       (isSlot3 && (
         fridayTitle != initialFridayTitle ||
         (fridayStartHour * 60 + fridayStartMinute) != initialFridayStartMin ||
@@ -535,7 +539,15 @@ fun AnchorEditBottomSheet(
       }
     }
     val calculatedStart = startHour * 60 + startMinute
-    val calculatedDuration = (durationHours * 60 + durationMins).coerceAtLeast(15)
+    val calculatedDuration = (durationHours * 60 + durationMins).coerceAtLeast(0)
+    val calculatedFriDuration = (fridayDurationHours * 60 + fridayDurationMins).coerceAtLeast(0)
+    val effectiveDuration = if (isSlot1) calculatedDuration.coerceIn(0, 720) else calculatedDuration
+    val isZeroMain = if (isSlot5) isSlot5PointAlert else effectiveDuration == 0
+    val hasTimedFri = isSlot3 && calculatedFriDuration > 0
+    val safeDnd = if (isZeroMain && !hasTimedFri) false else isDndEnabled
+    val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+    val safeEndVoice = if (isZeroMain) "" else endVoiceMessage
+    val safeFriEndVoice = if (isSlot3 && calculatedFriDuration == 0) "" else fridayEndVoiceMessage.ifBlank { null }
 
     if (isSlot5) {
       if (onSaveSlot5Detailed != null) {
@@ -543,8 +555,8 @@ fun AnchorEditBottomSheet(
           finalTitle,
           voiceMessage,
           selectedDays,
-          isDndEnabled,
-          dndDelayMinutes.coerceIn(0, 25),
+          safeDnd,
+          safeDelay,
           enableHaptic,
           isVoiceEnabled,
           voiceVolume,
@@ -559,9 +571,9 @@ fun AnchorEditBottomSheet(
           slotIdx,
           finalTitle,
           anchor.startTimeMinute,
-          anchor.durationMinutes,
+          if (isSlot5PointAlert) 0 else anchor.durationMinutes,
           voiceMessage,
-          isDndEnabled,
+          safeDnd,
           enableHaptic,
           selectedDays,
           isVoiceEnabled,
@@ -577,9 +589,9 @@ fun AnchorEditBottomSheet(
         slotIdx,
         finalTitle,
         if (isSlot1) anchor.startTimeMinute else calculatedStart,
-        calculatedDuration,
+        effectiveDuration,
         voiceMessage,
-        isDndEnabled,
+        safeDnd,
         enableHaptic,
         selectedDays,
         isVoiceEnabled,
@@ -594,11 +606,20 @@ fun AnchorEditBottomSheet(
     val updatedTask = anchor.copy(
       title = finalTitle,
       startTimeMinute = if (isSlot1 || isSlot5) anchor.startTimeMinute else calculatedStart,
-      durationMinutes = if (isSlot5) anchor.durationMinutes else calculatedDuration,
+      durationMinutes = when {
+        isSlot5 && isSlot5PointAlert -> 0
+        isSlot5 -> anchor.durationMinutes
+        else -> effectiveDuration
+      },
+      originalDurationMinutes = if (isSlot5) {
+        if (isSlot5PointAlert) 0 else null
+      } else {
+        effectiveDuration
+      },
       voiceMessage = voiceMessage,
-      endVoiceMessage = endVoiceMessage,
-      enableDnd = isDndEnabled,
-      dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25),
+      endVoiceMessage = safeEndVoice,
+      enableDnd = safeDnd,
+      dndDelayMinutes = safeDelay,
       enableHaptic = enableHaptic,
       isVoiceEnabled = isVoiceEnabled,
       voiceVolume = voiceVolume,
@@ -608,9 +629,9 @@ fun AnchorEditBottomSheet(
       selectedDays = selectedDays,
       fridayTitle = if (isSlot3) fridayTitle else anchor.fridayTitle,
       fridayStartTimeMinute = if (isSlot3) (fridayStartHour * 60 + fridayStartMinute) else anchor.fridayStartTimeMinute,
-      fridayDurationMinutes = if (isSlot3) (fridayDurationHours * 60 + fridayDurationMins) else anchor.fridayDurationMinutes,
+      fridayDurationMinutes = if (isSlot3) calculatedFriDuration else anchor.fridayDurationMinutes,
       fridayVoiceMessage = if (isSlot3) fridayVoiceMessage else anchor.fridayVoiceMessage,
-      fridayEndVoiceMessage = if (isSlot3) fridayEndVoiceMessage.ifBlank { null } else anchor.fridayEndVoiceMessage
+      fridayEndVoiceMessage = if (isSlot3) safeFriEndVoice else anchor.fridayEndVoiceMessage
     )
     onSave?.invoke(updatedTask)
 
@@ -930,7 +951,7 @@ fun AnchorEditBottomSheet(
           OutlinedTextField(
             value = fridayTitle,
             onValueChange = { fridayTitle = it },
-            placeholder = { Text("e.g., Friday Jumu'ah & Reflection", color = Color(0xFF475569)) },
+            placeholder = { Text("Friday anchor name", color = Color(0xFF475569)) },
             modifier = Modifier.fillMaxWidth().testTag("friday_task_title_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = Color(0xFF0A0F1D),
@@ -1110,7 +1131,7 @@ fun AnchorEditBottomSheet(
                 .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
               Text(
-                text = "${fridayDurationHours}h ${fridayDurationMins}m ($totalFriMins mins total)",
+                text = if (totalFriMins == 0) "Alert Only (0m)" else "${fridayDurationHours}h ${fridayDurationMins}m ($totalFriMins mins total)",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -1175,11 +1196,20 @@ fun AnchorEditBottomSheet(
 
               if (isVoiceEnabled) {
                 Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                  text = "START VOICE",
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  letterSpacing = 0.6.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
                 OutlinedTextField(
                   value = fridayVoiceMessage,
                   onValueChange = { fridayVoiceMessage = it },
-                  placeholder = { Text("কাস্টম ভয়েস মেসেজ লিখুন...", color = Color(0xFF475569)) },
+                  placeholder = { Text("Friday anchor starting voice message", color = Color(0xFF475569)) },
                   trailingIcon = {
                     IconButton(
                       onClick = {
@@ -1213,41 +1243,52 @@ fun AnchorEditBottomSheet(
                   shape = RoundedCornerShape(12.dp)
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                if (totalFriMins > 0) {
+                  Spacer(modifier = Modifier.height(10.dp))
+                  Text(
+                    text = "END VOICE",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.6.sp,
+                    color = Color(0xFF94A3B8)
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
 
-                OutlinedTextField(
-                  value = fridayEndVoiceMessage,
-                  onValueChange = { fridayEndVoiceMessage = it },
-                  placeholder = { Text("Optional Friday end-of-task voice prompt", color = Color(0xFF475569)) },
-                  trailingIcon = {
-                    IconButton(
-                      onClick = {
-                        if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") {
-                          stopAnchorPreviewPlayback()
-                        } else if (fridayEndVoiceMessage.isNotBlank()) {
-                          speakAnchorVoicePreview(fridayEndVoiceMessage, voiceVolume, "friday_end_tts_preview")
-                        }
-                      },
-                      modifier = Modifier.testTag("test_friday_end_voice_button")
-                    ) {
-                      Icon(
-                        imageVector = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") "Stop Friday End Voice" else "Test Friday End Voice",
-                        tint = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") Color(0xFFEF4444) else Color(0xFF6EE7B7)
-                      )
-                    }
-                  },
-                  modifier = Modifier.fillMaxWidth().testTag("friday_end_voice_message_input"),
-                  colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF0F172A),
-                    unfocusedContainerColor = Color(0xFF0F172A),
-                    focusedBorderColor = Color(0xFF10B981),
-                    unfocusedBorderColor = Color(0xFF1E2C45),
-                    focusedTextColor = Color(0xFFF8FAFC),
-                    unfocusedTextColor = Color(0xFFF8FAFC)
-                  ),
-                  shape = RoundedCornerShape(12.dp)
-                )
+                  OutlinedTextField(
+                    value = fridayEndVoiceMessage,
+                    onValueChange = { fridayEndVoiceMessage = it },
+                    placeholder = { Text("Friday anchor ending voice message", color = Color(0xFF475569)) },
+                    trailingIcon = {
+                      IconButton(
+                        onClick = {
+                          if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") {
+                            stopAnchorPreviewPlayback()
+                          } else if (fridayEndVoiceMessage.isNotBlank()) {
+                            speakAnchorVoicePreview(fridayEndVoiceMessage, voiceVolume, "friday_end_tts_preview")
+                          }
+                        },
+                        modifier = Modifier.testTag("test_friday_end_voice_button")
+                      ) {
+                        Icon(
+                          imageVector = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") Icons.Default.Stop else Icons.Default.PlayArrow,
+                          contentDescription = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") "Stop Friday End Voice" else "Test Friday End Voice",
+                          tint = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "friday_end_tts_preview") Color(0xFFEF4444) else Color(0xFF6EE7B7)
+                        )
+                      }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("friday_end_voice_message_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                      focusedContainerColor = Color(0xFF0F172A),
+                      unfocusedContainerColor = Color(0xFF0F172A),
+                      focusedBorderColor = Color(0xFF10B981),
+                      unfocusedBorderColor = Color(0xFF1E2C45),
+                      focusedTextColor = Color(0xFFF8FAFC),
+                      unfocusedTextColor = Color(0xFFF8FAFC)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                  )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -1339,7 +1380,7 @@ fun AnchorEditBottomSheet(
           OutlinedTextField(
             value = title,
             onValueChange = { title = it },
-            placeholder = { Text("e.g. Core Anchor Slot $slotIdx", color = Color(0xFF475569)) },
+            placeholder = { Text("Anchor name", color = Color(0xFF475569)) },
             modifier = Modifier.fillMaxWidth().testTag("anchor_title_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = Color(0xFF0A0F1D),
@@ -1352,6 +1393,82 @@ fun AnchorEditBottomSheet(
             shape = RoundedCornerShape(14.dp),
             singleLine = true
           )
+
+          if (isSlot5) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Surface(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .border(BorderStroke(1.dp, Color(0xFF1E2C45)), RoundedCornerShape(16.dp)),
+              color = Color(0xFF0A0F1D)
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  text = "BUFFER MODE",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  letterSpacing = 0.8.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF070B13))
+                    .padding(4.dp),
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (!isSlot5PointAlert) Color(0xFFF59E0B).copy(alpha = 0.2f) else Color.Transparent)
+                      .border(
+                        BorderStroke(1.dp, if (!isSlot5PointAlert) Color(0xFFF59E0B) else Color.Transparent),
+                        RoundedCornerShape(10.dp)
+                      )
+                      .clickable { isSlot5PointAlert = false }
+                      .testTag("slot5_mode_auto_span")
+                      .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = "Auto-Span",
+                      fontSize = 11.sp,
+                      fontWeight = if (!isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
+                      fontFamily = FontFamily.Monospace,
+                      color = if (!isSlot5PointAlert) Color(0xFFFEF3C7) else Color(0xFF94A3B8)
+                    )
+                  }
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (isSlot5PointAlert) Color(0xFF06B6D4).copy(alpha = 0.2f) else Color.Transparent)
+                      .border(
+                        BorderStroke(1.dp, if (isSlot5PointAlert) Color(0xFF06B6D4) else Color.Transparent),
+                        RoundedCornerShape(10.dp)
+                      )
+                      .clickable { isSlot5PointAlert = true }
+                      .testTag("slot5_mode_point_alert")
+                      .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = "0m Point Alert",
+                      fontSize = 11.sp,
+                      fontWeight = if (isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
+                      fontFamily = FontFamily.Monospace,
+                      color = if (isSlot5PointAlert) Color(0xFF67E8F9) else Color(0xFF94A3B8)
+                    )
+                  }
+                }
+              }
+            }
+          }
 
           // ==============================================================
           // START TIME SECTION (Rule 1 & Rule 2: Completely hidden for Slot 1 and 5)
@@ -1523,7 +1640,7 @@ fun AnchorEditBottomSheet(
                   .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
                 Text(
-                  text = "${durationHours}h ${durationMins}m ($currentTotalMins mins total)",
+                  text = if (currentTotalMins == 0) "Alert Only (0m)" else "${durationHours}h ${durationMins}m ($currentTotalMins mins total)",
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   fontFamily = FontFamily.Monospace,
@@ -1695,7 +1812,7 @@ fun AnchorEditBottomSheet(
                 .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
                 Text(
-                  text = "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
+                  text = if (totalSleepMins == 0) "0h 0m (Alert Only)" else "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   fontFamily = FontFamily.Monospace,
@@ -1809,13 +1926,23 @@ fun AnchorEditBottomSheet(
                 )
               }
 
+              val isRegularZero = if (isSlot5) isSlot5PointAlert else (durationHours * 60 + durationMins) == 0
               if (isVoiceEnabled) {
                 Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                  text = "START VOICE",
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  letterSpacing = 0.6.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
                 OutlinedTextField(
                   value = voiceMessage,
                   onValueChange = { voiceMessage = it },
-                  placeholder = { Text("কাস্টম ভয়েস মেসেজ লিখুন...", color = Color(0xFF475569)) },
+                  placeholder = { Text("Anchor starting voice message", color = Color(0xFF475569)) },
                   trailingIcon = {
                     IconButton(
                       onClick = {
@@ -1849,41 +1976,52 @@ fun AnchorEditBottomSheet(
                   shape = RoundedCornerShape(12.dp)
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                if (!isRegularZero) {
+                  Spacer(modifier = Modifier.height(10.dp))
+                  Text(
+                    text = "END VOICE",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.6.sp,
+                    color = Color(0xFF94A3B8)
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
 
-                OutlinedTextField(
-                  value = endVoiceMessage,
-                  onValueChange = { endVoiceMessage = it },
-                  placeholder = { Text("Optional end-of-task voice prompt", color = Color(0xFF475569)) },
-                  trailingIcon = {
-                    IconButton(
-                      onClick = {
-                        if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") {
-                          stopAnchorPreviewPlayback()
-                        } else if (endVoiceMessage.isNotBlank()) {
-                          speakAnchorVoicePreview(endVoiceMessage, voiceVolume, "anchor_end_voice_preview")
-                        }
-                      },
-                      modifier = Modifier.testTag("preview_end_voice_tts_button")
-                    ) {
-                      Icon(
-                        imageVector = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") "Stop end voice preview" else "Preview end voice message",
-                        tint = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") Color(0xFFEF4444) else accentLight
-                      )
-                    }
-                  },
-                  modifier = Modifier.fillMaxWidth().testTag("anchor_end_voice_message_input"),
-                  colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF0F172A),
-                    unfocusedContainerColor = Color(0xFF0F172A),
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = Color(0xFF1E2C45),
-                    focusedTextColor = Color(0xFFF8FAFC),
-                    unfocusedTextColor = Color(0xFFF8FAFC)
-                  ),
-                  shape = RoundedCornerShape(12.dp)
-                )
+                  OutlinedTextField(
+                    value = endVoiceMessage,
+                    onValueChange = { endVoiceMessage = it },
+                    placeholder = { Text("Anchor ending voice message", color = Color(0xFF475569)) },
+                    trailingIcon = {
+                      IconButton(
+                        onClick = {
+                          if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") {
+                            stopAnchorPreviewPlayback()
+                          } else if (endVoiceMessage.isNotBlank()) {
+                            speakAnchorVoicePreview(endVoiceMessage, voiceVolume, "anchor_end_voice_preview")
+                          }
+                        },
+                        modifier = Modifier.testTag("preview_end_voice_tts_button")
+                      ) {
+                        Icon(
+                          imageVector = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") Icons.Default.Stop else Icons.Default.PlayArrow,
+                          contentDescription = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") "Stop end voice preview" else "Preview end voice message",
+                          tint = if (isSpeakingVoicePreview && activeVoiceUtteranceId == "anchor_end_voice_preview") Color(0xFFEF4444) else accentLight
+                        )
+                      }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("anchor_end_voice_message_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                      focusedContainerColor = Color(0xFF0F172A),
+                      unfocusedContainerColor = Color(0xFF0F172A),
+                      focusedBorderColor = accentColor,
+                      unfocusedBorderColor = Color(0xFF1E2C45),
+                      focusedTextColor = Color(0xFFF8FAFC),
+                      unfocusedTextColor = Color(0xFFF8FAFC)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                  )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -2060,6 +2198,11 @@ fun AnchorEditBottomSheet(
           }
 
           // Column 2: Auto DND Card
+          val isAnchorZeroForDnd = when {
+            isSlot5 -> isSlot5PointAlert
+            isSlot3 -> (durationHours * 60 + durationMins) == 0 && (fridayDurationHours * 60 + fridayDurationMins) == 0
+            else -> (durationHours * 60 + durationMins) == 0
+          }
           Surface(
             modifier = Modifier
               .weight(1f)
@@ -2088,8 +2231,9 @@ fun AnchorEditBottomSheet(
                   )
                 }
                 Switch(
-                  checked = isDndEnabled,
-                  onCheckedChange = { isDndEnabled = it },
+                  checked = if (isAnchorZeroForDnd) false else isDndEnabled,
+                  onCheckedChange = { if (!isAnchorZeroForDnd) isDndEnabled = it },
+                  enabled = !isAnchorZeroForDnd,
                   colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = Color(0xFF8B5CF6),
@@ -2112,7 +2256,13 @@ fun AnchorEditBottomSheet(
 
               Spacer(modifier = Modifier.height(4.dp))
 
-              if (isDndEnabled) {
+              if (isAnchorZeroForDnd) {
+                Text(
+                  text = "N/A for 0m alert",
+                  fontSize = 10.sp,
+                  color = Color(0xFF64748B)
+                )
+              } else if (isDndEnabled) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   verticalAlignment = Alignment.CenterVertically,

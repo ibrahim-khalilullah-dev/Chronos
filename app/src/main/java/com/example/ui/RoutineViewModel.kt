@@ -3,6 +3,8 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.BackupSyncState
+import com.example.data.BackupVaultStatus
 import com.example.data.RoutineRepository
 import com.example.engine.ScheduleImpactItem
 import com.example.engine.ScheduleResult
@@ -13,10 +15,13 @@ import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
+import com.example.model.WorkloadTier
+import com.example.model.currentLocalDateIso
 import com.example.service.ActiveAutomationState
 import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
 import com.example.ui.components.FluidTwinSaveRequest
+import com.example.ui.components.taskRatingCacheKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -102,6 +107,26 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   )
   val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
 
+  private val _hasBackupStoragePermission = MutableStateFlow(
+    AutomationManager.hasBackupStoragePermission(application)
+  )
+  val hasBackupStoragePermission: StateFlow<Boolean> = _hasBackupStoragePermission.asStateFlow()
+
+  private val _backupVaultStatus = MutableStateFlow(repository.getBackupVaultStatus())
+  val backupVaultStatus: StateFlow<BackupVaultStatus> = _backupVaultStatus.asStateFlow()
+
+  private val _backupSyncState = MutableStateFlow(repository.evaluateBackupSyncState())
+  val backupSyncState: StateFlow<BackupSyncState> = _backupSyncState.asStateFlow()
+
+  private val _isHomeBackupSkipped = MutableStateFlow(repository.isHomeBackupSkipped())
+  val isHomeBackupSkipped: StateFlow<Boolean> = _isHomeBackupSkipped.asStateFlow()
+
+  private val _todayDateKey = MutableStateFlow(currentLocalDateIso())
+  val todayDateKey: StateFlow<String> = _todayDateKey.asStateFlow()
+
+  private val _toastMessage = MutableStateFlow<String?>(null)
+  val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
   val activeAutomation: StateFlow<ActiveAutomationState> = RoutineAutomationService.serviceState
 
   private val _pendingDraftTasks = MutableStateFlow<List<RoutineTask>?>(null)
@@ -120,14 +145,44 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
 
   private var nextManualPlacementOrder: Long = System.currentTimeMillis()
   private var uiTickerJob: Job? = null
+  private var toastDismissJob: Job? = null
+  private var permissionFollowUpJob: Job? = null
   private var lastKnownDay: RoutineDay = RoutineDay.today()
   private var lastKnownEpochDay: Long = getCurrentLocalEpochDay()
 
-  init {
-    // Populate permanent task ratings into cache
-    val history = _taskRatingHistory.value
+  private fun syncTodayRatingCache(history: List<TaskRatingRecord>, dateKey: String) {
+    com.example.ui.components.taskRatingCache.clear()
     for (r in history) {
-      com.example.ui.components.taskRatingCache[r.taskId] = r.ratingPct
+      if (r.dateKey == dateKey) {
+        com.example.ui.components.taskRatingCache[taskRatingCacheKey(r.taskId, dateKey)] = r.ratingPct
+      }
+    }
+  }
+
+  private fun refreshBackupSyncStateSync() {
+    _backupVaultStatus.value = repository.getBackupVaultStatus()
+    _backupSyncState.value = repository.evaluateBackupSyncState()
+  }
+
+  private fun refreshBackupSyncStateAsync() {
+    viewModelScope.launch {
+      val (status, syncState) = withContext(Dispatchers.IO) {
+        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      }
+      _backupVaultStatus.value = status
+      _backupSyncState.value = syncState
+    }
+  }
+
+  init {
+    val todayKey = currentLocalDateIso()
+    _todayDateKey.value = todayKey
+    syncTodayRatingCache(_taskRatingHistory.value, todayKey)
+
+    // Sweep any expired auto-delete 0m reminders on startup
+    if (repository.sweepExpiredAutoDeleteTasks() > 0) {
+      _dynamicTasks.value = repository.getDynamicTasks()
+      _deletedTasks.value = repository.getDeletedTasks()
     }
 
     // Detect overnight/killed-app day rollover via persisted epoch day key
@@ -157,6 +212,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       repository.setLastActiveEpochDay(todayEpochDay)
     }
     lastKnownEpochDay = todayEpochDay
+    refreshBackupSyncStateSync()
   }
 
   private fun getCurrentLocalEpochDay(): Long {
@@ -192,6 +248,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
 
   fun onUiForegrounded() {
     refreshPermissions()
+    syncBackupStorageOnResume()
     _currentMinute.value = getCurrentMinuteOfDay()
     uiTickerJob?.cancel()
     uiTickerJob = viewModelScope.launch {
@@ -213,8 +270,32 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     super.onCleared()
   }
 
+  private suspend fun sweepExpiredAutoDeleteIfNeeded() {
+    val swept = withContext(Dispatchers.IO) {
+      repository.sweepExpiredAutoDeleteTasks()
+    }
+    if (swept > 0) {
+      scheduleMutex.withLock {
+        val (freshDyn, freshDel) = withContext(Dispatchers.IO) {
+          val d = repository.getDynamicTasks()
+          val del = repository.getDeletedTasks()
+          AutomationManager.rescheduleAllAlarms(getApplication())
+          d to del
+        }
+        _dynamicTasks.value = freshDyn
+        _deletedTasks.value = freshDel
+      }
+    }
+  }
+
   private suspend fun checkDayRolloverAndSync() {
     _currentMinute.value = getCurrentMinuteOfDay()
+    val currentDateKey = currentLocalDateIso()
+    if (currentDateKey != _todayDateKey.value) {
+      _todayDateKey.value = currentDateKey
+      syncTodayRatingCache(_taskRatingHistory.value, currentDateKey)
+    }
+    sweepExpiredAutoDeleteIfNeeded()
     val currentDay = RoutineDay.today()
     val currentEpochDay = getCurrentLocalEpochDay()
     val persistedEpochDay = repository.getLastActiveEpochDay()
@@ -253,6 +334,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           if (anchorsChanged) repository.saveAnchors(updatedAnchors)
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -276,15 +358,44 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     _voicePresetId.value = repository.getVoicePresetId()
     val history = repository.getTaskRatingHistory()
     _taskRatingHistory.value = history
-    for (r in history) {
-      com.example.ui.components.taskRatingCache[r.taskId] = r.ratingPct
-    }
+    val todayKey = currentLocalDateIso()
+    _todayDateKey.value = todayKey
+    syncTodayRatingCache(history, todayKey)
+    refreshBackupSyncStateSync()
   }
 
   private fun getCurrentMinuteOfDay(): Int {
     val cal = Calendar.getInstance()
     return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
   }
+
+  private fun computeWeeklyWorkloadsMap(dynamicTasksList: List<RoutineTask>): Map<RoutineDay, WorkloadTier> {
+    val activeDynamics = dynamicTasksList.filter { !it.isDeleted && it.type == TaskType.DYNAMIC }
+    return RoutineDay.entries.associateWith { day ->
+      val evalMillis = evaluationMillisForDay(day)
+      val totalDynamicMinutes = activeDynamics
+        .filter { day in it.selectedDays && !it.isCurrentlyPaused(evalMillis) }
+        .sumOf { it.durationMinutes.coerceAtLeast(0) }
+      when {
+        totalDynamicMinutes <= 0 -> WorkloadTier.NO_WORK
+        totalDynamicMinutes <= 180 -> WorkloadTier.LOW
+        totalDynamicMinutes <= 360 -> WorkloadTier.MODERATE
+        else -> WorkloadTier.HEAVY
+      }
+    }
+  }
+
+  val weeklyWorkloads: StateFlow<Map<RoutineDay, WorkloadTier>> = combine(
+    _dynamicTasks,
+    _pendingDraftTasks,
+    _todayDateKey
+  ) { currentDyn, draftDyn, _ ->
+    computeWeeklyWorkloadsMap(draftDyn ?: currentDyn)
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.Eagerly,
+    initialValue = computeWeeklyWorkloadsMap(_dynamicTasks.value)
+  )
 
   @Suppress("UNCHECKED_CAST")
   val rawScheduleResult: StateFlow<ScheduleResult> = combine(
@@ -762,6 +873,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             repository.saveAnchors(updatedAnchors)
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         } else {
           if (_baselineAnchorsSnapshot.value == null) {
             _baselineAnchorsSnapshot.value = baselineAnchors
@@ -789,7 +901,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         if (draftAnc != null) {
           val slot1Dur = draftAnc.firstOrNull { it.slotNumber == 1 }?.durationMinutes
           if (slot1Dur != null) {
-            _sleepDurationMinutes.value = slot1Dur.coerceIn(240, 720)
+            _sleepDurationMinutes.value = slot1Dur.coerceIn(0, 720)
           }
           _anchors.value = draftAnc
         }
@@ -807,7 +919,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           draftAnc?.let { anchorsList ->
             val slot1Dur = anchorsList.firstOrNull { it.slotNumber == 1 }?.durationMinutes
             if (slot1Dur != null) {
-              repository.setSleepDurationMinutes(slot1Dur.coerceIn(240, 720))
+              repository.setSleepDurationMinutes(slot1Dur.coerceIn(0, 720))
             }
             repository.saveAnchors(anchorsList)
             anchorsList.filter { !it.enableDnd || it.isCurrentlyPaused() }.forEach {
@@ -827,6 +939,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -865,10 +978,13 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   fun setSortMode(mode: TimelineSortMode) {
     _sortMode.value = mode
     repository.setSortMode(mode)
+    refreshBackupSyncStateAsync()
   }
 
   fun recordTaskRating(task: RoutineTask, ratingPct: Int) {
-    com.example.ui.components.taskRatingCache[task.id] = ratingPct
+    val todayKey = currentLocalDateIso()
+    _todayDateKey.value = todayKey
+    com.example.ui.components.taskRatingCache[taskRatingCacheKey(task.id, todayKey)] = ratingPct
     val normalizedCategory = when {
       task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
       task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
@@ -881,22 +997,123 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       category = normalizedCategory,
       durationMinutes = task.durationMinutes,
       ratingPct = ratingPct,
-      timestamp = System.currentTimeMillis()
+      timestamp = System.currentTimeMillis(),
+      dateKey = todayKey
     )
     viewModelScope.launch(Dispatchers.IO) {
       repository.recordTaskRating(record)
       _taskRatingHistory.value = repository.getTaskRatingHistory()
+      refreshBackupSyncStateSync()
     }
   }
 
   fun getTaskRatingHistory(): List<TaskRatingRecord> = repository.getTaskRatingHistory()
 
-  fun refreshPermissions() {
+  private fun refreshPermissionsNow() {
+    val storageGranted = AutomationManager.hasBackupStoragePermission(getApplication())
     _isDndGranted.value = AutomationManager.isDndPermissionGranted(getApplication())
     _isBatteryOptimizationIgnored.value = AutomationManager.isIgnoringBatteryOptimizations(getApplication())
+    _hasBackupStoragePermission.value = storageGranted
+  }
+
+  fun refreshPermissions() {
+    refreshPermissionsNow()
+    refreshBackupSyncStateAsync()
+    permissionFollowUpJob?.cancel()
+    permissionFollowUpJob = viewModelScope.launch {
+      delay(250L)
+      refreshPermissionsNow()
+      refreshBackupSyncStateAsync()
+    }
   }
 
   fun refreshDndPermission() = refreshPermissions()
+
+  fun syncBackupStorageOnResume() {
+    refreshPermissionsNow()
+    viewModelScope.launch {
+      val (status, syncState) = withContext(Dispatchers.IO) {
+        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      }
+      _backupVaultStatus.value = status
+      _backupSyncState.value = syncState
+    }
+    permissionFollowUpJob?.cancel()
+    permissionFollowUpJob = viewModelScope.launch {
+      delay(250L)
+      refreshPermissionsNow()
+      val (status, syncState) = withContext(Dispatchers.IO) {
+        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      }
+      _backupVaultStatus.value = status
+      _backupSyncState.value = syncState
+    }
+  }
+
+  fun showToast(message: String) {
+    _toastMessage.value = message
+    toastDismissJob?.cancel()
+    toastDismissJob = viewModelScope.launch {
+      delay(2000L)
+      if (_toastMessage.value == message) {
+        _toastMessage.value = null
+      }
+    }
+  }
+
+  fun dismissToast() {
+    toastDismissJob?.cancel()
+    _toastMessage.value = null
+  }
+
+  fun skipHomeBackupSetup() {
+    repository.setHomeBackupSkipped(true)
+    _isHomeBackupSkipped.value = true
+  }
+
+  fun triggerManualBackupNow(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+    viewModelScope.launch {
+      val (ok, status, syncState) = withContext(Dispatchers.IO) {
+        val written = repository.writePublicBackupNow()
+        Triple(written, repository.getBackupVaultStatus(), repository.evaluateBackupSyncState())
+      }
+      _backupVaultStatus.value = status
+      _backupSyncState.value = syncState
+      val msg = if (ok && status.publicBackupExists) {
+        "Backup updated"
+      } else if (ok) {
+        "Saved to private vault (grant storage access for Documents mirror)"
+      } else {
+        "Backup failed"
+      }
+      if (ok && status.publicBackupExists) {
+        selectTab(NavigationTab.TIMELINE)
+        showToast("Backup updated")
+      }
+      onResult(ok, msg)
+    }
+  }
+
+  fun restoreBackupFromPublicVault(onResult: (Boolean) -> Unit = {}) {
+    viewModelScope.launch {
+      val restored = withContext(Dispatchers.IO) {
+        val ok = repository.restoreFromPublicBackupNow()
+        if (ok) {
+          AutomationManager.rescheduleAllAlarms(getApplication())
+        }
+        ok
+      }
+      if (restored) {
+        clearPendingPreviewSnapshots()
+        refreshFromRepository()
+        selectTab(NavigationTab.TIMELINE)
+        showToast("Routine & history restored")
+      } else {
+        refreshBackupSyncStateAsync()
+      }
+      onResult(restored)
+    }
+  }
 
   fun requestBatteryOptimizationExemption() {
     AutomationManager.requestIgnoreBatteryOptimizations(getApplication())
@@ -930,6 +1147,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           repository.saveAnchors(updated)
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -937,15 +1155,19 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   fun updateSleepDuration(hours: Float) {
     viewModelScope.launch {
       scheduleMutex.withLock {
-        val mins = (hours * 60).toInt().coerceIn(240, 720)
+        val mins = (hours * 60).toInt().coerceIn(0, 720)
         _sleepDurationMinutes.value = mins
         val recalculated = SchedulerEngine.calculateAnchors(_anchors.value, mins)
         _anchors.value = recalculated
         withContext(Dispatchers.IO) {
           repository.setSleepDurationMinutes(mins)
           repository.saveAnchors(recalculated)
+          if (mins <= 0) {
+            AutomationManager.releaseDndIfHeldByTask(getApplication(), "anchor_slot_1")
+          }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -953,12 +1175,14 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   fun updateBufferMinutes(minutes: Int) {
     _bufferMinutes.value = minutes.coerceIn(0, 30)
     repository.setBufferMinutes(_bufferMinutes.value)
+    refreshBackupSyncStateAsync()
   }
 
   fun updateVoicePreset(presetId: String) {
     val resolved = AutomationManager.getVoicePreset(presetId).id
     _voicePresetId.value = resolved
     repository.setVoicePresetId(resolved)
+    refreshBackupSyncStateAsync()
   }
 
   fun pauseTask(
@@ -1041,6 +1265,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1088,6 +1313,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           dynamicsToSave?.let { repository.saveDynamicTasks(it) }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1106,6 +1332,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     val safeBirthDur = rawBirthDur.coerceAtLeast(0)
     val isZeroReminder = safeBirthDur == 0 && !task.isFluidTwin
     return if (isZeroReminder) {
+      val safeDays = task.autoDeleteDays.coerceIn(1, 365)
+      val expiresAt = if (task.isAutoDeleteEnabled) {
+        task.autoDeleteExpiresAtMillis ?: RoutineTask.computeAutoDeleteExpiryMillis(safeDays)
+      } else {
+        null
+      }
       task.copy(
         startTimeMinute = birthStart.coerceIn(0, 1439),
         originalStartTimeMinute = birthStart.coerceIn(0, 1439),
@@ -1119,6 +1351,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         allowSplitting = false,
         endVoiceMessage = "",
         fridayEndVoiceMessage = null,
+        isAutoDeleteEnabled = task.isAutoDeleteEnabled,
+        autoDeleteDays = safeDays,
+        autoDeleteExpiresAtMillis = expiresAt,
         isDeleted = false,
         deletedTimestamp = null
       )
@@ -1126,14 +1361,25 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       task.copy(
         originalStartTimeMinute = birthStart,
         originalDurationMinutes = safeBirthDur,
+        isAutoDeleteEnabled = false,
+        autoDeleteExpiresAtMillis = null,
         isDeleted = false,
         deletedTimestamp = null
       )
     }
   }
 
-  private fun buildFluidTwinPair(request: FluidTwinSaveRequest): Pair<RoutineTask, RoutineTask> {
+  private fun buildFluidTwinPair(
+    request: FluidTwinSaveRequest,
+    existingDynamicTasks: List<RoutineTask> = _pendingDraftTasks.value ?: _dynamicTasks.value
+  ): Pair<RoutineTask, RoutineTask> {
     val twinId = request.existingTwinId?.ifBlank { null } ?: "fluid_${UUID.randomUUID().toString().take(8)}"
+    val existingP1 = existingDynamicTasks.firstOrNull {
+      it.id == "${twinId}_p1" || (it.fluidTwinId == twinId && it.fluidTwinPart == 1)
+    }
+    val existingP2 = existingDynamicTasks.firstOrNull {
+      it.id == "${twinId}_p2" || (it.fluidTwinId == twinId && it.fluidTwinPart == 2)
+    }
     val actualP1Title = request.part1Title.ifBlank { "${request.title} (Part 1)" }
     val actualP2Title = request.part2Title.ifBlank { "${request.title} (Part 2)" }
     val p1Dur = request.part1Duration.coerceAtLeast(1)
@@ -1144,7 +1390,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     val clampedFlex = request.customFlexibilityMinutes.coerceIn(0, 30)
     val clampedDndDelay = if (request.enableDnd) request.dndDelayMinutes.coerceIn(0, 25) else 0
     val part1 = RoutineTask(
-      id = "${twinId}_p1",
+      id = existingP1?.id ?: "${twinId}_p1",
       title = actualP1Title,
       type = TaskType.DYNAMIC,
       startTimeMinute = request.part1StartMinute,
@@ -1174,11 +1420,14 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       customFlexibilityMinutes = clampedFlex,
       toleranceMinutes = clampedFlex,
       category = request.category,
+      isPausedIndefinitely = existingP1?.isPausedIndefinitely ?: false,
+      pausedUntilDateMillis = existingP1?.pausedUntilDateMillis,
+      isPausedTodayOnly = existingP1?.isPausedTodayOnly ?: false,
       isDeleted = false,
       deletedTimestamp = null
     )
     val part2 = RoutineTask(
-      id = "${twinId}_p2",
+      id = existingP2?.id ?: "${twinId}_p2",
       title = actualP2Title,
       type = TaskType.DYNAMIC,
       startTimeMinute = request.part2StartMinute,
@@ -1208,6 +1457,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       customFlexibilityMinutes = clampedFlex,
       toleranceMinutes = clampedFlex,
       category = request.category,
+      isPausedIndefinitely = existingP2?.isPausedIndefinitely ?: false,
+      pausedUntilDateMillis = existingP2?.pausedUntilDateMillis,
+      isPausedTodayOnly = existingP2?.isPausedTodayOnly ?: false,
       isDeleted = false,
       deletedTimestamp = null
     )
@@ -1226,20 +1478,24 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     isSoundAlertEnabled: Boolean = true,
     customRingtoneUri: String? = null,
     customRingtoneTitle: String? = null,
-    endVoiceMessage: String = ""
+    endVoiceMessage: String = "",
+    isPointAlert: Boolean? = null
   ) {
     viewModelScope.launch {
       scheduleMutex.withLock {
         clearPendingPreviewSnapshots()
         val current = _anchors.value.map { task ->
           if (task.slotNumber == 5) {
+            val usePointAlert = isPointAlert ?: (task.originalDurationMinutes == 0)
             task.copy(
               title = title.ifEmpty { "Elastic Rubber Buffer" },
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
+              endVoiceMessage = if (usePointAlert) "" else endVoiceMessage,
+              durationMinutes = if (usePointAlert) 0 else task.durationMinutes,
+              originalDurationMinutes = if (usePointAlert) 0 else null,
               selectedDays = selectedDays,
-              enableDnd = enableDnd,
-              dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25),
+              enableDnd = if (usePointAlert) false else enableDnd,
+              dndDelayMinutes = if (usePointAlert) 0 else dndDelayMinutes.coerceIn(0, 25),
               enableHaptic = enableHaptic,
               isVoiceEnabled = isVoiceEnabled,
               voiceVolume = voiceVolume.coerceIn(0f, 1f),
@@ -1255,13 +1511,13 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         _anchors.value = recalculated
         withContext(Dispatchers.IO) {
           repository.saveAnchors(recalculated)
-          if (!enableDnd) {
-            recalculated.firstOrNull { it.slotNumber == 5 }?.let {
-              AutomationManager.releaseDndIfHeldByTask(getApplication(), it.id)
-            }
+          val slot5 = recalculated.firstOrNull { it.slotNumber == 5 }
+          if (slot5 != null && (!slot5.enableDnd || slot5.durationMinutes <= 0)) {
+            AutomationManager.releaseDndIfHeldByTask(getApplication(), slot5.id)
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1278,7 +1534,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     isSoundAlertEnabled: Boolean = true,
     customRingtoneUri: String? = null,
     customRingtoneTitle: String? = null,
-    endVoiceMessage: String = ""
+    endVoiceMessage: String = "",
+    isPointAlert: Boolean? = null,
+    fromEngineTab: Boolean = false
   ) {
     viewModelScope.launch {
       scheduleMutex.withLock {
@@ -1293,13 +1551,16 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
 
         val updatedRaw = workingAnchors.map { task ->
           if (task.slotNumber == 5) {
+            val usePointAlert = isPointAlert ?: (task.originalDurationMinutes == 0)
             task.copy(
               title = title.ifEmpty { "Elastic Rubber Buffer" },
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
+              endVoiceMessage = if (usePointAlert) "" else endVoiceMessage,
+              durationMinutes = if (usePointAlert) 0 else task.durationMinutes,
+              originalDurationMinutes = if (usePointAlert) 0 else null,
               selectedDays = selectedDays,
-              enableDnd = enableDnd,
-              dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25),
+              enableDnd = if (usePointAlert) false else enableDnd,
+              dndDelayMinutes = if (usePointAlert) 0 else dndDelayMinutes.coerceIn(0, 25),
               enableHaptic = enableHaptic,
               isVoiceEnabled = isVoiceEnabled,
               voiceVolume = voiceVolume.coerceIn(0f, 1f),
@@ -1338,18 +1599,21 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           _anchors.value = recalculated
           withContext(Dispatchers.IO) {
             repository.saveAnchors(recalculated)
-            if (!enableDnd) {
-              recalculated.firstOrNull { it.slotNumber == 5 }?.let {
-                AutomationManager.releaseDndIfHeldByTask(getApplication(), it.id)
-              }
+            val slot5 = recalculated.firstOrNull { it.slotNumber == 5 }
+            if (slot5 != null && (!slot5.enableDnd || slot5.durationMinutes <= 0)) {
+              AutomationManager.releaseDndIfHeldByTask(getApplication(), slot5.id)
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         } else {
           if (_baselineAnchorsSnapshot.value == null) _baselineAnchorsSnapshot.value = baselineAnchors
           if (_baselineDynamicTasksSnapshot.value == null) _baselineDynamicTasksSnapshot.value = baselineDyn
           if (_baselineSnapshotSchedule.value == null) _baselineSnapshotSchedule.value = resolvedBaseline
           _pendingDraftAnchors.value = recalculated
+          if (fromEngineTab) {
+            _activeTab.value = NavigationTab.TIMELINE
+          }
         }
       }
     }
@@ -1384,18 +1648,26 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         clearPendingPreviewSnapshots()
         var activeSleepMins = _sleepDurationMinutes.value
         if (slotNumber == 1) {
-          activeSleepMins = durationMinutes.coerceIn(240, 720)
+          activeSleepMins = durationMinutes.coerceIn(0, 720)
           _sleepDurationMinutes.value = activeSleepMins
         }
+        val effectiveDur = if (slotNumber == 1) activeSleepMins else durationMinutes.coerceAtLeast(0)
+        val hasTimedFri = slotNumber == 3 && (fridayDurationMinutes ?: effectiveDur) > 0
+        val isZeroMain = effectiveDur <= 0
+        val effDnd = if (isZeroMain && !hasTimedFri) false else enableDnd
+        val effDelay = if (effDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+        val effEndVoice = if (isZeroMain) "" else endVoiceMessage
+        val effFriEndVoice = if (slotNumber == 3 && fridayDurationMinutes == 0) "" else fridayEndVoiceMessage
+
         val current = _anchors.value.map { task ->
           if (task.slotNumber == slotNumber) {
             task.copy(
               title = title,
               startTimeMinute = startMinute,
-              durationMinutes = if (slotNumber == 1) activeSleepMins else durationMinutes,
+              durationMinutes = effectiveDur,
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
-              enableDnd = enableDnd,
+              endVoiceMessage = effEndVoice,
+              enableDnd = effDnd,
               enableHaptic = enableHaptic,
               selectedDays = selectedDays,
               isVoiceEnabled = isVoiceEnabled,
@@ -1406,11 +1678,11 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
               isSoundAlertEnabled = isSoundAlertEnabled,
               fridayTitle = if (slotNumber == 3) fridayTitle else task.fridayTitle,
               fridayStartTimeMinute = if (slotNumber == 3) fridayStartTimeMinute else task.fridayStartTimeMinute,
-              fridayDurationMinutes = if (slotNumber == 3) fridayDurationMinutes else task.fridayDurationMinutes,
+              fridayDurationMinutes = if (slotNumber == 3) fridayDurationMinutes?.coerceAtLeast(0) else task.fridayDurationMinutes,
               fridayVoiceMessage = if (slotNumber == 3) fridayVoiceMessage else task.fridayVoiceMessage,
-              fridayEndVoiceMessage = if (slotNumber == 3) fridayEndVoiceMessage else task.fridayEndVoiceMessage,
+              fridayEndVoiceMessage = if (slotNumber == 3) effFriEndVoice else task.fridayEndVoiceMessage,
               voiceVolume = voiceVolume,
-              dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25)
+              dndDelayMinutes = effDelay
             )
           } else {
             task
@@ -1423,18 +1695,19 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             repository.setSleepDurationMinutes(activeSleepMins)
           }
           repository.saveAnchors(recalculated)
-          if (!enableDnd) {
+          if (!effDnd) {
             recalculated.firstOrNull { it.slotNumber == slotNumber }?.let {
               AutomationManager.releaseDndIfHeldByTask(getApplication(), it.id)
             }
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
 
-  fun previewUpdateAnchorTask(anchor: RoutineTask) {
+  fun previewUpdateAnchorTask(anchor: RoutineTask, fromEngineTab: Boolean = false) {
     viewModelScope.launch {
       scheduleMutex.withLock {
         val slotNumber = anchor.slotNumber ?: return@withLock
@@ -1450,13 +1723,30 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         var activeSleepMins = workingAnchors.firstOrNull { it.slotNumber == 1 }?.durationMinutes
           ?: _sleepDurationMinutes.value
         if (slotNumber == 1) {
-          activeSleepMins = anchor.durationMinutes.coerceIn(240, 720)
+          activeSleepMins = anchor.durationMinutes.coerceIn(0, 720)
         }
+        val effectiveDur = if (slotNumber == 1) activeSleepMins else anchor.durationMinutes.coerceAtLeast(0)
+        val hasTimedFri = slotNumber == 3 && (anchor.fridayDurationMinutes ?: effectiveDur) > 0
+        val isZeroMain = effectiveDur <= 0
+        val effDnd = if (isZeroMain && !hasTimedFri) false else anchor.enableDnd
+        val effDelay = if (effDnd) anchor.dndDelayMinutes.coerceIn(0, 25) else 0
+        val effEndVoice = if (isZeroMain) "" else anchor.endVoiceMessage
+        val effFriEndVoice = if (slotNumber == 3 && anchor.fridayDurationMinutes == 0) "" else anchor.fridayEndVoiceMessage
+
         val updatedRaw = workingAnchors.map { existing ->
           if (existing.slotNumber == slotNumber) {
             anchor.copy(
-              durationMinutes = if (slotNumber == 1) activeSleepMins else anchor.durationMinutes,
-              dndDelayMinutes = anchor.dndDelayMinutes.coerceIn(0, 25)
+              durationMinutes = effectiveDur,
+              originalDurationMinutes = if (slotNumber == 5) {
+                if (effectiveDur <= 0 || anchor.originalDurationMinutes == 0) 0 else null
+              } else {
+                anchor.originalDurationMinutes
+              },
+              enableDnd = effDnd,
+              dndDelayMinutes = effDelay,
+              endVoiceMessage = effEndVoice,
+              fridayDurationMinutes = if (slotNumber == 3) anchor.fridayDurationMinutes?.coerceAtLeast(0) else anchor.fridayDurationMinutes,
+              fridayEndVoiceMessage = if (slotNumber == 3) effFriEndVoice else anchor.fridayEndVoiceMessage
             )
           } else {
             existing
@@ -1488,18 +1778,22 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           withContext(Dispatchers.IO) {
             if (slotNumber == 1) repository.setSleepDurationMinutes(activeSleepMins)
             repository.saveAnchors(recalculated)
-            if (!anchor.enableDnd) {
+            if (!effDnd) {
               recalculated.firstOrNull { it.slotNumber == slotNumber }?.let {
                 AutomationManager.releaseDndIfHeldByTask(getApplication(), it.id)
               }
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         } else {
           if (_baselineAnchorsSnapshot.value == null) _baselineAnchorsSnapshot.value = baselineAnchors
           if (_baselineDynamicTasksSnapshot.value == null) _baselineDynamicTasksSnapshot.value = baselineDyn
           if (_baselineSnapshotSchedule.value == null) _baselineSnapshotSchedule.value = resolvedBaseline
           _pendingDraftAnchors.value = recalculated
+          if (fromEngineTab) {
+            _activeTab.value = NavigationTab.TIMELINE
+          }
         }
       }
     }
@@ -1520,11 +1814,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
 
-  fun previewSaveDynamicTask(task: RoutineTask) {
+  fun previewSaveDynamicTask(task: RoutineTask, fromEngineTab: Boolean = false) {
     viewModelScope.launch {
       scheduleMutex.withLock {
         val baselineAnchors = _baselineAnchorsSnapshot.value ?: _anchors.value
@@ -1567,11 +1862,15 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         } else {
           if (_baselineAnchorsSnapshot.value == null) _baselineAnchorsSnapshot.value = baselineAnchors
           if (_baselineDynamicTasksSnapshot.value == null) _baselineDynamicTasksSnapshot.value = baselineDyn
           if (_baselineSnapshotSchedule.value == null) _baselineSnapshotSchedule.value = resolvedBaseline
           _pendingDraftTasks.value = updatedList
+          if (fromEngineTab) {
+            _activeTab.value = NavigationTab.TIMELINE
+          }
         }
       }
     }
@@ -1581,7 +1880,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch {
       scheduleMutex.withLock {
         clearPendingPreviewSnapshots()
-        val (part1, part2) = buildFluidTwinPair(request)
+        val (part1, part2) = buildFluidTwinPair(request, _dynamicTasks.value)
         val twinId = part1.fluidTwinId!!
         val list = _dynamicTasks.value.filter {
           it.fluidTwinId != twinId && it.id != request.sourceSingleTaskId
@@ -1601,11 +1900,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           }
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
 
-  fun previewSaveFluidTwin(request: FluidTwinSaveRequest) {
+  fun previewSaveFluidTwin(request: FluidTwinSaveRequest, fromEngineTab: Boolean = false) {
     viewModelScope.launch {
       scheduleMutex.withLock {
         val baselineAnchors = _baselineAnchorsSnapshot.value ?: _anchors.value
@@ -1617,7 +1917,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         val buf = _bufferMinutes.value
         val existingBaselineSchedule = _baselineSnapshotSchedule.value
 
-        val (part1, part2) = buildFluidTwinPair(request)
+        val (part1, part2) = buildFluidTwinPair(request, workingDyn)
         val twinId = part1.fluidTwinId!!
         val updatedList = workingDyn.filter {
           it.fluidTwinId != twinId && it.id != request.sourceSingleTaskId
@@ -1657,11 +1957,15 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         } else {
           if (_baselineAnchorsSnapshot.value == null) _baselineAnchorsSnapshot.value = baselineAnchors
           if (_baselineDynamicTasksSnapshot.value == null) _baselineDynamicTasksSnapshot.value = baselineDyn
           if (_baselineSnapshotSchedule.value == null) _baselineSnapshotSchedule.value = resolvedBaseline
           _pendingDraftTasks.value = updatedList
+          if (fromEngineTab) {
+            _activeTab.value = NavigationTab.TIMELINE
+          }
         }
       }
     }
@@ -1687,6 +1991,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         withContext(Dispatchers.IO) {
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1714,6 +2019,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
         _dynamicTasks.value = updated
         _deletedTasks.value = deleted
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1756,6 +2062,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           }
           _dynamicTasks.value = updatedList
           _deletedTasks.value = deleted
+          refreshBackupSyncStateAsync()
         } else if (taskToDelete != null) {
           val (updated, deleted) = withContext(Dispatchers.IO) {
             val u = repository.softDeleteTask(taskToDeleteId)
@@ -1772,6 +2079,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           withContext(Dispatchers.IO) {
             AutomationManager.rescheduleAllAlarms(getApplication())
           }
+          refreshBackupSyncStateAsync()
         }
       }
     }
@@ -1811,6 +2119,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
         _dynamicTasks.value = updated
         _deletedTasks.value = deleted
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1825,6 +2134,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
         _dynamicTasks.value = updated
         _deletedTasks.value = deleted
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1837,6 +2147,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
         _dynamicTasks.value = updated
         _deletedTasks.value = emptyList()
+        refreshBackupSyncStateAsync()
       }
     }
   }
@@ -1860,9 +2171,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       scheduleMutex.withLock {
         clearPendingPreviewSnapshots()
         val syncedSleep = when {
-          backupSleepMinutes != null -> backupSleepMinutes.coerceIn(240, 720)
+          backupSleepMinutes != null -> backupSleepMinutes.coerceIn(0, 720)
           parsedAnchors.any { it.slotNumber == 1 } ->
-            parsedAnchors.first { it.slotNumber == 1 }.durationMinutes.coerceIn(240, 720)
+            parsedAnchors.first { it.slotNumber == 1 }.durationMinutes.coerceIn(0, 720)
           else -> null
         }
         if (syncedSleep != null) {
@@ -1890,18 +2201,22 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
 
         val normalizedNewTasks = newTasks.map {
-          it.copy(
-            originalStartTimeMinute = it.originalStartTimeMinute ?: it.startTimeMinute,
-            originalDurationMinutes = it.originalDurationMinutes ?: it.durationMinutes
+          sanitizeDynamicTaskForSave(
+            it.copy(
+              originalStartTimeMinute = it.originalStartTimeMinute ?: it.startTimeMinute,
+              originalDurationMinutes = it.originalDurationMinutes ?: it.durationMinutes
+            )
           )
         }
-        val oldTasks = if (replaceExisting) _dynamicTasks.value else emptyList()
+        val deletedExisting = _dynamicTasks.value.filter { it.isDeleted }
+        val oldActiveTasks = if (replaceExisting) _dynamicTasks.value.filter { !it.isDeleted } else emptyList()
         val list = if (replaceExisting) {
-          normalizedNewTasks
+          normalizedNewTasks + deletedExisting
         } else {
-          _dynamicTasks.value.filter { !it.isDeleted } + normalizedNewTasks
+          _dynamicTasks.value.filter { !it.isDeleted } + normalizedNewTasks + deletedExisting
         }
         _dynamicTasks.value = list
+        _deletedTasks.value = deletedExisting
 
         withContext(Dispatchers.IO) {
           if (syncedSleep != null) {
@@ -1913,13 +2228,14 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
           recalculatedAnchors?.let {
             repository.saveAnchors(it)
           }
-          oldTasks.forEach {
+          oldActiveTasks.forEach {
             AutomationManager.cancelTaskAlarms(getApplication(), it.id)
             AutomationManager.releaseDndIfHeldByTask(getApplication(), it.id)
           }
           repository.saveDynamicTasks(list)
           AutomationManager.rescheduleAllAlarms(getApplication())
         }
+        refreshBackupSyncStateAsync()
       }
     }
   }

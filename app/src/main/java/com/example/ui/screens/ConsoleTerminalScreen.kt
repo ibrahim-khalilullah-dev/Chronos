@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,8 +43,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,18 +56,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.example.engine.ConsoleParseResult
 import com.example.engine.ConsoleParser
 import com.example.model.RoutineTask
@@ -125,8 +129,9 @@ fun ConsoleTerminalScreen(
     parseResult = parsed
   }
 
-  // Error accordion collapsed/expanded state
+  // Error accordion & grammar guide collapsed/expanded state
   var isErrorAccordionExpanded by remember { mutableStateOf(true) }
+  var isGrammarExpanded by remember { mutableStateOf(false) }
 
   // Metrics derivation
   val totalTasksCount = parseResult.validTasks.size + parseResult.parsedAnchors.size
@@ -138,7 +143,7 @@ fun ConsoleTerminalScreen(
   Column(
     modifier = modifier
       .fillMaxSize()
-      .background(Color(0xFF0B0E14)) // Deep AMOLED obsidian background
+      .background(Color.Transparent)
       .statusBarsPadding()
       .verticalScroll(rememberScrollState())
       .padding(20.dp)
@@ -316,7 +321,7 @@ fun ConsoleTerminalScreen(
     Spacer(modifier = Modifier.height(12.dp))
 
     // ==============================================================
-    // 2. COMPACT CLI GRAMMAR BANNER (ANCHOR • TWIN • DYNAMIC)
+    // 2. COLLAPSIBLE 1-2-3 CLI GRAMMAR GUIDE (Default Collapsed)
     // ==============================================================
     Surface(
       modifier = Modifier
@@ -327,32 +332,78 @@ fun ConsoleTerminalScreen(
       color = OneUiSurfaceElevated
     ) {
       Column(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        modifier = Modifier.fillMaxWidth()
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              isGrammarExpanded = !isGrammarExpanded
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("toggle_cli_grammar_button"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.Code,
+              contentDescription = null,
+              tint = Color(0xFF06B6D4),
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "CLI GRAMMAR GUIDE (v2)",
+              color = Color(0xFF67E8F9),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              fontFamily = FontFamily.Monospace
+            )
+          }
           Icon(
-            imageVector = Icons.Default.Code,
-            contentDescription = null,
-            tint = Color(0xFF06B6D4),
-            modifier = Modifier.size(16.dp)
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "CLI GRAMMAR: ANCHOR | TWIN | DYNAMIC (v2)",
-            color = Color(0xFF67E8F9),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
+            imageVector = if (isGrammarExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = if (isGrammarExpanded) "Collapse Grammar Guide" else "Expand Grammar Guide",
+            tint = Color(0xFF67E8F9),
+            modifier = Modifier.size(18.dp)
           )
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = "• ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Msg | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)] | [EndMessage=...] | [FriEndMessage=...]\n• TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Category | P1Safety | P2Safety | P1Voice(Y/N) | P2Voice(Y/N) | P1Vol | P2Vol | Sound] | [P1EndMessage=... | P2EndMessage=...]\n• DYNAMIC | Name | Dur(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Msg | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [VoiceVol(0-100) | Sound(Y/N) | DndDelay(0-25)] | [EndMessage=...]",
-          color = Color(0xFF94A3B8),
-          fontFamily = FontFamily.Monospace,
-          fontSize = 10.sp,
-          lineHeight = 15.sp
-        )
+
+        AnimatedVisibility(visible = isGrammarExpanded) {
+          Column(
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = "1. ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Msg | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)] | [EndMessage=... | FriEndMessage=...]",
+              color = Color(0xFFCBD5E1),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 10.sp,
+              lineHeight = 14.sp
+            )
+            Text(
+              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound] | [P1EndMessage=... | P2EndMessage=...]",
+              color = Color(0xFFCBD5E1),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 10.sp,
+              lineHeight = 14.sp
+            )
+            Text(
+              text = "3. DYNAMIC | Name | Dur(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Msg | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [Vol | Sound | Delay] | [EndMessage=... | AutoDelete=1..365]",
+              color = Color(0xFFCBD5E1),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 10.sp,
+              lineHeight = 14.sp
+            )
+            Text(
+              text = "Tip: Use NONE for empty optional fields and # or // for comments.",
+              color = Color(0xFF67E8F9),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 10.sp
+            )
+          }
+        }
       }
     }
 
@@ -499,56 +550,89 @@ fun ConsoleTerminalScreen(
           }
         }
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-          // Compact Gutter (Line Numbers): snugly 24.dp width, 4.dp right margin, lineHeight = 20.sp
-          val lineCount = consoleText.lines().size.coerceAtLeast(1)
-          Column(
+        val taskLineOffsets = remember(consoleText) {
+          val entries = mutableListOf<Pair<Int, Int>>()
+          var taskCounter = 0
+          var offset = 0
+          val rawLines = consoleText.split('\n')
+          rawLines.forEach { rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("//")) {
+              taskCounter++
+              entries.add(taskCounter to offset)
+            }
+            offset += rawLine.length + 1
+          }
+          entries
+        }
+        var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF121620))
+            .padding(horizontal = 8.dp, vertical = 12.dp)
+        ) {
+          // Compact Task-Based Gutter (18dp wide, Y-aligned to visual start of each task line)
+          Box(
             modifier = Modifier
-              .padding(top = 16.dp, end = 4.dp)
-              .width(24.dp),
-            horizontalAlignment = Alignment.End
+              .width(18.dp)
+              .padding(end = 4.dp),
+            contentAlignment = Alignment.TopEnd
           ) {
-            for (i in 1..lineCount) {
-              Text(
-                text = "$i",
-                color = Color(0xFF475569),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                lineHeight = 20.sp
-              )
+            val layout = textLayoutResult
+            if (layout != null && layout.layoutInput.text.text == consoleText) {
+              taskLineOffsets.forEach { (taskNum, charOffset) ->
+                if (charOffset <= layout.layoutInput.text.length) {
+                  val visualLine = layout.getLineForOffset(charOffset)
+                  val topPx = layout.getLineTop(visualLine)
+                  Text(
+                    text = "$taskNum",
+                    color = Color(0xFF475569),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier
+                      .offset { IntOffset(0, topPx.roundToInt()) }
+                      .testTag("console_gutter_task_$taskNum")
+                  )
+                }
+              }
             }
           }
 
-          OutlinedTextField(
-            value = consoleTextFieldValue,
-            onValueChange = { consoleTextFieldValue = it },
+          Box(
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 540.dp)
-              .testTag("console_text_input"),
-            textStyle = TextStyle(
-              fontFamily = FontFamily.Monospace,
-              fontSize = 13.sp,
-              lineHeight = 20.sp,
-              color = Color(0xFFF8FAFC)
-            ),
-            placeholder = {
+          ) {
+            if (consoleText.isEmpty()) {
               Text(
-                text = "# Enter dynamic routine tasks or 0m fixed reminders here...\n# Syntax: Name | Duration(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [EndMessage=...]\n# Tap 'Backup' in header to load routine script.",
+                text = "# Enter dynamic routine tasks or 0m fixed reminders here...\n# Syntax: Name | Duration(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [EndMessage=... | AutoDelete=1..365]\n# Tap 'Backup' in header to load routine script.",
                 color = TextTertiary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 lineHeight = 20.sp
               )
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = Color(0xFF121620),
-              unfocusedContainerColor = Color(0xFF121620),
-              focusedBorderColor = Color.Transparent,
-              unfocusedBorderColor = Color.Transparent
-            ),
-            shape = RoundedCornerShape(12.dp)
-          )
+            }
+            BasicTextField(
+              value = consoleTextFieldValue,
+              onValueChange = { consoleTextFieldValue = it },
+              onTextLayout = { textLayoutResult = it },
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 540.dp)
+                .testTag("console_text_input"),
+              textStyle = TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = Color(0xFFF8FAFC)
+              ),
+              cursorBrush = SolidColor(Color(0xFF06B6D4))
+            )
+          }
         }
       }
     }

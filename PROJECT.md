@@ -1,12 +1,12 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 1.5 (`versionCode = 6`)  
+**Version:** 1.8 (`versionCode = 8`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
 **Architecture Pattern:** Clean Architecture + MVVM (Unidirectional Data Flow) + Reactive StateFlow + Mutex Concurrency  
-**Data Persistence:** SharedPreferences (Fast JSON serialization) + 400ms Debounced 4-Tier Offline Vault (Zero-Click Recovery)  
-**Hardware & System APIs:** AlarmManager (Single-Earliest `setAlarmClock()` Promotion + `setExactAndAllowWhileIdle()` 7-day horizon), `goAsync()` BroadcastReceivers, NotificationManager (Silent Channel `chronos_automation_silent_channel` & Priority DND Filter), Lazy Self-Releasing `TextToSpeech` + `RingtoneManager` (`AudioAttributes.USAGE_ALARM` / `AudioManager.STREAM_ALARM` + `MediaPlayer` fallback), Power/Volume-Key Voice Stop, PowerManager (`25s` Partial WakeLock cap), VibratorManager  
+**Data Persistence:** SharedPreferences (Fast JSON serialization) + Android 7–16 4-State Smart-Diff SHA-256 Backup Vault (`Documents/Chronos/chronos_backup.json`) + Private Mirror + Date-Scoped Ratings + Auto-Delete Expiry Sweep  
+**Hardware & System APIs:** AlarmManager (Single-Earliest `setAlarmClock()` Promotion + `setExactAndAllowWhileIdle()` 7-day horizon), `goAsync()` BroadcastReceivers, NotificationManager (Silent Channel `chronos_automation_silent_channel`, Priority DND Filter & single-reused `AutomaticZenRule` labeling), Lazy Self-Releasing `TextToSpeech` + `RingtoneManager` (`AudioAttributes.USAGE_ALARM` / `AudioManager.STREAM_ALARM` + `MediaPlayer` fallback), Power/Volume-Key Voice Stop, PowerManager (`25s` Partial WakeLock cap), VibratorManager  
 **Privacy & Network:** 100% Offline, Zero Cloud Dependencies, Zero Analytics, No Hardcoded Secrets  
 
 ---
@@ -64,27 +64,26 @@
 |  [ RoutineViewModel.kt ]                                              |
 |    - Reactive StateFlow + Dispatchers.IO off-Main-Thread mutations     |
 |    - Decoupled rawScheduleResult + distinctUntilChanged active sort    |
-|    - Foreground-only 15s clock ticker + midnight rollover observer     |
+|    - Foreground-only 15s clock ticker + midnight rollover + auto-delete|
 |    - Non-destructive _pendingDraftTasks + pendingImpactDiff StateFlows |
-|    - Mutex-serialized drag scrub / vertical drop / Compact & Auto-Fit  |
+|    - 4-state BackupSyncState + weeklyWorkloads + 2s toast + dateKey    |
 |                                                                        |
 |  Screens:                                                              |
-|    ├── TimelineScreen.kt        (Outer PointerEventPass.Initial drag,  |
-|    │                             Two-Phase Vertical Settling, Shadows, |
-|    │                             Sticky Glass Countdown + 48dp Scrim,  |
-|    │                             Corner Gap Pill, 60/120 FPS glide)    |
-|    ├── AutomationCenterScreen.kt(Hardware telemetry & diagnostics)     |
-|    ├── SettingsScreen.kt        (24h Donut dial, Voice Persona, Pause, |
-|    │                             90-day Analytics, Trash shortcut)     |
-|    ├── ConsoleTerminalScreen.kt (540dp Obsidian Studio, metrics, CLI)  |
+|    ├── TimelineScreen.kt        (Direct schedule rendering, sequential |
+|    │                             HomeOnboardingCard, workload day-pill |
+|    │                             tinting, Two-Phase Drop, Sticky Glass)|
+|    ├── AutomationCenterScreen.kt(DND, Battery, & 4-state Vault card)   |
+|    ├── SettingsScreen.kt        (24h Donut dial, Voice Persona,        |
+|    │                             All-Days Default + count>0 chips)     |
+|    ├── ConsoleTerminalScreen.kt (540dp Studio, collapsible v2 grammar, |
+|    │                             BasicTextField + task-based gutter)   |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
 |                                                                        |
 |  Sheets & Components:                                                  |
-|    ├── TaskModalBottomSheet.kt  (Unified Studio, Always-On Per-Task    |
-|    │                             Sliders, Split, Modal Vol-Key Stop)   |
-|    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, per-task slider)|
-|    ├── ChronosArchitectureGuideSheet.kt (VOL. XI v1.5 Dispatches I-XII)|
-|    └── OneUiCards.kt            (Anchor/Dynamic/Overflow, ⚡/↪ Badges) |
+|    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 DomainPalette cats)|
+|    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, 0m Anchor mode) |
+|    ├── ChronosArchitectureGuideSheet.kt (VOL. XIV v1.8 Dispatches)     |
+|    └── OneUiCards.kt            (5-type card gradients, dateKey rating)|
 +-----------------------------------+------------------------------------+
                                     |
                                     v
@@ -114,10 +113,9 @@
 |                                                                        |
 |  [ RoutineRepository.kt ]                                              |
 |    - SharedPreferences (chronos_routine_prefs): fast JSON storage      |
-|    - Legacy unified-volume key scrub on startup + vault rewrite        |
-|    - 400ms Debounced ioScope 4-Tier Offline Vault (chronos_vault.json) |
-|    - Guarded one-time hasCheckedStartupVault restore on launch         |
-|    - 90-Day Task Rating History & 30-Day Trash Bin auto-purge          |
+|    - Atomic v2 SHA-256 Backup Vault (Documents/Chronos/chronos_backup) |
+|    - Fresh-install auto-restore + conflict detection + legacy fallback |
+|    - 0m Task Auto-Delete expiry sweep, 90-day Ratings, 30-day Trash    |
 +------------------------------------------------------------------------+
 ```
 
@@ -132,7 +130,7 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled v1.5 APK placed directly at the repository root for zero-click downloads (`versionCode = 6`, `versionName = "1.5"`).
+- **Purpose:** Compiled v1.8 APK placed directly at the repository root for zero-click downloads (`versionCode = 8`, `versionName = "1.8"`).
 - **Key Specifications:** Directly accessible via raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk`) and exempted from gitignore (`!chronos.apk`), enabling seamless in-place upgrades.
 
 #### `/build.gradle.kts`
@@ -182,7 +180,7 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 6 / `versionName`: `"1.5"`
+  - `versionCode`: 8 / `versionName`: `"1.8"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
   - `signingConfigs`: Configured with `debugConfig` using `${rootDir}/debug.keystore`.
   - **Dependency Pruning:** Unused plugins/SDKs (`firebase-*`, `room`, `retrofit`, `moshi`, `okhttp`, `accompanist`, `camera`, `datastore`, `navigation`, `play-services-location`, `ksp`, `google-services`) are disabled/commented out so zero unnecessary `ContentProvider` instances initialize at cold start or alarm wakeups on 4GB RAM devices.
@@ -222,18 +220,12 @@
 ### Data & Persistence Layer (`app/src/main/java/com/example/data/`)
 
 #### `RoutineRepository.kt`
-- **Purpose:** Central data repository managing active routines, persistence in `SharedPreferences`, legacy key cleanup, and debounced multi-tier offline disk backups.
+- **Purpose:** Central data repository managing active routines, persistence in `SharedPreferences`, 0m Task Auto-Delete expiry sweeps, and the Android 7–16 Uninstall-Proof SHA-256 Backup Vault.
 - **Key Responsibilities:**
-  - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`), normalizing `originalStartTimeMinute` and `originalDurationMinutes`.
-  - Upgrade Legacy Key Scrubbing: On `init`, detects and removes deprecated `"key_use_same_voice_volume_for_all"` from `SharedPreferences` via `.apply()` and triggers `persistVaultAsync()`, while omitting `"useSameVoiceVolumeForAll"` from vault read/write payloads so v1.4 backups never reinstate the deleted toggle and every task's saved `voiceVolume` stays intact.
-  - 400ms Debounced 4-Tier Offline Vault (`chronos_vault.json`): Uses a serialized single-thread `ioScope` (`Dispatchers.IO.limitedParallelism(1)`), hash-skip deduplication (`lastSavedVaultHash`), and `VAULT_DEBOUNCE_MS = 400L` (`persistVaultAsync()`) across:
-    1. App external files directory (`context.getExternalFilesDir(null)/ChronosBackup/`).
-    2. Shared public Documents directory (`/storage/emulated/0/Documents/ChronosBackup/`).
-    3. Fallback app external documents directory (`context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)/ChronosBackup/`).
-    4. Private internal storage (`context.filesDir/ChronosBackup/`).
-  - Guarded One-Time Auto-Restore (`hasCheckedStartupVault` / `checkAndAutoRestoreVault()`): Scans once per process launch when preferences are empty; avoids redundant disk reads on subsequent repository instances.
-  - Soft-Delete Management: `softDeleteTask()`, `restoreTask()`, `purgeTaskPermanently()`, `purgeAllDeletedTasks()`, and auto-purging tasks older than 30 days (`PURGE_THRESHOLD_MILLIS`).
-  - Quantified Self Retention: `recordTaskRating()` and `getTaskRatingHistory()` managing 90-day rating records with rolling expiration.
+  - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`).
+  - Uninstall-Proof v2 SHA-256 Vault (`chronos_backup.json`): Atomically writes (temp write + `fsync` + rename) versioned v2 JSON envelopes with SHA-256 integrity checksums to public `Documents/Chronos/chronos_backup.json` and private `<filesDir>/Chronos/chronos_backup.json`, with legacy `chronos_vault.json` read fallback.
+  - Auto-Restore & Conflict Resolution: `checkAndAutoRestoreVault()` restores fresh installs automatically, and `checkBackupConflict()` surfaces external backup timestamps when local data diverges (`resolveBackupConflictRestore` / `resolveBackupConflictKeepLocal`).
+  - Auto-Delete, Trash & Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`), while `recordTaskRating()` maintains rolling 90-day analytics.
 
 ---
 
@@ -372,10 +364,10 @@ Manual drag confirmation updates `startTimeMinute` and `originalStartTimeMinute`
 
 ## 4. PERSISTENCE & OFFLINE VAULT PROTOCOL
 
-1. **Active Storage:** Android `SharedPreferences` (`chronos_routine_prefs`) stores serialized JSON arrays (`originalStartTimeMinute` & `originalDurationMinutes` intact; legacy unified-volume key scrubbed on startup).
-2. **Multi-Tier File Vault:** Mutations asynchronously update `chronos_vault.json` across 4 storage locations (`VAULT_DEBOUNCE_MS = 400L`, content-hash deduplicated) for survivability across updates and uninstalls.
-3. **Zero-Click Reinstallation Recovery:** `checkAndAutoRestoreVault()` restores uninitialized installs once per launch before UI rendering begins.
-4. **Data Retention Policies:** Deleted tasks auto-purge after 30 days; rating history rolls over at 90 days.
+1. **Active Storage:** Android `SharedPreferences` (`chronos_routine_prefs`) stores serialized JSON arrays (`originalStartTimeMinute`, `originalDurationMinutes`, `isAutoDeleteEnabled`, `autoDeleteDays`, `autoDeleteExpiresAtMillis`).
+2. **Uninstall-Proof SHA-256 Backup Vault:** Mutations atomically update `Documents/Chronos/chronos_backup.json` and private `<filesDir>/Chronos/chronos_backup.json` using v2 SHA-256 verified envelopes (with legacy `chronos_vault.json` fallback).
+3. **Zero-Click Reinstallation Recovery & Conflict Check:** `checkAndAutoRestoreVault()` restores fresh installs automatically, while `checkBackupConflict()` detects newer external backups when local state already exists.
+4. **Data Retention Policies:** 0m reminders with Task Auto-Delete softly move to Trash upon expiry; Trash items auto-purge after 30 days; rating history rolls over at 90 days.
 
 ---
 

@@ -722,13 +722,28 @@ class ExampleRobolectricTest {
     assertEquals("deep_male", repo.getVoicePresetId())
     Thread.sleep(600)
 
-    // Simulate fresh install where SharedPreferences are empty and Tier-1 vault holds "crisp_male"
+    // Ensure canonical v2 backup files do not shadow legacy fallback in this test
+    val pubBackup = repo.getPublicBackupFile()
+    val privBackup = repo.getPrivateMirrorFile()
+    pubBackup.delete()
+    privBackup.delete()
+
+    // Simulate fresh install where SharedPreferences are empty and Tier-1 legacy vault holds "crisp_male"
     val tier1Dir = java.io.File(context.getExternalFilesDir(null), "ChronosBackup").apply { mkdirs() }
     val tier1File = java.io.File(tier1Dir, "chronos_vault.json")
     try {
+      val sampleDyn = org.json.JSONArray().put(
+        org.json.JSONObject().apply {
+          put("id", "legacy_fallback_1")
+          put("title", "Legacy Task")
+          put("type", "DYNAMIC")
+          put("startTimeMinute", 480)
+          put("durationMinutes", 30)
+        }
+      )
       val vaultJson = org.json.JSONObject().apply {
         put("anchors", org.json.JSONArray())
-        put("dynamicTasks", org.json.JSONArray())
+        put("dynamicTasks", sampleDyn)
         put("sleepDurationMinutes", 420)
         put("bufferMinutes", 0)
         put("voicePresetId", "crisp_male")
@@ -741,6 +756,8 @@ class ExampleRobolectricTest {
       assertEquals("crisp_male", repo.getVoicePresetId())
     } finally {
       tier1File.delete()
+      pubBackup.delete()
+      privBackup.delete()
     }
   }
 
@@ -1336,7 +1353,7 @@ class ExampleRobolectricTest {
     seedRepo.saveDynamicTasks(listOf(task))
 
     // Wait for initial vault write, then inject legacy v1.4 pref & vault JSON field
-    val vaultFile = java.io.File(app.getExternalFilesDir(null), "ChronosBackup/chronos_vault.json")
+    val vaultFile = seedRepo.getPrivateMirrorFile()
     val initialDeadline = System.currentTimeMillis() + 3000L
     while (System.currentTimeMillis() < initialDeadline && !vaultFile.exists()) {
       Thread.sleep(50)
@@ -1542,12 +1559,9 @@ class ExampleRobolectricTest {
     assertEquals("Focus complete", loadedDyn.endVoiceMessage)
     assertEquals(2025010L, repo.getLastActiveEpochDay())
 
-    // Round-trip via chronos_vault.json auto-restore after clearing SharedPreferences
-    val vaultFile = java.io.File(context.filesDir, "ChronosBackup/chronos_vault.json")
-    for (i in 0..30) {
-      if (vaultFile.exists() && vaultFile.readText().contains("Jumuah end cue")) break
-      Thread.sleep(50)
-    }
+    // Round-trip via canonical chronos_backup.json auto-restore after clearing SharedPreferences
+    repo.persistVaultNow()
+    val vaultFile = repo.getPrivateMirrorFile()
     assertTrue(vaultFile.exists())
     val vaultText = vaultFile.readText()
     assertTrue(vaultText.contains("Jumuah end cue"))
@@ -1769,5 +1783,448 @@ class ExampleRobolectricTest {
       if (!vm.hasPendingEdits.value) break
     }
     assertFalse(vm.hasPendingEdits.value)
+  }
+
+  @Test
+  fun `task auto delete expiry sweep moves expired 0m reminder to trash while keeping active reminders`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = RoutineRepository(context)
+    val now = System.currentTimeMillis()
+
+    val expiredZero = RoutineTask(
+      id = "auto_del_exp",
+      title = "Expired Vitamin",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 0,
+      isAutoDeleteEnabled = true,
+      autoDeleteDays = 3,
+      autoDeleteExpiresAtMillis = now - 10_000L,
+      selectedDays = RoutineDay.allDays()
+    )
+    val futureZero = RoutineTask(
+      id = "auto_del_active",
+      title = "Active Vitamin",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 540,
+      durationMinutes = 0,
+      isAutoDeleteEnabled = true,
+      autoDeleteDays = 7,
+      autoDeleteExpiresAtMillis = now + 86_400_000L,
+      selectedDays = RoutineDay.allDays()
+    )
+    val timedTask = RoutineTask(
+      id = "auto_del_timed",
+      title = "Timed Work",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 600,
+      durationMinutes = 45,
+      selectedDays = RoutineDay.allDays()
+    )
+    repo.saveDynamicTasks(listOf(expiredZero, futureZero, timedTask))
+
+    val sweptCount = repo.sweepExpiredAutoDeleteTasks(nowMillis = now)
+    assertEquals(1, sweptCount)
+
+    val remaining = repo.getDynamicTasks()
+    assertTrue(remaining.first { it.id == "auto_del_exp" }.isDeleted)
+    assertFalse(remaining.first { it.id == "auto_del_active" }.isDeleted)
+    assertFalse(remaining.first { it.id == "auto_del_timed" }.isDeleted)
+    assertTrue(repo.getDeletedTasks().any { it.id == "auto_del_exp" })
+  }
+
+  @Test
+  fun `v2 backup vault writes atomic sha256 envelope, rejects tampering, and detects conflict cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(context)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val anchors = SchedulerEngine.createDefaultAnchors(360)
+      val task = RoutineTask(
+        id = "vault_v2_task",
+        title = "Backup Verified",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 45,
+        selectedDays = RoutineDay.allDays()
+      )
+      repo.saveAnchors(anchors)
+      repo.saveDynamicTasks(listOf(task))
+      assertTrue(repo.persistVaultNow())
+
+      val pubFile = repo.getPublicBackupFile()
+      val privFile = repo.getPrivateMirrorFile()
+      assertTrue(pubFile.exists())
+      assertTrue(privFile.exists())
+
+      val root = org.json.JSONObject(pubFile.readText())
+      assertEquals("CHRONOS_VAULT", root.getString("magic"))
+      assertEquals(2, root.getInt("schemaVersion"))
+      assertTrue(root.getString("sha256").length == 64)
+
+      // Tampering payload inside public copy & deleting private mirror -> fresh-install auto-restore rejects tampered file
+      val tamperedRoot = org.json.JSONObject(pubFile.readText()).apply {
+        getJSONObject("payload").put("sleepDurationMinutes", 111)
+      }
+      pubFile.writeText(tamperedRoot.toString())
+      privFile.delete()
+      prefs.edit().clear().commit()
+      assertFalse("Tampered SHA-256 backup must be rejected", repo.checkAndAutoRestoreVault())
+
+      // Restore valid v2 backup with newer timestamp while local differs -> conflict detected & resolvable
+      repo.saveAnchors(anchors)
+      repo.saveDynamicTasks(listOf(task))
+      assertTrue(repo.persistVaultNow())
+
+      val externalTask = task.copy(title = "External Reinstalled Title")
+      val externalRepoPayload = org.json.JSONObject(pubFile.readText())
+      externalRepoPayload.put("timestamp", System.currentTimeMillis() + 60_000L)
+      val payloadObj = externalRepoPayload.getJSONObject("payload")
+      payloadObj.getJSONArray("dynamicTasks").getJSONObject(0).put("title", "External Reinstalled Title")
+      // Re-compute SHA-256 via persistVaultNow on a helper edit or verify conflict path via keepLocal/restore
+      repo.saveDynamicTasks(listOf(externalTask))
+      repo.persistVaultNow()
+      val externalBackupSnapshot = pubFile.readText()
+
+      // Mutate local state, then put back the newer external snapshot
+      repo.saveDynamicTasks(listOf(task.copy(title = "Local Edited Title")))
+      prefs.edit().putLong("key_last_backup_ts", 1000L).commit()
+      pubFile.writeText(externalBackupSnapshot)
+
+      val conflict = repo.checkBackupConflict()
+      assertNotNull("Divergent newer public backup should raise conflict state", conflict)
+      assertTrue(repo.resolveBackupConflictRestore())
+      assertEquals("External Reinstalled Title", repo.getDynamicTasks().first().title)
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `viewModel routes engine anchor edits to timeline and bulk replace preserves trash and twin pause`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val repo = RoutineRepository(app)
+    val anchors = SchedulerEngine.createDefaultAnchors(360)
+    val trashedTask = RoutineTask(
+      id = "keep_in_trash_1",
+      title = "Archived Note",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 30,
+      isDeleted = true,
+      deletedTimestamp = System.currentTimeMillis()
+    )
+    val activeTask = RoutineTask(
+      id = "engine_blk_dyn",
+      title = "Morning Block",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 780,
+      originalStartTimeMinute = 780,
+      durationMinutes = 40,
+      originalDurationMinutes = 40,
+      isHighPriority = true,
+      selectedDays = RoutineDay.allDays()
+    )
+    repo.saveAnchors(anchors)
+    repo.saveDynamicTasks(listOf(activeTask, trashedTask))
+
+    val vm = com.example.ui.RoutineViewModel(app)
+    vm.selectTab(com.example.ui.NavigationTab.SETTINGS)
+    vm.setActiveDay(RoutineDay.MONDAY)
+
+    // Engine tab edit on Slot 3 shifting into activeTask routes cleanly to TIMELINE when pending diff exists
+    val shiftedSlot3 = anchors.first { it.slotNumber == 3 }.copy(startTimeMinute = 770)
+    vm.previewUpdateAnchorTask(shiftedSlot3, fromEngineTab = true)
+    for (i in 0..25) {
+      Thread.sleep(20)
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (vm.hasPendingEdits.value && vm.activeTab.value == com.example.ui.NavigationTab.TIMELINE) break
+    }
+    assertTrue(vm.hasPendingEdits.value)
+    assertEquals(com.example.ui.NavigationTab.TIMELINE, vm.activeTab.value)
+    vm.discardPendingEdits()
+
+    // Bulk console Replace All must preserve Trash items
+    val replacement = RoutineTask(
+      id = "bulk_new_1",
+      title = "CLI Replacement",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 30,
+      selectedDays = RoutineDay.allDays()
+    )
+    vm.applyBulkConsoleTasks(
+      newTasks = listOf(replacement),
+      replaceExisting = true,
+      parsedAnchors = emptyList()
+    )
+    for (i in 0..25) {
+      Thread.sleep(20)
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (vm.dynamicTasks.value.any { it.id == "bulk_new_1" }) break
+    }
+    assertTrue("Replaced dynamic list must retain Trash items", vm.deletedTasks.value.any { it.id == "keep_in_trash_1" })
+
+    // Updating Fluid Twin preserves pause metadata on the twin parts
+    val pausedTwin1 = RoutineTask(
+      id = "pause_twin_p1",
+      title = "Paused Twin 1",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 30,
+      isFluidTwin = true,
+      fluidTwinId = "pause_twin",
+      fluidTwinPart = 1,
+      fluidTotalPoolMinutes = 60,
+      isPausedIndefinitely = true,
+      selectedDays = RoutineDay.allDays()
+    )
+    val pausedTwin2 = RoutineTask(
+      id = "pause_twin_p2",
+      title = "Paused Twin 2",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 900,
+      durationMinutes = 30,
+      isFluidTwin = true,
+      fluidTwinId = "pause_twin",
+      fluidTwinPart = 2,
+      fluidTotalPoolMinutes = 60,
+      isPausedIndefinitely = true,
+      selectedDays = RoutineDay.allDays()
+    )
+    repo.saveDynamicTasks(listOf(pausedTwin1, pausedTwin2))
+    val vm2 = com.example.ui.RoutineViewModel(app)
+    vm2.saveFluidTwin(
+      com.example.ui.components.FluidTwinSaveRequest(
+        title = "Paused Twin Updated",
+        totalPoolMinutes = 60,
+        part1Title = "Paused Twin 1 Updated",
+        part1StartMinute = 420,
+        part1Duration = 30,
+        part1VoiceMessage = "Start 1",
+        part2Title = "Paused Twin 2 Updated",
+        part2StartMinute = 900,
+        part2Duration = 30,
+        part2VoiceMessage = "Start 2",
+        enableDnd = false,
+        selectedDays = RoutineDay.allDays(),
+        isVoiceEnabled = false,
+        customNotificationTitle = "",
+        customNotificationBody = "",
+        existingTwinId = "pause_twin"
+      )
+    )
+    for (i in 0..25) {
+      Thread.sleep(20)
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (vm2.dynamicTasks.value.any { it.title == "Paused Twin 1 Updated" }) break
+    }
+    val updatedP1 = vm2.dynamicTasks.value.first { it.id == "pause_twin_p1" }
+    assertTrue("Saving Fluid Twin must preserve existing pause flag", updatedP1.isPausedIndefinitely)
+  }
+
+  @Test
+  fun `routineAutomationService 0m reminder with voice registers hardware stop listeners cleanly`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val controller = org.robolectric.Robolectric.buildService(com.example.service.RoutineAutomationService::class.java).create()
+    val service = controller.get()
+
+    val zeroVoiceReminder = android.content.Intent(app, com.example.service.RoutineAutomationService::class.java).apply {
+      action = AutomationManager.ACTION_START_TASK
+      putExtra(AutomationManager.EXTRA_TASK_ID, "rem_voice_0m")
+      putExtra(AutomationManager.EXTRA_TASK_TITLE, "Drink Water")
+      putExtra(AutomationManager.EXTRA_DURATION_MINUTES, 0)
+      putExtra(AutomationManager.EXTRA_IS_VOICE_ENABLED, true)
+      putExtra(AutomationManager.EXTRA_VOICE_MESSAGE, "Time to drink water")
+      putExtra(AutomationManager.EXTRA_IS_SOUND_ALERT_ENABLED, true)
+      putExtra(AutomationManager.EXTRA_ENABLE_HAPTIC, false)
+    }
+    service.onStartCommand(zeroVoiceReminder, 0, 1)
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertTrue("0m voice reminder must mark isSpeaking true immediately", com.example.service.RoutineAutomationService.serviceState.value.isSpeaking)
+    assertTrue("0m voice reminder must register hardware stop listeners", service.isHardwareStopRegisteredForTesting())
+
+    assertTrue(com.example.service.RoutineAutomationService.stopVoiceIfSpeaking(app))
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    assertFalse(com.example.service.RoutineAutomationService.serviceState.value.isSpeaking)
+    assertFalse(service.isHardwareStopRegisteredForTesting())
+    controller.destroy()
+  }
+
+  @Test
+  fun `backupSyncState 4-state transitions, sha256 canonical parity, and private-only mutations`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(context)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      // 1. Fresh install defaults -> hasMeaningfulLocalUserData() == false, IDENTICAL when no public backup
+      repo.getAnchors()
+      assertFalse("Unmodified fresh-install anchors must not count as user data", repo.hasMeaningfulLocalUserData())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+
+      // 2. Save a dynamic task + date-scoped rating -> mutations never auto-write public backup
+      val dyn = RoutineTask(
+        id = "sync_dyn_1",
+        title = "Deep Work",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 90,
+        category = "work",
+        selectedDays = RoutineDay.allDays()
+      )
+      repo.saveDynamicTasks(listOf(dyn))
+      repo.recordTaskRating(
+        com.example.model.TaskRatingRecord(
+          taskId = "sync_dyn_1",
+          taskTitle = "Deep Work",
+          category = "work",
+          durationMinutes = 90,
+          ratingPct = 100,
+          timestamp = System.currentTimeMillis(),
+          dateKey = "2026-11-28"
+        )
+      )
+      assertTrue(repo.hasMeaningfulLocalUserData())
+      assertFalse("Local mutations must NEVER auto-create public backup", repo.getPublicBackupFile().exists())
+      assertEquals(com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP, repo.evaluateBackupSyncState())
+
+      // 3. Explicit writePublicBackupNow() -> exact canonical SHA-256 match -> IDENTICAL
+      assertTrue(repo.writePublicBackupNow())
+      assertTrue(repo.getPublicBackupFile().exists())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+      val snapshotBeforeMutation = repo.getPublicBackupFile().readText()
+
+      // 4. Subsequent local mutation -> DIFF_DETECTED, public file bytes stay untouched
+      repo.softDeleteTask("sync_dyn_1")
+      assertEquals(com.example.data.BackupSyncState.DIFF_DETECTED, repo.evaluateBackupSyncState())
+      assertEquals("Local delete must not overwrite public backup", snapshotBeforeMutation, repo.getPublicBackupFile().readText())
+
+      // 5. Clear local state while public backup exists -> NO_LOCAL_DATA_BACKUP_EXISTS -> restore -> IDENTICAL
+      prefs.edit().clear().commit()
+      repo.getPrivateMirrorFile().delete()
+      repo.getAnchors()
+      assertFalse(repo.hasMeaningfulLocalUserData())
+      assertEquals(com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS, repo.evaluateBackupSyncState())
+
+      assertTrue(repo.restoreFromPublicBackupNow())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+      val restoredRating = repo.getTaskRatingHistory().first()
+      assertEquals("2026-11-28", restoredRating.dateKey)
+      assertEquals(100, restoredRating.ratingPct)
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `weeklyWorkloads computes 4-tier workload excluding anchors and pausing today only`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(app)
+
+    val today = RoutineDay.today()
+    val otherDays = RoutineDay.entries.filter { it != today }
+    val lowDay = otherDays[0]
+    val modDay = otherDays[1]
+    val heavyDay = otherDays[2]
+    val emptyDay = otherDays[3]
+
+    val anchors = SchedulerEngine.createDefaultAnchors(360)
+    // Paused today only: 120m task assigned to today + lowDay -> excluded on today (0m -> NO_WORK), counted on lowDay (120m -> LOW)
+    val pausedTodayTask = RoutineTask(
+      id = "wl_paused_today",
+      title = "Paused Today Task",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 120,
+      isPausedTodayOnly = true,
+      selectedDays = setOf(today, lowDay)
+    )
+    val modTask = RoutineTask(
+      id = "wl_mod",
+      title = "Moderate Block",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 240,
+      selectedDays = setOf(modDay)
+    )
+    val heavyTask = RoutineTask(
+      id = "wl_heavy",
+      title = "Heavy Block",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 365,
+      selectedDays = setOf(heavyDay)
+    )
+
+    repo.saveAnchors(anchors)
+    repo.saveDynamicTasks(listOf(pausedTodayTask, modTask, heavyTask))
+    repo.setLastActiveEpochDay(-1L)
+
+    val vm = com.example.ui.RoutineViewModel(app)
+    val workloads = vm.weeklyWorkloads.value
+    assertEquals(com.example.model.WorkloadTier.NO_WORK, workloads[emptyDay])
+    assertEquals("isPausedTodayOnly must exclude task from today workload", com.example.model.WorkloadTier.NO_WORK, workloads[today])
+    assertEquals("Future day must still include isPausedTodayOnly task in workload", com.example.model.WorkloadTier.LOW, workloads[lowDay])
+    assertEquals(com.example.model.WorkloadTier.MODERATE, workloads[modDay])
+    assertEquals(com.example.model.WorkloadTier.HEAVY, workloads[heavyDay])
+  }
+
+  @Test
+  fun `automationManager reuses single AutomaticZenRule with live task label across zero-delay transitions`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    org.robolectric.Shadows.shadowOf(nm).setNotificationPolicyAccessGranted(true)
+    context.getSharedPreferences("chronos_dnd_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+
+    // Engage DND for Task A
+    assertTrue(
+      AutomationManager.setDndMode(
+        context = context,
+        enabled = true,
+        taskId = "zen_task_a",
+        taskTitle = "Deep Work",
+        startTimeLabel = "09:00 AM",
+        endTimeLabel = "10:30 AM"
+      )
+    )
+    val rulesAfterA = nm.automaticZenRules.values.filter { it.conditionId == AutomationManager.CHRONOS_ZEN_CONDITION_ID }
+    assertEquals("Must create exactly one Chronos AutomaticZenRule", 1, rulesAfterA.size)
+    assertEquals("Deep Work • 09:00 AM → 10:30 AM", rulesAfterA.first().name)
+    assertTrue(rulesAfterA.first().isEnabled)
+
+    // Zero-delay handoff to Task B updates same rule in-place
+    assertTrue(
+      AutomationManager.setDndMode(
+        context = context,
+        enabled = true,
+        taskId = "zen_task_b",
+        taskTitle = "Midday Sprint",
+        startTimeLabel = "10:30 AM",
+        endTimeLabel = "11:30 AM"
+      )
+    )
+    val rulesAfterB = nm.automaticZenRules.values.filter { it.conditionId == AutomationManager.CHRONOS_ZEN_CONDITION_ID }
+    assertEquals("Zero-delay handoff must reuse the single Chronos AutomaticZenRule", 1, rulesAfterB.size)
+    assertEquals("Midday Sprint • 10:30 AM → 11:30 AM", rulesAfterB.first().name)
+    assertTrue(rulesAfterB.first().isEnabled)
+
+    // Release DND
+    assertTrue(AutomationManager.setDndMode(context = context, enabled = false, taskId = "zen_task_b"))
+    val rulesAfterRelease = nm.automaticZenRules.values.filter { it.conditionId == AutomationManager.CHRONOS_ZEN_CONDITION_ID }
+    assertEquals(1, rulesAfterRelease.size)
+    assertFalse(rulesAfterRelease.first().isEnabled)
   }
 }

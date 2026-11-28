@@ -155,7 +155,7 @@ object SchedulerEngine {
    * Slot 7: Isha (08:00 PM = 1200m, 35m duration, 10m DND delay)
    */
   fun createDefaultAnchors(sleepDurationMinutes: Int = 360, slot5Dnd: Boolean = false): List<RoutineTask> {
-    val safeSleepDuration = sleepDurationMinutes.coerceIn(240, 720)
+    val safeSleepDuration = sleepDurationMinutes.coerceIn(0, 720)
     val slot2Start = 300 // 05:00 AM
     val rawBedtime = slot2Start - safeSleepDuration
     val bedtimeMinute = ((rawBedtime % 1440) + 1440) % 1440
@@ -168,7 +168,7 @@ object SchedulerEngine {
       startTimeMinute = bedtimeMinute,
       durationMinutes = safeSleepDuration,
       voiceMessage = "ঘুমানোর সময় হয়েছে।",
-      enableDnd = true,
+      enableDnd = safeSleepDuration > 0,
       dndDelayMinutes = 0
     )
 
@@ -286,7 +286,7 @@ object SchedulerEngine {
     // 2. Slot 1: Reverse Sleep Tracker
     // Bedtime = [Slot 2 Start Time] - [Sleep Duration]
     // Normalized to 0..1439 with full midnight-crossing rollback safety
-    val safeSleepDuration = sleepDurationMinutes.coerceIn(240, 720) // 4h to 12h
+    val safeSleepDuration = sleepDurationMinutes.coerceIn(0, 720) // 0m reminder up to 12h
     val rawBedtime = slot2.startTimeMinute - safeSleepDuration
     val bedtimeMinute = ((rawBedtime % 1440) + 1440) % 1440
 
@@ -299,13 +299,16 @@ object SchedulerEngine {
       startTimeMinute = bedtimeMinute,
       durationMinutes = safeSleepDuration,
       voiceMessage = "ঘুমানোর সময় হয়েছে।",
-      enableDnd = true,
+      enableDnd = safeSleepDuration > 0,
       dndDelayMinutes = 0
     )).copy(
       type = TaskType.ANCHOR_SLEEP,
       slotNumber = 1,
       startTimeMinute = bedtimeMinute,
-      durationMinutes = safeSleepDuration
+      durationMinutes = safeSleepDuration,
+      enableDnd = if (safeSleepDuration <= 0) false else (existingSlot1?.enableDnd ?: true),
+      dndDelayMinutes = if (safeSleepDuration <= 0) 0 else (existingSlot1?.dndDelayMinutes ?: 0),
+      endVoiceMessage = if (safeSleepDuration <= 0) "" else (existingSlot1?.endVoiceMessage ?: "")
     )
     map[1] = slot1
 
@@ -373,45 +376,99 @@ object SchedulerEngine {
       )
     }
 
-    // 7. Slot 5: Elastic / Rubber Buffer Slot
-    // Positioned strictly between Task/Anchor 4 End and Anchor 6 Start
-    var slot4 = map[4]!!
-    var slot6 = map[6]!!
-
-    val slot4End = slot4.startTimeMinute + slot4.durationMinutes
-    // Ensure Slot 6 starts safely after Slot 4 ends (at least MIN_ELASTIC_BUFFER_MINUTES)
-    if (slot6.startTimeMinute <= slot4End + MIN_ELASTIC_BUFFER_MINUTES) {
-      val adjustedSlot6Start = (slot4End + MIN_ELASTIC_BUFFER_MINUTES).coerceAtMost(1300)
-      slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
-      map[6] = slot6
+    // Clamp 0m standard anchors cleanly (Slots 2, 3, 4, 6, 7)
+    for (stdSlot in listOf(2, 3, 4, 6, 7)) {
+      val curr = map[stdSlot] ?: continue
+      val isZeroStd = curr.durationMinutes <= 0
+      val hasTimedFri = stdSlot == 3 && (curr.fridayDurationMinutes ?: curr.durationMinutes) > 0
+      val isFriZero = stdSlot == 3 && curr.fridayDurationMinutes == 0
+      if (isZeroStd || isFriZero) {
+        map[stdSlot] = curr.copy(
+          durationMinutes = curr.durationMinutes.coerceAtLeast(0),
+          enableDnd = if (isZeroStd && !hasTimedFri) false else curr.enableDnd,
+          dndDelayMinutes = if (isZeroStd && !hasTimedFri) 0 else curr.dndDelayMinutes,
+          endVoiceMessage = if (isZeroStd) "" else curr.endVoiceMessage,
+          fridayEndVoiceMessage = if (isFriZero) "" else curr.fridayEndVoiceMessage
+        )
+      }
     }
 
-    val slot6Start = slot6.startTimeMinute
-    val rawElasticGap = slot6Start - slot4End
-    val elasticDuration = rawElasticGap.coerceAtLeast(MIN_ELASTIC_BUFFER_MINUTES)
+    // 7. Slot 5: Elastic / Rubber Buffer Slot (Auto-Span OR 0m Point Alert encoded by originalDurationMinutes == 0)
+    // Positioned strictly between Anchor 4 End and Anchor 6 Start
+    val slot4 = map[4]!!
+    var slot6 = map[6]!!
+    val slot4End = slot4.startTimeMinute + slot4.durationMinutes
 
     val existingSlot5 = map[5]
-    val slot5 = (existingSlot5 ?: RoutineTask(
-      id = "anchor_slot_5",
-      title = "Break",
-      type = TaskType.ANCHOR_ELASTIC,
-      slotNumber = 5,
-      startTimeMinute = slot4End,
-      durationMinutes = elasticDuration,
-      voiceMessage = "বিরতির সময় হয়েছে।",
-      enableDnd = false,
-      dndDelayMinutes = 0,
-      selectedDays = RoutineDay.allDays()
-    )).copy(
-      type = TaskType.ANCHOR_ELASTIC,
-      slotNumber = 5,
-      startTimeMinute = slot4End,
-      durationMinutes = elasticDuration,
-      enableDnd = existingSlot5?.enableDnd ?: false,
-      dndDelayMinutes = existingSlot5?.dndDelayMinutes ?: 0,
-      selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
-    )
-    map[5] = slot5
+    val isSlot5ZeroPointAlert = existingSlot5?.originalDurationMinutes == 0
+
+    if (isSlot5ZeroPointAlert) {
+      if (slot6.startTimeMinute < slot4End) {
+        val adjustedSlot6Start = slot4End.coerceAtMost(1300)
+        slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
+        map[6] = slot6
+      }
+      val slot5 = (existingSlot5 ?: RoutineTask(
+        id = "anchor_slot_5",
+        title = "Break",
+        type = TaskType.ANCHOR_ELASTIC,
+        slotNumber = 5,
+        startTimeMinute = slot4End,
+        durationMinutes = 0,
+        originalDurationMinutes = 0,
+        voiceMessage = "বিরতির সময় হয়েছে।",
+        enableDnd = false,
+        dndDelayMinutes = 0,
+        endVoiceMessage = "",
+        selectedDays = RoutineDay.allDays()
+      )).copy(
+        type = TaskType.ANCHOR_ELASTIC,
+        slotNumber = 5,
+        startTimeMinute = slot4End,
+        durationMinutes = 0,
+        originalDurationMinutes = 0,
+        enableDnd = false,
+        dndDelayMinutes = 0,
+        endVoiceMessage = "",
+        selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
+      )
+      map[5] = slot5
+    } else {
+      // Auto-Span mode: only push Slot 6 if Slot 6 overlaps or matches Slot 4 End (allow tight <15m gaps e.g. 10m to span cleanly)
+      if (slot6.startTimeMinute <= slot4End) {
+        val adjustedSlot6Start = (slot4End + MIN_ELASTIC_BUFFER_MINUTES).coerceAtMost(1300)
+        slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
+        map[6] = slot6
+      }
+
+      val slot6Start = slot6.startTimeMinute
+      val rawElasticGap = slot6Start - slot4End
+      val elasticDuration = rawElasticGap.coerceAtLeast(0)
+
+      val slot5 = (existingSlot5 ?: RoutineTask(
+        id = "anchor_slot_5",
+        title = "Break",
+        type = TaskType.ANCHOR_ELASTIC,
+        slotNumber = 5,
+        startTimeMinute = slot4End,
+        durationMinutes = elasticDuration,
+        voiceMessage = "বিরতির সময় হয়েছে।",
+        enableDnd = false,
+        dndDelayMinutes = 0,
+        selectedDays = RoutineDay.allDays()
+      )).copy(
+        type = TaskType.ANCHOR_ELASTIC,
+        slotNumber = 5,
+        startTimeMinute = slot4End,
+        durationMinutes = elasticDuration,
+        originalDurationMinutes = null,
+        enableDnd = if (elasticDuration <= 0) false else (existingSlot5?.enableDnd ?: false),
+        dndDelayMinutes = if (elasticDuration <= 0) 0 else (existingSlot5?.dndDelayMinutes ?: 0),
+        endVoiceMessage = if (elasticDuration <= 0) "" else (existingSlot5?.endVoiceMessage ?: ""),
+        selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
+      )
+      map[5] = slot5
+    }
 
     return (1..7).mapNotNull { map[it] }
   }
@@ -1809,9 +1866,12 @@ object SchedulerEngine {
     val overflowTasks = mutableListOf<RoutineTask>()
     val anchorGaps = findAvailableGaps(dayAnchors, 0)
 
-    // Filter dynamic tasks for the active day (excluding soft-deleted and paused)
+    // Filter dynamic tasks for the active day (excluding soft-deleted, expired auto-delete, and paused)
     val dayDynamicTasks = dynamicTasks.filter {
-      !it.isDeleted && !it.isCurrentlyPaused(evaluationMillis) && it.selectedDays.contains(activeDay)
+      !it.isDeleted &&
+        !it.isAutoDeleteExpired(evaluationMillis) &&
+        !it.isCurrentlyPaused(evaluationMillis) &&
+        it.selectedDays.contains(activeDay)
     }
 
     val (fluidTwinTasks, standardTasks) = dayDynamicTasks.partition { it.isFluidTwin && !it.fluidTwinId.isNullOrEmpty() }
@@ -2673,7 +2733,7 @@ object SchedulerEngine {
     return anchors
       .filter { !it.isDeleted && !it.isCurrentlyPaused(evaluationMillis) && it.selectedDays.contains(day) }
       .map { anchor ->
-        if (isFriday && anchor.slotNumber == 3) {
+        val resolved = if (isFriday && anchor.slotNumber == 3) {
           anchor.copy(
             title = anchor.fridayTitle?.ifBlank { null } ?: anchor.title,
             startTimeMinute = anchor.fridayStartTimeMinute ?: anchor.startTimeMinute,
@@ -2683,6 +2743,16 @@ object SchedulerEngine {
           )
         } else {
           anchor
+        }
+        if (resolved.durationMinutes <= 0) {
+          resolved.copy(
+            durationMinutes = 0,
+            enableDnd = false,
+            dndDelayMinutes = 0,
+            endVoiceMessage = ""
+          )
+        } else {
+          resolved
         }
       }
   }
@@ -2732,6 +2802,7 @@ object SchedulerEngine {
       it.id != task.id &&
         it.fluidTwinId == task.fluidTwinId &&
         !it.isDeleted &&
+        !it.isAutoDeleteExpired(evaluationMillis) &&
         !it.isCurrentlyPaused(evaluationMillis) &&
         it.selectedDays.contains(day)
     } ?: return null
@@ -3036,7 +3107,12 @@ object SchedulerEngine {
     baseManualOrder: Long = System.currentTimeMillis()
   ): SmartAutoPlaceProposal? {
     val activeOriginals = draftDynamicTasks
-      .filter { !it.isDeleted && !it.isCurrentlyPaused(evaluationMillis) && it.selectedDays.contains(activeDay) }
+      .filter {
+        !it.isDeleted &&
+          !it.isAutoDeleteExpired(evaluationMillis) &&
+          !it.isCurrentlyPaused(evaluationMillis) &&
+          it.selectedDays.contains(activeDay)
+      }
       .associateBy { it.id }
     if (activeOriginals.isEmpty()) return null
 

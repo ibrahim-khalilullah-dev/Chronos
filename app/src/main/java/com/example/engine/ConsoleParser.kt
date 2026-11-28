@@ -177,13 +177,13 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         }
 
         val duration = rawTokens[4].toIntOrNull()
-        if ((duration == null || duration <= 0) && slot != 5) {
+        if (duration == null || duration < 0) {
           diagnostics.add(
             ConsoleLineDiagnostic(
               lineNumber = lineNum,
               rawLine = rawLine,
               isValid = false,
-              errorMessage = "Invalid duration '${rawTokens[4]}'. Must be positive minutes."
+              errorMessage = "Invalid duration '${rawTokens[4]}'. Must be 0 or positive minutes."
             )
           )
           continue
@@ -236,9 +236,40 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           if (maybeFriStart != null) {
             friTitle = rawTokens.getOrNull(nextIdx)?.takeIf { it.isNotBlank() }
             friStart = maybeFriStart
-            friDur = rawTokens.getOrNull(nextIdx + 2)?.toIntOrNull()
+            val rawFriDurStr = rawTokens.getOrNull(nextIdx + 2)
+            val parsedFriDur = rawFriDurStr?.toIntOrNull()
+            if (rawFriDurStr != null && (parsedFriDur == null || parsedFriDur < 0)) {
+              diagnostics.add(
+                ConsoleLineDiagnostic(
+                  lineNumber = lineNum,
+                  rawLine = rawLine,
+                  isValid = false,
+                  errorMessage = "Invalid Friday duration '$rawFriDurStr'. Must be 0 or positive minutes."
+                )
+              )
+              continue
+            }
+            friDur = parsedFriDur
             friVoice = if (rawTokens.size > nextIdx + 3) rawTokens[nextIdx + 3] else null
             nextIdx += 4
+          }
+        }
+
+        // Extract named EndMessage= / FriEndMessage= tokens anywhere in trailing anchor tokens
+        var namedEndVoice: String? = null
+        var namedFriEndVoice: String? = null
+        val anchorTrailing = mutableListOf<String>()
+        for (i in nextIdx until rawTokens.size) {
+          val tok = rawTokens[i]
+          val trimmedTok = tok.trim()
+          when {
+            trimmedTok.startsWith("FriEndMessage=", ignoreCase = true) -> {
+              namedFriEndVoice = trimmedTok.substringAfter("=").trim()
+            }
+            trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
+              namedEndVoice = trimmedTok.substringAfter("=").trim()
+            }
+            else -> anchorTrailing.add(tok)
           }
         }
 
@@ -246,55 +277,64 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         var selectedDays = RoutineDay.allDays()
         var isSoundAlertEnabled = true
         var voiceVolume = 1.0f
+        var tailIdx = 0
 
-        if (rawTokens.size > nextIdx) {
-          val daysTok = rawTokens[nextIdx].trim()
+        if (anchorTrailing.size > tailIdx) {
+          val daysTok = anchorTrailing[tailIdx].trim()
           if (daysTok.isNotBlank()) {
-            val parsedDays = parseDaysToken(daysTok)
-            if (parsedDays.isEmpty()) {
-              diagnostics.add(
-                ConsoleLineDiagnostic(
-                  lineNumber = lineNum,
-                  rawLine = rawLine,
-                  isValid = false,
-                  errorMessage = "No valid days in '$daysTok'. Use Sat,Sun,Mon,Tue,Wed,Thu,Fri or ALL"
+            if (slot == 5 && daysTok.equals("NONE", ignoreCase = true)) {
+              selectedDays = emptySet()
+            } else {
+              val parsedDays = parseDaysToken(daysTok)
+              if (parsedDays.isEmpty()) {
+                diagnostics.add(
+                  ConsoleLineDiagnostic(
+                    lineNumber = lineNum,
+                    rawLine = rawLine,
+                    isValid = false,
+                    errorMessage = if (slot == 5) {
+                      "No valid days in '$daysTok'. Use Sat,Sun,Mon,Tue,Wed,Thu,Fri, ALL, or NONE"
+                    } else {
+                      "No valid days in '$daysTok'. Use Sat,Sun,Mon,Tue,Wed,Thu,Fri or ALL"
+                    }
+                  )
                 )
-              )
-              continue
+                continue
+              }
+              selectedDays = parsedDays
             }
-            selectedDays = parsedDays
           }
-          nextIdx++
+          tailIdx++
         }
 
-        if (rawTokens.size > nextIdx) {
-          val soundTok = rawTokens[nextIdx].uppercase()
+        if (anchorTrailing.size > tailIdx) {
+          val soundTok = anchorTrailing[tailIdx].uppercase()
           if (soundTok.isNotBlank()) {
             isSoundAlertEnabled = soundTok in setOf("Y", "YES", "TRUE", "1")
           }
-          nextIdx++
+          tailIdx++
         }
 
-        if (rawTokens.size > nextIdx) {
-          val volTok = rawTokens[nextIdx].trim()
+        if (anchorTrailing.size > tailIdx) {
+          val volTok = anchorTrailing[tailIdx].trim()
           if (volTok.isNotBlank()) {
             val parsedVol = volTok.toIntOrNull()
             if (parsedVol != null) {
               voiceVolume = parsedVol.coerceIn(0, 100) / 100f
             }
           }
-          nextIdx++
+          tailIdx++
         }
 
-        var endVoiceMessage = ""
-        var friEndVoiceMessage: String? = null
-        if (rawTokens.size > nextIdx) {
-          endVoiceMessage = rawTokens[nextIdx]
-          nextIdx++
+        var endVoiceMessage = namedEndVoice ?: ""
+        var friEndVoiceMessage: String? = namedFriEndVoice
+        if (namedEndVoice == null && anchorTrailing.size > tailIdx) {
+          endVoiceMessage = stripNamedMessagePrefix(anchorTrailing[tailIdx], "EndMessage")
+          tailIdx++
         }
-        if (slot == 3 && rawTokens.size > nextIdx) {
-          friEndVoiceMessage = rawTokens[nextIdx]
-          nextIdx++
+        if (slot == 3 && namedFriEndVoice == null && anchorTrailing.size > tailIdx) {
+          friEndVoiceMessage = stripNamedMessagePrefix(anchorTrailing[tailIdx], "FriEndMessage", "EndMessage")
+          tailIdx++
         }
 
         val anchorType = when (slot) {
@@ -303,16 +343,24 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           else -> TaskType.ANCHOR_STANDARD
         }
 
+        val isRegularZero = duration == 0
+        val hasTimedFriday = slot == 3 && (friDur ?: duration) > 0
+        val effectiveEnableDnd = if (isRegularZero && !hasTimedFriday) false else enableDnd
+        val effectiveDndDelay = if (effectiveEnableDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+        val effectiveEndVoice = if (isRegularZero) "" else endVoiceMessage
+        val effectiveFriEndVoice = if (slot == 3 && friDur == 0) "" else friEndVoiceMessage
+
         val anchorTask = RoutineTask(
           id = "anchor_slot_$slot",
           title = title,
           type = anchorType,
           slotNumber = slot,
           startTimeMinute = startMinutes ?: 0,
-          durationMinutes = duration ?: 60,
+          durationMinutes = duration,
+          originalDurationMinutes = if (slot == 5 && duration == 0) 0 else null,
           voiceMessage = message,
-          enableDnd = enableDnd,
-          dndDelayMinutes = if (enableDnd) dndDelayMinutes.coerceIn(0, 25) else 0,
+          enableDnd = effectiveEnableDnd,
+          dndDelayMinutes = effectiveDndDelay,
           isVoiceEnabled = isVoiceEnabled,
           voiceVolume = voiceVolume,
           isSoundAlertEnabled = isSoundAlertEnabled,
@@ -321,8 +369,8 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           fridayStartTimeMinute = friStart,
           fridayDurationMinutes = friDur,
           fridayVoiceMessage = friVoice,
-          endVoiceMessage = endVoiceMessage,
-          fridayEndVoiceMessage = friEndVoiceMessage
+          endVoiceMessage = effectiveEndVoice,
+          fridayEndVoiceMessage = effectiveFriEndVoice
         )
         parsedAnchors.add(anchorTask)
         diagnostics.add(
@@ -429,11 +477,35 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           continue
         }
 
-        val flex = rawTokens.getOrNull(12)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
-        val rest = rawTokens.getOrNull(13)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
-        val category = rawTokens.getOrNull(14)?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+        var namedP1EndVoice: String? = null
+        var namedP2EndVoice: String? = null
+        val twinTailTokens = mutableListOf<String>()
+        for (i in 12 until rawTokens.size) {
+          val tok = rawTokens[i]
+          val trimmedTok = tok.trim()
+          when {
+            trimmedTok.startsWith("P1EndMessage=", ignoreCase = true) -> {
+              namedP1EndVoice = trimmedTok.substringAfter("=").trim()
+            }
+            trimmedTok.startsWith("P2EndMessage=", ignoreCase = true) -> {
+              namedP2EndVoice = trimmedTok.substringAfter("=").trim()
+            }
+            trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
+              if (namedP1EndVoice == null) {
+                namedP1EndVoice = trimmedTok.substringAfter("=").trim()
+              } else if (namedP2EndVoice == null) {
+                namedP2EndVoice = trimmedTok.substringAfter("=").trim()
+              }
+            }
+            else -> twinTailTokens.add(tok)
+          }
+        }
 
-        val p1SafetyTok = rawTokens.getOrNull(15)?.trim()
+        val flex = twinTailTokens.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
+        val rest = twinTailTokens.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
+        val category = twinTailTokens.getOrNull(2)?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+
+        val p1SafetyTok = twinTailTokens.getOrNull(3)?.trim()
         val p1Safety = if (p1SafetyTok.isNullOrEmpty()) {
           0
         } else {
@@ -452,7 +524,7 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           parsed
         }
 
-        val p2SafetyTok = rawTokens.getOrNull(16)?.trim()
+        val p2SafetyTok = twinTailTokens.getOrNull(4)?.trim()
         val p2Safety = if (p2SafetyTok.isNullOrEmpty()) {
           0
         } else {
@@ -471,21 +543,21 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           parsed
         }
 
-        val p1VoiceEnabled = rawTokens.getOrNull(17)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        val p1VoiceEnabled = twinTailTokens.getOrNull(5)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val p2VoiceEnabled = rawTokens.getOrNull(18)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        val p2VoiceEnabled = twinTailTokens.getOrNull(6)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val p1Vol = rawTokens.getOrNull(19)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
-        val p2Vol = rawTokens.getOrNull(20)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
-        val isSoundEnabled = rawTokens.getOrNull(21)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        val p1Vol = twinTailTokens.getOrNull(7)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
+        val p2Vol = twinTailTokens.getOrNull(8)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
+        val isSoundEnabled = twinTailTokens.getOrNull(9)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val rawDndDelay = rawTokens.getOrNull(22)?.trim()?.toIntOrNull()?.coerceIn(0, 25) ?: 0
+        val rawDndDelay = twinTailTokens.getOrNull(10)?.trim()?.toIntOrNull()?.coerceIn(0, 25) ?: 0
         val dndDelayMinutes = if (enableDnd) rawDndDelay else 0
-        val p1EndVoice = rawTokens.getOrNull(23) ?: ""
-        val p2EndVoice = rawTokens.getOrNull(24) ?: ""
+        val p1EndVoice = namedP1EndVoice ?: stripNamedMessagePrefix(twinTailTokens.getOrNull(11) ?: "", "P1EndMessage", "EndMessage")
+        val p2EndVoice = namedP2EndVoice ?: stripNamedMessagePrefix(twinTailTokens.getOrNull(12) ?: "", "P2EndMessage", "EndMessage")
 
         val totalPool = requestedPool.coerceAtLeast((p1Dur + p2Dur).coerceAtLeast(2))
         val twinId = "fluid_${UUID.randomUUID().toString().take(8)}"
@@ -661,6 +733,43 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         }
       }
 
+      var autoDeleteEnabled = false
+      var autoDeleteDays = 7
+      var invalidAutoDeleteValue: String? = null
+      var namedEndVoice: String? = null
+      val dynamicTailTokens = mutableListOf<String>()
+      for (idx in 7 until tokens.size) {
+        val tok = tokens[idx]
+        val trimmedTok = tok.trim()
+        when {
+          trimmedTok.startsWith("AutoDelete=", ignoreCase = true) -> {
+            val rawDays = trimmedTok.substringAfter("=").trim()
+            val parsedDays = rawDays.toIntOrNull()
+            if (parsedDays == null || parsedDays < 1) {
+              invalidAutoDeleteValue = rawDays
+            } else {
+              autoDeleteEnabled = true
+              autoDeleteDays = parsedDays.coerceIn(1, 365)
+            }
+          }
+          trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
+            namedEndVoice = trimmedTok.substringAfter("=").trim()
+          }
+          else -> dynamicTailTokens.add(tok)
+        }
+      }
+      if (invalidAutoDeleteValue != null) {
+        diagnostics.add(
+          ConsoleLineDiagnostic(
+            lineNumber = lineNum,
+            rawLine = rawLine,
+            isValid = false,
+            errorMessage = "Invalid AutoDelete value '$invalidAutoDeleteValue'. Expected AutoDelete=<1..365>."
+          )
+        )
+        continue
+      }
+
       // Flexibility (toleranceMinutes) & Rest Buffer (interTaskBufferMinutes) OR Exported Twin Tokens
       var tolerance = 0
       var restBuffer = 0
@@ -670,20 +779,20 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
       var ringtoneUri: String? = null
       var ringtoneTitle: String? = null
 
-      if (tokens.size > 7) {
-        val t7 = tokens[7]
+      if (dynamicTailTokens.isNotEmpty()) {
+        val t7 = dynamicTailTokens[0]
         if (t7.equals("Y", ignoreCase = true)) {
           // Exported Fluid Twin format
           isFluidTwin = true
-          fluidPart = tokens.getOrNull(8)?.toIntOrNull()
-          fluidPool = tokens.getOrNull(9)?.toIntOrNull()
-          ringtoneUri = tokens.getOrNull(10)?.takeIf { it != "DEFAULT" && it.isNotBlank() }
-          ringtoneTitle = tokens.getOrNull(11)?.takeIf { it != "Default" && it.isNotBlank() }
+          fluidPart = dynamicTailTokens.getOrNull(1)?.toIntOrNull()
+          fluidPool = dynamicTailTokens.getOrNull(2)?.toIntOrNull()
+          ringtoneUri = dynamicTailTokens.getOrNull(3)?.takeIf { it != "DEFAULT" && it.isNotBlank() }
+          ringtoneTitle = dynamicTailTokens.getOrNull(4)?.takeIf { it != "Default" && it.isNotBlank() }
         } else {
           // Regular dynamic: Flexibility & RestBuffer
           tolerance = t7.toIntOrNull()?.coerceIn(0, 30) ?: 0
-          if (tokens.size > 8) {
-            restBuffer = tokens[8].toIntOrNull()?.coerceIn(0, 30) ?: 0
+          if (dynamicTailTokens.size > 1) {
+            restBuffer = dynamicTailTokens[1].toIntOrNull()?.coerceIn(0, 30) ?: 0
           }
         }
       }
@@ -693,35 +802,35 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
       var parsedVoiceVolume = 1.0f
       var parsedSoundEnabled = true
       var parsedDndDelayMinutes = 0
-      var parsedEndVoiceMessage = ""
+      var parsedEndVoiceMessage = namedEndVoice ?: ""
       if (!isFluidTwin) {
-        if (tokens.size > 9) {
-          val prioToken = tokens[9].uppercase()
+        if (dynamicTailTokens.size > 2) {
+          val prioToken = dynamicTailTokens[2].uppercase()
           isHighPriority = prioToken in setOf("Y", "YES", "TRUE", "1")
         }
-        if (tokens.size > 10) {
-          parsedCategory = tokens[10].trim().lowercase().ifBlank { "general" }
+        if (dynamicTailTokens.size > 3) {
+          parsedCategory = dynamicTailTokens[3].trim().lowercase().ifBlank { "general" }
         }
-        if (tokens.size > 11) {
-          val volInt = tokens[11].trim().toIntOrNull()
+        if (dynamicTailTokens.size > 4) {
+          val volInt = dynamicTailTokens[4].trim().toIntOrNull()
           if (volInt != null) {
             parsedVoiceVolume = volInt.coerceIn(0, 100) / 100f
           }
         }
-        if (tokens.size > 12) {
-          val soundTok = tokens[12].trim().uppercase()
+        if (dynamicTailTokens.size > 5) {
+          val soundTok = dynamicTailTokens[5].trim().uppercase()
           if (soundTok.isNotBlank()) {
             parsedSoundEnabled = soundTok in setOf("Y", "YES", "TRUE", "1")
           }
         }
-        if (tokens.size > 13) {
-          val delayInt = tokens[13].trim().toIntOrNull()
+        if (dynamicTailTokens.size > 6) {
+          val delayInt = dynamicTailTokens[6].trim().toIntOrNull()
           if (delayInt != null) {
             parsedDndDelayMinutes = if (enableDnd) delayInt.coerceIn(0, 25) else 0
           }
         }
-        if (tokens.size > 14) {
-          parsedEndVoiceMessage = tokens[14]
+        if (namedEndVoice == null && dynamicTailTokens.size > 7) {
+          parsedEndVoiceMessage = stripNamedMessagePrefix(dynamicTailTokens[7], "EndMessage")
         }
       }
 
@@ -731,6 +840,13 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
       val finalTolerance = if (isZeroDuration) 0 else tolerance
       val finalRestBuffer = if (isZeroDuration) 0 else restBuffer
       val finalEndVoice = if (isZeroDuration) "" else parsedEndVoiceMessage
+      val finalAutoDeleteEnabled = isZeroDuration && autoDeleteEnabled
+      val finalAutoDeleteDays = if (finalAutoDeleteEnabled) autoDeleteDays.coerceIn(1, 365) else 7
+      val finalAutoDeleteExpiresAt = if (finalAutoDeleteEnabled) {
+        RoutineTask.computeAutoDeleteExpiryMillis(finalAutoDeleteDays)
+      } else {
+        null
+      }
 
       val task = RoutineTask(
         id = "dynamic_${UUID.randomUUID().toString().take(8)}",
@@ -762,7 +878,10 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         toleranceMinutes = finalTolerance,
         customFlexibilityMinutes = finalTolerance,
         interTaskBufferMinutes = finalRestBuffer,
-        category = parsedCategory
+        category = parsedCategory,
+        isAutoDeleteEnabled = finalAutoDeleteEnabled,
+        autoDeleteDays = finalAutoDeleteDays,
+        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt
       )
 
       validTasks.add(task)
@@ -1005,19 +1124,35 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         val soundStr = if (task.isSoundAlertEnabled) "Y" else "N"
         val dndDelay = if (duration > 0 && task.enableDnd) task.dndDelayMinutes.coerceIn(0, 25) else 0
         val endSuffix = if (duration > 0 && task.endVoiceMessage.isNotEmpty()) " | ${task.endVoiceMessage}" else ""
+        val autoDeleteSuffix = if (duration <= 0 && task.isAutoDeleteEnabled) {
+          " | AutoDelete=${task.autoDeleteDays.coerceIn(1, 365)}"
+        } else {
+          ""
+        }
 
-        sb.appendLine("$title | $duration | $timeStr | $dndStr | $daysStr | $voiceStr | $voiceMsg | $flex | $rest | $prioStr | $cat | $volPct | $soundStr | $dndDelay$endSuffix")
+        sb.appendLine("$title | $duration | $timeStr | $dndStr | $daysStr | $voiceStr | $voiceMsg | $flex | $rest | $prioStr | $cat | $volPct | $soundStr | $dndDelay$endSuffix$autoDeleteSuffix")
       }
     }
 
     return sb.toString().trimEnd()
   }
 
+  private fun stripNamedMessagePrefix(raw: String, vararg prefixes: String): String {
+    val trimmed = raw.trim()
+    for (prefix in prefixes) {
+      val needle = "$prefix="
+      if (trimmed.startsWith(needle, ignoreCase = true)) {
+        return trimmed.substring(needle.length).trim()
+      }
+    }
+    return raw
+  }
+
   private fun formatDaysToken(days: Set<RoutineDay>): String {
-    return if (days.size == 7) {
-      "All"
-    } else {
-      days.sortedBy { it.ordinal }.joinToString(",") { it.shortName }
+    return when {
+      days.isEmpty() -> "NONE"
+      days.size == 7 -> "All"
+      else -> days.sortedBy { it.ordinal }.joinToString(",") { it.shortName }
     }
   }
 }

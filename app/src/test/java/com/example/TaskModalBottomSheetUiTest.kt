@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -695,7 +696,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `zero minute fixed reminder disables flexibility buffer auto dnd and hides end voice`() {
+  fun `zero minute fixed reminder swaps flexibility buffer auto dnd for task auto delete and hides end voice`() {
     val zeroReminder = RoutineTask(
       id = "ui_zero_rem_1",
       title = "Vitamin Pill",
@@ -728,15 +729,21 @@ class TaskModalBottomSheetUiTest {
     }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithText("BUFFER TIME").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("FLEXIBLE").performScrollTo().assertIsDisplayed()
+    // Swaps out Flexibility, Buffer Time, and Auto DND for TASK ALERTS + TASK AUTO DELETE
+    composeTestRule.onNodeWithText("BUFFER TIME").assertDoesNotExist()
+    composeTestRule.onNodeWithText("FLEXIBLE").assertDoesNotExist()
+    composeTestRule.onNodeWithText("AUTO DND").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("end_voice_message_input").assertDoesNotExist()
     composeTestRule.onNode(
       hasText("${RoutineTask.formatTime(540)} • Reminder (0m)")
     ).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("increment_flexibility_button").performScrollTo().assertIsNotEnabled()
-    composeTestRule.onNodeWithTag("increment_buffer_button").performScrollTo().assertIsNotEnabled()
-    composeTestRule.onNodeWithText("N/A for 0m reminder").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("end_voice_message_input").assertDoesNotExist()
+
+    composeTestRule.onNodeWithText("TASK ALERTS").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("task_auto_delete_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auto_delete_switch").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("auto_delete_days_input").performScrollTo()
+      .performTextReplacement("14")
 
     composeTestRule.onNodeWithTag("save_task_button").performClick()
     composeTestRule.waitForIdle()
@@ -745,6 +752,9 @@ class TaskModalBottomSheetUiTest {
     assertEquals(0, savedTask?.toleranceMinutes)
     assertEquals(0, savedTask?.interTaskBufferMinutes)
     assertEquals("", savedTask?.endVoiceMessage)
+    assertEquals(true, savedTask?.isAutoDeleteEnabled)
+    assertEquals(14, savedTask?.autoDeleteDays)
+    assertEquals(true, savedTask?.autoDeleteExpiresAtMillis != null)
   }
 
   @Test
@@ -830,7 +840,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `timeline screen v16 shows reminder filter chip, zero reminder badge, and smart auto place actions`() {
+  fun `timeline screen renders timed and 0m tasks directly without quick filter bar and supports smart auto place`() {
     val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
     val timedTask = RoutineTask(
       id = "tl_v16_timed",
@@ -913,20 +923,22 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
     assertEquals(1, smartFitCalls)
 
-    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("timeline_filter_toggle_button"))
-    composeTestRule.onNodeWithTag("timeline_filter_toggle_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("timeline_filter_chip_reminders").performClick()
-    composeTestRule.waitForIdle()
+    // Quick filter UI was cleanly removed in v1.7
+    composeTestRule.onNodeWithTag("timeline_filter_toggle_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("timeline_type_filter_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("timeline_filter_chip_reminders").assertDoesNotExist()
+
+    // Both timed and 0m reminder tasks render directly on the timeline
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Focus Sprint"))
+    composeTestRule.onNodeWithText("Focus Sprint").assertIsDisplayed()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Hydrate Alert"))
     composeTestRule.onNodeWithText("Hydrate Alert").assertIsDisplayed()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Fixed Reminder (0m)"))
     composeTestRule.onNodeWithText("Fixed Reminder (0m)").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Focus Sprint").assertDoesNotExist()
   }
 
   @Test
-  fun `settings screen overview keeps paused tasks visible, filters by day and type, formats 60m+, and invokes edit`() {
+  fun `settings screen overview defaults to All Days, uses single filter bar, formats 60m+, and invokes edit`() {
     val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
     val pausedLongTask = RoutineTask(
       id = "ov_paused_long",
@@ -960,23 +972,436 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
+    // Defaults to "All Days" and single filter row (no duplicate category row)
+    composeTestRule.onNodeWithTag("overview_day_filter_button").performScrollTo().assertIsDisplayed()
+      .assert(hasText("All Days"))
+    composeTestRule.onNodeWithTag("overview_category_filter_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollTo().performScrollToNode(hasTestTag("overview_type_paused"))
+    composeTestRule.onNodeWithTag("overview_type_paused").assertIsDisplayed()
+
     // Paused task stays visible in Overview with >= 60m formatting ("1h 15m")
     composeTestRule.onNodeWithTag("overview_task_row_ov_paused_long").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("1h 15m").performScrollTo().assertIsDisplayed()
+
+    // Slot 3 Friday badge visible under All Days
+    composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_3").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Fri: ${RoutineTask.formatTime(750)}").performScrollTo().assertIsDisplayed()
 
     // Edit callback wired on Overview row
     composeTestRule.onNodeWithTag("overview_task_edit_ov_paused_long").performScrollTo().performClick()
     assertEquals("ov_paused_long", editedTaskId)
 
-    // Switch Overview day to Friday so Friday reminder is active, then filter by Reminders type chip
+    // Switch Overview day to Friday and filter by Reminders type chip
     composeTestRule.onNodeWithTag("overview_day_filter_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Friday").performClick()
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("overview_type_reminders").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollTo().performScrollToNode(hasTestTag("overview_type_reminders"))
+    composeTestRule.onNodeWithTag("overview_type_reminders").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("overview_task_row_ov_zero_rem").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("overview_task_row_ov_paused_long").assertDoesNotExist()
+  }
+
+  @Test
+  fun `modals render clean English START VOICE and END VOICE labels and placeholders`() {
+    val timedTask = RoutineTask(
+      id = "ui_labels_1",
+      title = "",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 540,
+      durationMinutes = 30,
+      isVoiceEnabled = true,
+      selectedDays = setOf(RoutineDay.MONDAY)
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        TaskModalBottomSheet(
+          initialTask = timedTask,
+          onDismiss = {},
+          onSaveTask = {},
+          onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+          onSaveSlot5 = { _, _, _, _, _ -> }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Task name").assertIsDisplayed()
+    composeTestRule.onNodeWithText("START VOICE").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("END VOICE").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("END-OF-TASK VOICE").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Task starting voice message").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Task ending voice message").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `slot 5 point alert mode sets 0m duration, disables auto dnd, and hides end voice`() {
+    val slot5 = RoutineTask(
+      id = "anchor_slot_5",
+      title = "Break",
+      type = TaskType.ANCHOR_ELASTIC,
+      slotNumber = 5,
+      startTimeMinute = 1015,
+      durationMinutes = 65,
+      originalDurationMinutes = null,
+      enableDnd = true,
+      dndDelayMinutes = 10,
+      isVoiceEnabled = true,
+      voiceMessage = "Break alert",
+      endVoiceMessage = "Break ended",
+      selectedDays = RoutineDay.allDays()
+    )
+    var savedAnchor: RoutineTask? = null
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        TaskModalBottomSheet(
+          initialTask = slot5,
+          onDismiss = {},
+          onSaveTask = {},
+          onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+          onSaveSlot5 = { _, _, _, _, _ -> },
+          onSaveAnchorComplete = { savedAnchor = it }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("slot5_mode_auto_span").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("slot5_mode_point_alert").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("N/A for 0m reminder").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("end_voice_message_input").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("save_task_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, savedAnchor?.durationMinutes)
+    assertEquals(0, savedAnchor?.originalDurationMinutes)
+    assertEquals(false, savedAnchor?.enableDnd)
+    assertEquals("", savedAnchor?.endVoiceMessage)
+  }
+
+  @Test
+  fun `automation center displays 4-state backup vault card and triggers permission, backup, and restore`() {
+    var requestStorageClicked = 0
+    var backupNowClicked = 0
+    var restoreClicked = 0
+    var hasPermission by mutableStateOf(false)
+    var syncState by mutableStateOf(com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP)
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.AutomationCenterScreen(
+          isDndGranted = true,
+          isBatteryOptimizationIgnored = true,
+          hasBackupStoragePermission = hasPermission,
+          backupVaultStatus = com.example.data.BackupVaultStatus(
+            publicBackupExists = syncState == com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS ||
+              syncState == com.example.data.BackupSyncState.IDENTICAL,
+            privateMirrorExists = true,
+            lastBackupTimestamp = null,
+            publicBackupPath = "Documents/Chronos/chronos_backup.json",
+            isPublicIntegrityValid = true
+          ),
+          backupSyncState = syncState,
+          onRequestBackupStoragePermission = { requestStorageClicked++ },
+          onTriggerBackupNow = { cb ->
+            backupNowClicked++
+            cb("Backup updated")
+          },
+          onRestoreBackupNow = { restoreClicked++ }
+        )
+      }
+    }
+
+    // 1. Storage permission missing -> shows ONLY Grant Storage Access button
+    composeTestRule.onNodeWithTag("backup_vault_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("grant_backup_storage_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("backup_vault_now_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
+    assertEquals(1, requestStorageClicked)
+
+    // 2. Permission granted + LOCAL_DATA_NO_BACKUP -> shows Backup Now
+    hasPermission = true
+    syncState = com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("backup_vault_now_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
+    assertEquals(1, backupNowClicked)
+
+    // 3. NO_LOCAL_DATA_BACKUP_EXISTS -> shows Restore Backup
+    syncState = com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("restore_backup_vault_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("backup_vault_now_button").assertDoesNotExist()
+    assertEquals(1, restoreClicked)
+
+    // 4. IDENTICAL -> shows Synced status and neither action button
+    syncState = com.example.data.BackupSyncState.IDENTICAL
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Synced • Up to date").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("backup_vault_now_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
+  }
+
+  @Test
+  fun `dynamic card displays bold remaining progress and auto delete pill`() {
+    val autoDeleteTask = RoutineTask(
+      id = "card_autodel_1",
+      title = "Vitamin D",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 0,
+      isAutoDeleteEnabled = true,
+      autoDeleteDays = 7,
+      autoDeleteExpiresAtMillis = System.currentTimeMillis() + 7 * 86_400_000L,
+      selectedDays = RoutineDay.allDays()
+    )
+    val activeTimed = RoutineTask(
+      id = "card_live_1",
+      title = "Live Focus",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 540,
+      durationMinutes = 60,
+      selectedDays = RoutineDay.allDays()
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        androidx.compose.foundation.layout.Column {
+          com.example.ui.components.DynamicTaskCard(
+            task = autoDeleteTask,
+            currentMinute = 300,
+            isToday = false,
+            onEditClick = {}
+          )
+          com.example.ui.components.DynamicTaskCard(
+            task = activeTimed,
+            currentMinute = 570,
+            isToday = true,
+            onEditClick = {}
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("auto_delete_badge_card_autodel_1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("⏳ Auto-Del 7d").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Remaining: 30m (50%)").assertIsDisplayed()
+  }
+
+  @Test
+  fun `settings screen hides zero-count overview chips and auto-resets selected filter when count drops to zero`() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val pausedTask = RoutineTask(
+      id = "ov_pause_reset",
+      title = "Temp Paused Sprint",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 500,
+      durationMinutes = 45,
+      isPausedIndefinitely = true,
+      selectedDays = RoutineDay.allDays()
+    )
+    var dynamicList by mutableStateOf(listOf(pausedTask))
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          anchors = anchors,
+          dynamicTasks = dynamicList
+        )
+      }
+    }
+
+    // Initially: Anchors (7), Dynamic (1), Paused (1); Reminders (0) & Twins (0) must NOT exist
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_type_all").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollToNode(hasTestTag("overview_type_anchors"))
+    composeTestRule.onNodeWithTag("overview_type_anchors").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollToNode(hasTestTag("overview_type_dynamic"))
+    composeTestRule.onNodeWithTag("overview_type_dynamic").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollToNode(hasTestTag("overview_type_paused"))
+    composeTestRule.onNodeWithTag("overview_type_paused").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_type_reminders").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("overview_type_twins").assertDoesNotExist()
+
+    // Select Paused filter, then resume the task so pausedCount drops to 0 -> must auto-reset to "all"
+    composeTestRule.onNodeWithTag("overview_type_paused").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
+
+    dynamicList = listOf(pausedTask.copy(isPausedIndefinitely = false))
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("overview_type_paused").assertDoesNotExist()
+    // Anchors and the resumed task are visible again because filter auto-reset to "all"
+    composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `console terminal collapses 1-2-3 v2 grammar by default and numbers only task lines in gutter`() {
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.ConsoleTerminalScreen(
+          anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360),
+          onApplyTasks = { _, _, _, _, _ -> }
+        )
+      }
+    }
+
+    // Default collapsed
+    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1. ANCHOR", substring = true).assertDoesNotExist()
+
+    // Toggle open
+    composeTestRule.onNodeWithTag("toggle_cli_grammar_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("1. ANCHOR", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("2. TWIN", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("3. DYNAMIC", substring = true).assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("EndMessage=", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("AutoDelete=1..365", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("Tip: Use NONE", substring = true)).onFirst().assertIsDisplayed()
+
+    // Task-only gutter: comment + blank + 2 tasks -> renders task indices "1" and "2", not "3" or "4"
+    composeTestRule.onNodeWithTag("console_text_input").performScrollTo().performTextReplacement(
+      "# Header comment\n\nMorning Deep Work | 45 | 08:00\nVitamins | 0 | 09:00"
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("console_gutter_task_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("console_gutter_task_2").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("console_gutter_task_3").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("console_gutter_task_4").assertDoesNotExist()
+  }
+
+  @Test
+  fun `task completion rating bar hides when not today and isolates ratings by todayDateKey`() {
+    com.example.ui.components.taskRatingCache.clear()
+    val completedTask = RoutineTask(
+      id = "rate_scope_1",
+      title = "Deep Reading",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 60,
+      selectedDays = RoutineDay.allDays()
+    )
+    var activeDateKey by mutableStateOf("2026-11-28")
+    var inspectIsToday by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.components.DynamicTaskCard(
+          task = completedTask,
+          currentMinute = 600,
+          isToday = inspectIsToday,
+          todayDateKey = activeDateKey,
+          isCompleted = true,
+          onEditClick = {}
+        )
+      }
+    }
+
+    // Not today -> rating bar must NOT appear even if completed
+    composeTestRule.onNodeWithText("Rate Performance & Focus Level:").assertDoesNotExist()
+
+    // Switch to today (2026-11-28) -> rate 75% (double-tap pill to confirm)
+    inspectIsToday = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Rate Performance & Focus Level:").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rate_pill_rate_scope_1_75").performClick()
+    composeTestRule.onNodeWithTag("rate_pill_rate_scope_1_75").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Focus Rating:").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("re_rate_task_rate_scope_1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("75%").assertIsDisplayed()
+
+    // Roll over to next dayKey -> yesterday's rating must NOT leak into new day
+    activeDateKey = "2026-11-29"
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Rate Performance & Focus Level:").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Focus Rating:").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("re_rate_task_rate_scope_1").assertDoesNotExist()
+    com.example.ui.components.taskRatingCache.clear()
+  }
+
+  @Test
+  fun `timeline sequential HomeOnboardingCard progresses DND to Backup to Battery and hides when complete`() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val sched = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.MONDAY)
+
+    var dndGranted by mutableStateOf(false)
+    var storageGranted by mutableStateOf(false)
+    var syncState by mutableStateOf(com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS)
+    var backupSkipped by mutableStateOf(false)
+    var batteryIgnored by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.TimelineScreen(
+          activeDay = RoutineDay.MONDAY,
+          onSelectDay = {},
+          scheduleResult = sched,
+          sleepDurationMinutes = 360,
+          currentMinute = 400,
+          isDndGranted = dndGranted,
+          activeAutomation = com.example.service.ActiveAutomationState(),
+          sortMode = com.example.ui.TimelineSortMode.EARLIEST_START,
+          deletedCount = 0,
+          onSelectSortMode = {},
+          onQuickAdjustAnchor = { _, _ -> },
+          onEditTask = {},
+          onMoveToTrash = {},
+          onOpenTrashBin = {},
+          onStopAutomation = {},
+          onRefreshDndPermission = {},
+          anchors = anchors,
+          hasBackupStoragePermission = storageGranted,
+          backupSyncState = syncState,
+          isHomeBackupSkipped = backupSkipped,
+          isBatteryOptimizationIgnored = batteryIgnored,
+          onSkipHomeBackup = { backupSkipped = true }
+        )
+      }
+    }
+
+    // Step 1: DND Permission
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("grant_dnd_permission_button"))
+    composeTestRule.onNodeWithTag("home_onboarding_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("grant_dnd_permission_button").assertIsDisplayed()
+
+    // Step 2a: Backup Storage Access
+    dndGranted = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("skip_home_backup_button"))
+    composeTestRule.onNodeWithTag("grant_home_backup_storage_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("skip_home_backup_button").assertIsDisplayed()
+
+    // Step 2b: Restore mode when public backup exists & no local data
+    storageGranted = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_restore_backup_button"))
+    composeTestRule.onNodeWithTag("home_restore_backup_button").assertIsDisplayed()
+
+    // Step 2c: Backup Now mode when local data differs
+    syncState = com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_backup_now_button"))
+    composeTestRule.onNodeWithTag("home_backup_now_button").assertIsDisplayed()
+
+    // Step 3: Skip backup -> Battery Whitelist
+    composeTestRule.onNodeWithTag("skip_home_backup_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_whitelist_battery_button"))
+    composeTestRule.onNodeWithTag("home_whitelist_battery_button").assertIsDisplayed()
+
+    // Step 4: All satisfied -> card vanishes
+    batteryIgnored = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_onboarding_card").assertDoesNotExist()
   }
 }

@@ -9,7 +9,7 @@
   <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk" download="chronos.apk">
     <img src="https://img.shields.io/badge/Download-APK%20(Direct%20Install)-10B981?style=for-the-badge&logo=android&logoColor=white&labelColor=0B0E14" height="54" alt="Download Chronos APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v1.5 • Direct one-tap APK installation • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v1.8 • Direct one-tap APK installation • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -34,15 +34,15 @@ Chronos anchors human circadian rhythms across 7 immovable daily boundaries. Dyn
 
 | Slot | Anchor Name | Default Time | Duration | Hardware Automations & Circadian Function |
 | :---: | :--- | :---: | :---: | :--- |
-| **Slot 1** | **Sleep** | 11:00 PM | 360m (6h) | **Reverse Sleep Tracker:** Automatically calculated backwards from Slot 2 wake time: `((Slot 2 - Sleep + 1440) % 1440)`. DND active (0m delay; customizable 0–25m). Voice: *"ঘুমানোর সময় হয়েছে।"* |
-| **Slot 2** | **Fajr** | 05:00 AM | 35m | Circadian metabolic baseline & morning wakefulness anchor. 8m DND delay timer. Voice: *"ফজরের সময় হয়েছে।"* |
-| **Slot 3** | **Dhuhr** | 01:15 PM | 35m | Midday cognitive peak boundary. 8m DND delay timer. Features **Friday Jumu'ah Dual Mode**. Voice: *"যোহরের সময় হয়েছে।"* |
-| **Slot 4** | **Asr** | 04:30 PM | 25m | Afternoon restoration anchor defining the upper bound of Slot 5. 10m DND delay timer. Voice: *"আসরের সময় হয়েছে।"* |
-| **Slot 5** | **Break** | 04:55 PM → 06:00 PM | 65m | **Accordion Rubber Buffer:** Dynamically absorbs drift between Slot 4 and Slot 6 with a strict 15m safety floor, full hardware alerts/ringtones, customizable 0–25m DND delay, and 7-day recurrence selector. Voice: *"বিরতির সময় হয়েছে।"* |
-| **Slot 6** | **Maghrib** | 06:00 PM | 30m | Evening cognitive decompression threshold. 5m DND delay timer. Voice: *"মাগরিবের সময় হয়েছে।"* |
-| **Slot 7** | **Isha** | 08:00 PM | 35m | Melatonin onset preparation and pre-sleep sanctuary. 10m DND delay timer. Voice: *"এশার সময় হয়েছে।"* |
+| **Slot 1** | **Sleep** | 11:00 PM | 360m (6h) | **Reverse Sleep Tracker:** Automatically calculated backwards from Slot 2 wake time (`0m–12h` quota; `0m` acts as a Sleep Point Alert). DND active (0m delay; customizable 0–25m). Voice: *"ঘুমানোর সময় হয়েছে।"* |
+| **Slot 2** | **Fajr** | 05:00 AM | 35m | Circadian metabolic baseline & morning wakefulness anchor (supports `0m` Alert-Only mode). 8m DND delay timer. Voice: *"ফজরের সময় হয়েছে।"* |
+| **Slot 3** | **Dhuhr** | 01:15 PM | 35m | Midday cognitive peak boundary (supports `0m` Alert-Only mode). 8m DND delay timer. Features **Friday Jumu'ah Dual Mode**. Voice: *"যোহরের সময় হয়েছে।"* |
+| **Slot 4** | **Asr** | 04:30 PM | 25m | Afternoon restoration anchor defining the upper bound of Slot 5 (supports `0m` Alert-Only mode). 10m DND delay timer. Voice: *"আসরের সময় হয়েছে।"* |
+| **Slot 5** | **Break** | 04:55 PM → 06:00 PM | 65m | **Accordion Rubber Buffer / 0m Point Alert:** Auto-spans Slot 4 → Slot 6 (15m protected safety floor) or switches to non-blocking `0m Point Alert`, with full hardware alerts/ringtones, 0–25m DND delay, and 7-day recurrence (`NONE` supported). |
+| **Slot 6** | **Maghrib** | 06:00 PM | 30m | Evening cognitive decompression threshold (supports `0m` Alert-Only mode). 5m DND delay timer. Voice: *"মাগরিবের সময় হয়েছে।"* |
+| **Slot 7** | **Isha** | 08:00 PM | 35m | Melatonin onset preparation and pre-sleep sanctuary (supports `0m` Alert-Only mode). 10m DND delay timer. Voice: *"এশার সময় হয়েছে।"* |
 
-*All 7 Anchors—including Slot 1 (Sleep) and Slot 5 (Elastic Buffer)—support configurable `0–25m` Auto DND Delay timers.*
+*All 7 Anchors—including Slot 1 (Sleep `0m–12h`) and Slot 5 (`Auto-Span` or `0m Point Alert`)—support non-blocking `0m` Alert-Only mode as well as `0–25m` Auto DND Delay timers for timed blocks.*
 
 ---
 
@@ -54,12 +54,11 @@ On Fridays, Slot 3 autonomously transforms into dedicated Jumu'ah mode without d
 
 ---
 
-### 3. Slot 5 Accordion Elastic Buffer, Hardware Alerts & Weekly Recurrence
-Slot 5 functions as a self-balancing mathematical shock absorber spanning from Slot 4 End to Slot 6 Start:
-- **Dynamic Recalculation:** When Slot 4 or Slot 6 moves, Slot 5 automatically stretches or contracts, absorbing daily shifts without displacing dynamic tasks.
-- **Protected 15-Minute Floor:** Can never be squeezed below 15 minutes, guaranteeing decompression time.
-- **Full Hardware Alert Persistence:** Slot 5 persists custom phone ringtones, sound alert & voice toggles, voice volume, haptic pulse, and `0–25m` Auto DND Delay seamlessly.
-- **7-Day Recurrence Selector:** Enable or disable Slot 5 per day. When deactivated on any designated day, **100% of the Slot 4 → Slot 6 interval is liberated** for high-leverage dynamic tasks with zero artificial buffers.
+### 3. Slot 5 Accordion Elastic Buffer, 0m Point Alert & Weekly Recurrence
+Slot 5 functions either as an elastic mathematical shock absorber spanning Slot 4 End to Slot 6 Start or as a non-blocking **0m Point Alert**:
+- **Auto-Span Elastic Mode:** When Slot 4 or Slot 6 moves, Slot 5 automatically stretches or contracts while maintaining its **15-minute protected safety floor**.
+- **0m Point Alert Mode:** Fires a transient point reminder at Slot 4 End while keeping the entire Slot 4 → Slot 6 gap 100% open for dynamic tasks and cleanly disengaging Auto DND & End Voice.
+- **Full Hardware Alert Persistence & Weekly Recurrence:** Persists custom ringtones, sound alert & voice toggles, voice volume, haptic pulse, `0–25m` Auto DND Delay, and 7-day recurrence (`NONE` supported to disable across all days).
 
 ---
 
@@ -106,12 +105,11 @@ Link two distinct routine sessions under a shared total duration pool (2m up to 
 
 ---
 
-### 9. 3-Mode Task Pause & Vacation Engine 🌴
-Manage temporary routine suspensions without deleting configured tasks:
-- **Pause for Today Only:** Suspends the task for the remainder of today; automatically reactivates tomorrow at 00:00.
-- **Pause for N Days:** Enter a custom day count (e.g. 5 days); counts down and automatically re-engages on day N+1.
-- **Pause Indefinitely:** Holds the task in suspension until manually resumed via a 1-tap Amber badge.
-- **Dynamic Gap Liberation:** Pausing any task opens up 100% of its scheduled interval as an open gap for other tasks.
+### 9. 3-Mode Task Pause, Engine Overview & 0m Task Auto-Delete 🌴
+Manage temporary routine suspensions, all-day inspection, and expiring reminders cleanly:
+- **Engine Tab (`All Days` Default & Single Filter Bar):** Defaults to `"All Days"` (showing Friday Slot 3 badges when active) with one streamlined filter row (`All`, `Anchors`, `Dynamic`, `Reminders`, plus conditional `Twins` and `Paused` chips) and 2-line Samsung One UI 8.5 rows. Editing tasks from the Engine tab safely routes to the Timeline when staging pending schedule diffs.
+- **Pause Modes (`Today Only` / `N Days` / `Indefinitely`):** Suspends any task without deleting birth schedules and opens 100% of its interval as an available gap.
+- **0m Task Auto-Delete (`1–365` days):** 0m Fixed Reminders replace Flexibility/Buffer/Auto DND with a dedicated `TASK ALERTS` + `TASK AUTO DELETE` card row that automatically moves expired reminders to the Trash Bin on startup or foreground resume.
 
 ---
 
@@ -125,7 +123,7 @@ Manage temporary routine suspensions without deleting configured tasks:
 ### 11. 60/120 FPS Fluid Engine & 4GB RAM Performance Architecture ⚡
 - **Zero Unused Background SDKs & Lifecycle-Aware Ticker:** Unused networking/cloud libraries are pruned so zero stray `ContentProvider`s spin up on cold boot or alarm wakeup, the 15-second UI clock ticker runs strictly while foregrounded (`ON_START`/`ON_STOP`), `TextToSpeech` binds lazily only upon explicit preview taps using `applicationContext`, and `activeRingtone` self-releases via a bounded 10s timeout.
 - **Minimal Recomposition & Single-Canvas Cycle Map:** Rating persistence runs on `Dispatchers.IO`, the 24-Hour Cycle Map renders in a single `Canvas` pass, non-active cards skip 15s tick recompositions, and sorted interval-merging in `SchedulerEngine.findAvailableGaps()` eliminates `1440`-element per-minute allocations.
-- **Off-Main-Thread Mutations & Throttled Vault Persistence:** `RoutineViewModel` executes repository saves and serialized alarm rescheduling inside `scheduleMutex` on `Dispatchers.IO`, skips redundant 4-tier `chronos_vault.json` writes when content is unchanged, and guards startup vault auto-restore.
+- **Off-Main-Thread Mutations & 4-State Smart-Diff SHA-256 Backup Vault:** `RoutineViewModel` executes repository saves and serialized alarm rescheduling inside `scheduleMutex` on `Dispatchers.IO`, keeping local mutations synced strictly to the private mirror while comparing SHA-256 hashes against `Documents/Chronos/chronos_backup.json` (`IDENTICAL`, `NO_LOCAL_DATA_BACKUP_EXISTS`, `LOCAL_DATA_NO_BACKUP`, `DIFF_DETECTED`) with manual Backup/Restore controls and zero intrusive startup dialogs.
 
 ---
 
@@ -160,10 +158,10 @@ Manage temporary routine suspensions without deleting configured tasks:
 
 ### 15. Monospace Obsidian Terminal Studio CLI Engine (v2) 💻
 A developer-first, high-throughput monospace Obsidian terminal console with real-time debounced syntax parsing (250ms), active metrics diagnostic card, collapsible error accordion, and clickable inline context-aware ghost auto-prediction:
-- **`ANCHOR` Directive:** `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Message | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)]`.
-- **`TWIN` Directive:** `TWIN | TotalPool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1Voice(Y/N) | P2Voice(Y/N) | P1Vol | P2Vol | Sound | DndDelay(0-25)]`.
-- **`DYNAMIC` Directive (v2):** `Task Name | Dur(m) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [VoiceVol(0-100) | Sound(Y/N) | DndDelay(0-25)]`.
-- **Spacious 540dp Studio Layout & Clean Headerless Backup:** High-contrast AMOLED obsidian dark styling (`#0B0E14`), hairline border (`#1E293B`), synchronized line-numbered gutter (24dp), and a header-integrated **"Backup"** button that exports purely live `ANCHOR`, `TWIN`, and dynamic lines using each task's birth start time (zero `#` comments or blank separator lines).
+- **`ANCHOR` Directive:** `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(0=Alert) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Message | [FriTitle | FriStart | FriDur | FriMsg] | [Days(or NONE) | Sound(Y/N) | VoiceVol(0-100)] | [EndMessage=... | FriEndMessage=...]`.
+- **`TWIN` Directive:** `TWIN | TotalPool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1Voice(Y/N) | P2Voice(Y/N) | P1Vol | P2Vol | Sound | DndDelay(0-25)] | [P1EndMessage=... | P2EndMessage=...]`.
+- **`DYNAMIC` Directive (v2):** `Task Name | Dur(0=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [VoiceVol(0-100) | Sound(Y/N) | DndDelay(0-25)] | [EndMessage=...] | [AutoDelete=1..365]`.
+- **Spacious 540dp Studio Layout & Collapsible Grammar:** High-contrast AMOLED obsidian dark styling (`#0B0E14`), hairline border (`#1E293B`), a default-collapsed 1-2-3 v2 CLI Grammar Guide, `BasicTextField` with visual Y-aligned task-only gutter numbering, and a header-integrated **"Backup"** button that exports purely live `ANCHOR`, `TWIN`, and dynamic lines using each task's birth start time (zero `#` comments or blank separator lines).
 - **One UI Active Metrics Row:** Real-time diagnostic cards tracking `Total Tasks`, `Anchors`, `Priority`, and `Syntax Status (Valid/Errors)`.
 - **Collapsible Error Accordion:** Clean chip-style error reporting preventing layout explosion during active typing.
 - **Dual Schedule Actions:** Gradient Cyan-to-Indigo `[ Append Tasks ]` and Gradient Amber-to-Red `[ Replace All ]`.
@@ -189,7 +187,7 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 | **UI Framework** | Jetpack Compose (BOM 2024.09.00 / M3 1.4.0) | Declarative UI following Samsung One UI 8.5 ergonomics and AMOLED palette |
 | **Concurrency** | Coroutines & Mutex | Thread-safe async dispatch (`Dispatchers.IO`/`Default`) and serialized `scheduleMutex` execution |
 | **Reactive State** | StateFlow & collectAsState | Unidirectional Data Flow (UDF) delivering instantaneous screen updates |
-| **Local Storage** | SharedPreferences & Multi-Tier Vault | Memory-mapped JSON storage backed by 400ms debounced 4-tier `chronos_vault.json` |
+| **Local Storage** | SharedPreferences & SHA-256 Vault | Memory-mapped JSON storage backed by atomic v2 `Documents/Chronos/chronos_backup.json` + private mirror |
 | **Background Work** | Foreground Service (`START_NOT_STICKY`) | Uninterrupted execution with 25s WakeLock cap and self-releasing TTS |
 | **Alarm Precision** | `setAlarmClock()` + `setExactAndAllowWhileIdle()` | Single-earliest Doze-piercing wakeups + 7-day horizon without broadcast storms |
 | **Audio Telemetry** | Lazy `TextToSpeech` & `RingtoneManager` | Strict `USAGE_ALARM` / `STREAM_ALARM` speech routing, per-task `0%–100%` voice volume sliders, hardware-key stop, 12 BN/EN personas |
@@ -229,7 +227,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v1.5 (`versionCode = 6`)
+- **App Release Version:** v1.8 (`versionCode = 8`)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)

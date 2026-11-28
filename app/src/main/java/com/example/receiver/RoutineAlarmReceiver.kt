@@ -25,6 +25,7 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
           context.startService(serviceIntent)
         }
         runAsyncWithWakeLock(goAsync()) {
+          RoutineRepository(appContext).sweepExpiredAutoDeleteTasks()
           AutomationManager.rescheduleAllAlarms(appContext)
         }
       }
@@ -34,6 +35,7 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
         if (!taskId.isNullOrBlank()) {
           if (taskEndMillis > 0L && System.currentTimeMillis() >= taskEndMillis - 1000L) {
             runAsyncWithWakeLock(goAsync()) {
+              RoutineRepository(appContext).sweepExpiredAutoDeleteTasks()
               AutomationManager.rescheduleAllAlarms(appContext)
             }
             return
@@ -42,7 +44,8 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
           if (pendingResult != null) {
             AutomationManager.receiverScope.launch {
               try {
-                handleApplyDnd(context, appContext, taskId)
+                RoutineRepository(appContext).sweepExpiredAutoDeleteTasks()
+                handleApplyDnd(context, appContext, intent, taskId)
                 AutomationManager.rescheduleAllAlarms(appContext)
               } finally {
                 try {
@@ -51,7 +54,7 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
               }
             }
           } else {
-            handleApplyDnd(context, appContext, taskId)
+            handleApplyDnd(context, appContext, intent, taskId)
           }
         }
       }
@@ -64,6 +67,7 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
         if (pendingResult != null) {
           AutomationManager.receiverScope.launch {
             try {
+              RoutineRepository(appContext).sweepExpiredAutoDeleteTasks()
               handleEndTask(context, appContext, intent, taskId, hasExplicitEnableDnd, enableDnd)
               AutomationManager.rescheduleAllAlarms(appContext)
             } finally {
@@ -79,12 +83,32 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
     }
   }
 
-  private fun handleApplyDnd(context: Context, appContext: Context, taskId: String) {
+  private fun handleApplyDnd(context: Context, appContext: Context, sourceIntent: Intent, taskId: String) {
     val repository = RoutineRepository(appContext)
     val targetTask = (repository.getAnchors() + repository.getDynamicTasks())
       .firstOrNull { it.id == taskId }
     if (targetTask != null && !targetTask.isDeleted && !targetTask.isCurrentlyPaused() && targetTask.enableDnd) {
-      AutomationManager.setDndMode(context, true, taskId)
+      val isFridaySlot3 = targetTask.slotNumber == 3 && com.example.model.RoutineDay.today() == com.example.model.RoutineDay.FRIDAY
+      val fallbackTitle = if (isFridaySlot3) targetTask.fridayTitle?.ifBlank { null } ?: targetTask.title else targetTask.title
+      val fallbackStartMin = if (isFridaySlot3) targetTask.fridayStartTimeMinute ?: targetTask.startTimeMinute else targetTask.startTimeMinute
+      val fallbackDur = if (isFridaySlot3) targetTask.fridayDurationMinutes ?: targetTask.durationMinutes else targetTask.durationMinutes
+      val dndStartMin = ((fallbackStartMin + targetTask.dndDelayMinutes.coerceIn(0, 25)) % 1440 + 1440) % 1440
+      val endMin = ((fallbackStartMin + fallbackDur) % 1440 + 1440) % 1440
+
+      val title = sourceIntent.getStringExtra(AutomationManager.EXTRA_TASK_TITLE)?.takeIf { it.isNotBlank() } ?: fallbackTitle
+      val startLabel = sourceIntent.getStringExtra(AutomationManager.EXTRA_FORMATTED_DND_START_TIME)?.takeIf { it.isNotBlank() }
+        ?: com.example.model.RoutineTask.formatTime(dndStartMin)
+      val endLabel = sourceIntent.getStringExtra(AutomationManager.EXTRA_FORMATTED_END_TIME)?.takeIf { it.isNotBlank() }
+        ?: com.example.model.RoutineTask.formatTime(endMin)
+
+      AutomationManager.setDndMode(
+        context = context,
+        enabled = true,
+        taskId = taskId,
+        taskTitle = title,
+        startTimeLabel = startLabel,
+        endTimeLabel = endLabel
+      )
       RoutineAutomationService.onDndApplied(taskId)
     }
   }
@@ -99,8 +123,20 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
   ) {
     val activeDndTaskId = AutomationManager.getActiveDndTaskId(context)
     val canReleaseByOwner = activeDndTaskId == null || (taskId != null && activeDndTaskId == taskId)
+    val followUpTask = if (canReleaseByOwner) AutomationManager.findZeroDelayFollowUpDndTask(context, taskId) else null
 
-    if (canReleaseByOwner && !AutomationManager.hasZeroDelayFollowUpDndTask(context, taskId)) {
+    if (followUpTask != null) {
+      val isFridaySlot3 = followUpTask.slotNumber == 3 && com.example.model.RoutineDay.today() == com.example.model.RoutineDay.FRIDAY
+      val followTitle = if (isFridaySlot3) followUpTask.fridayTitle?.ifBlank { null } ?: followUpTask.title else followUpTask.title
+      AutomationManager.setDndMode(
+        context = context,
+        enabled = true,
+        taskId = followUpTask.id,
+        taskTitle = followTitle,
+        startTimeLabel = followUpTask.formattedStartTime,
+        endTimeLabel = followUpTask.formattedEndTime
+      )
+    } else if (canReleaseByOwner) {
       if (activeDndTaskId != null || enableDnd || !hasExplicitEnableDnd) {
         AutomationManager.setDndMode(context, false, taskId)
       }

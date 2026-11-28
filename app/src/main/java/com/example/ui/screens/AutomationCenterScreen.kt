@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Security
@@ -51,10 +52,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BackupSyncState
+import com.example.data.BackupVaultStatus
 import com.example.model.RoutineTask
 import com.example.model.TaskType
 import com.example.service.ActiveAutomationState
 import com.example.service.AutomationManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.theme.AnchorGradientStart
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DynamicGradientEnd
@@ -73,8 +79,14 @@ fun AutomationCenterScreen(
   isDndGranted: Boolean,
   isBatteryOptimizationIgnored: Boolean = true,
   activeAutomation: ActiveAutomationState = ActiveAutomationState(),
+  hasBackupStoragePermission: Boolean = false,
+  backupVaultStatus: BackupVaultStatus? = null,
+  backupSyncState: BackupSyncState = BackupSyncState.LOCAL_DATA_NO_BACKUP,
   onRefreshDndPermission: () -> Unit = {},
   onRequestBatteryOptimization: () -> Unit = {},
+  onRequestBackupStoragePermission: () -> Unit = {},
+  onTriggerBackupNow: ((String) -> Unit) -> Unit = {},
+  onRestoreBackupNow: () -> Unit = {},
   onTestVoice: (RoutineTask) -> Unit = {},
   onStopAutomation: () -> Unit = {},
   modifier: Modifier = Modifier
@@ -84,7 +96,7 @@ fun AutomationCenterScreen(
   Column(
     modifier = modifier
       .fillMaxSize()
-      .background(OneUiBackground)
+      .background(Color.Transparent)
       .statusBarsPadding()
       .verticalScroll(rememberScrollState())
       .padding(20.dp),
@@ -367,6 +379,180 @@ fun AutomationCenterScreen(
             modifier = Modifier.fillMaxWidth().testTag("whitelist_battery_button")
           ) {
             Text("Whitelist for One UI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+      }
+    }
+
+    // Minimal 4-State One UI 8.5 Backup Vault Card
+    val vaultBorderColor = when {
+      !hasBackupStoragePermission -> WarningAmber.copy(alpha = 0.4f)
+      backupSyncState == BackupSyncState.IDENTICAL -> Color(0xFF10B981).copy(alpha = 0.4f)
+      backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS -> Color(0xFF38BDF8).copy(alpha = 0.45f)
+      else -> WarningAmber.copy(alpha = 0.45f)
+    }
+    val formattedBackupTime = remember(backupVaultStatus?.lastBackupTimestamp) {
+      val ts = backupVaultStatus?.lastBackupTimestamp
+      if (ts != null && ts > 0L) {
+        SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(ts))
+      } else {
+        null
+      }
+    }
+    val vaultStatusText = when {
+      !hasBackupStoragePermission -> "Storage access required for public backup"
+      backupSyncState == BackupSyncState.IDENTICAL ->
+        if (formattedBackupTime != null) "Synced • $formattedBackupTime" else "Synced • Up to date"
+      backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS ->
+        if (formattedBackupTime != null) "Backup found • $formattedBackupTime" else "Public backup available to restore"
+      backupSyncState == BackupSyncState.LOCAL_DATA_NO_BACKUP ->
+        "Not yet backed up to Documents"
+      else ->
+        "Changes pending • Backup or restore"
+    }
+    val vaultStatusColor = when {
+      !hasBackupStoragePermission -> WarningAmber
+      backupSyncState == BackupSyncState.IDENTICAL -> Color(0xFF10B981)
+      backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS -> Color(0xFF38BDF8)
+      else -> WarningAmber
+    }
+
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(22.dp))
+        .border(BorderStroke(1.dp, vaultBorderColor), RoundedCornerShape(22.dp))
+        .testTag("backup_vault_card"),
+      color = OneUiSurfaceElevated
+    ) {
+      Column(modifier = Modifier.padding(18.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.CloudDone,
+              contentDescription = null,
+              tint = vaultStatusColor,
+              modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "Backup Vault",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+              )
+              Text(
+                text = vaultStatusText,
+                fontSize = 11.sp,
+                color = vaultStatusColor,
+                fontWeight = FontWeight.Medium
+              )
+            }
+          }
+
+          Icon(
+            imageVector = if (hasBackupStoragePermission && backupSyncState == BackupSyncState.IDENTICAL) {
+              Icons.Default.CheckCircle
+            } else {
+              Icons.Default.Warning
+            },
+            contentDescription = null,
+            tint = vaultStatusColor,
+            modifier = Modifier.size(22.dp)
+          )
+        }
+
+        if (!hasBackupStoragePermission) {
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(
+            onClick = onRequestBackupStoragePermission,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("grant_backup_storage_button")
+          ) {
+            Text("Grant Storage Access", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        } else if (backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS) {
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(
+            onClick = onRestoreBackupNow,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = Color(0xFF06B6D4),
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("restore_backup_vault_button")
+          ) {
+            Text("Restore Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        } else if (backupSyncState == BackupSyncState.LOCAL_DATA_NO_BACKUP) {
+          Spacer(modifier = Modifier.height(12.dp))
+          OutlinedButton(
+            onClick = { onTriggerBackupNow { } },
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("backup_vault_now_button")
+          ) {
+            Text(
+              text = "Backup Now",
+              color = Color(0xFF67E8F9),
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp
+            )
+          }
+        } else if (backupSyncState == BackupSyncState.DIFF_DETECTED) {
+          Spacer(modifier = Modifier.height(12.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            OutlinedButton(
+              onClick = { onTriggerBackupNow { } },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f)),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("backup_vault_now_button")
+            ) {
+              Text(
+                text = "Backup Now",
+                color = Color(0xFF67E8F9),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+              )
+            }
+            OutlinedButton(
+              onClick = onRestoreBackupNow,
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("restore_backup_vault_button")
+            ) {
+              Text(
+                text = "Restore",
+                color = WarningAmber,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+              )
+            }
           }
         }
       }

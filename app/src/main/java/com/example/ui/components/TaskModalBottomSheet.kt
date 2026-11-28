@@ -58,6 +58,7 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -148,6 +149,7 @@ import com.example.ui.theme.OneUiBorder
 import com.example.ui.theme.OneUiSurface
 import com.example.ui.theme.OneUiSurfaceElevated
 import com.example.ui.theme.OneUiSurfaceHigh
+import com.example.ui.theme.RoutineDomainPalette
 import com.example.ui.theme.SleepGradientStart
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -162,31 +164,25 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /**
- * 13 Fixed Categories for Routine Studio Form.
+ * 14 Fixed Categories for Routine Studio Form.
  */
 data class RoutineCategory(
   val id: String,
   val icon: String,
   val title: String,
-  val defaultName: String
+  val defaultName: String,
+  val accentColor: Color = RoutineDomainPalette.forId(id).accentColor
 )
 
-val ROUTINE_CATEGORIES = listOf(
-  RoutineCategory("general", "⚡", "General", "Routine Task"),
-  RoutineCategory("break", "☕", "Break", "Coffee Break"),
-  RoutineCategory("commuting", "🚗", "Commuting", "Commute & Travel"),
-  RoutineCategory("eating", "🍴", "Eating", "Meal & Nutrition"),
-  RoutineCategory("family", "🏠", "Home & family", "Family & Home Care"),
-  RoutineCategory("internet", "🖥️", "Internet", "Web & Research"),
-  RoutineCategory("goals", "🎯", "Personal goals", "Personal Goal Sprint"),
-  RoutineCategory("reading", "📖", "Reading", "Deep Reading"),
-  RoutineCategory("relationship", "❤️", "Relationship", "Quality Connection"),
-  RoutineCategory("sleep", "☁️", "Sleep", "Power Nap"),
-  RoutineCategory("studying", "👓", "Studying", "Focused Study"),
-  RoutineCategory("training", "🏃", "Training", "Workout & Training"),
-  RoutineCategory("tv", "📺", "TV", "Screen & Entertainment"),
-  RoutineCategory("work", "💼", "Work", "Productive Work Sprint")
-)
+val ROUTINE_CATEGORIES = RoutineDomainPalette.domains.map { domain ->
+  RoutineCategory(
+    id = domain.id,
+    icon = domain.icon,
+    title = domain.title,
+    defaultName = domain.defaultTaskName,
+    accentColor = domain.accentColor
+  )
+}
 
 /**
  * Sanitizes numeric string inputs preventing 0-prepending glitch (e.g. typing 5 stays 5, not 50 or 05).
@@ -306,6 +302,9 @@ fun TaskModalBottomSheet(
   val isSlot1 = slotNum == 1
   val isSlot3 = slotNum == 3
   val isSlot5 = slotNum == 5
+  var isSlot5PointAlert by remember(initialTask) {
+    mutableStateOf(isSlot5 && initialTask?.originalDurationMinutes == 0)
+  }
 
   // Slot 3 Friday Dual Mode State (strictly decoupled from Regular Dhuhr)
   var activeSlot3Tab by remember(initialTask) { mutableIntStateOf(0) } // 0 = Regular Days, 1 = Friday Mode 🕌
@@ -542,6 +541,10 @@ fun TaskModalBottomSheet(
   var enableDnd by remember(initialTask) { mutableStateOf(initialTask?.enableDnd ?: false) }
   var dndDelayMinutes by remember(initialTask) { mutableIntStateOf(initialTask?.dndDelayMinutes ?: 0) }
   var enableHaptic by remember(initialTask) { mutableStateOf(initialTask?.enableHaptic ?: true) }
+  val initialAutoDeleteDays = remember(initialTask) { (initialTask?.autoDeleteDays ?: 7).coerceIn(1, 365) }
+  var isAutoDeleteEnabled by remember(initialTask) { mutableStateOf(initialTask?.isAutoDeleteEnabled ?: false) }
+  var autoDeleteDays by remember(initialTask) { mutableIntStateOf(initialAutoDeleteDays) }
+  var autoDeleteDaysInput by remember(initialTask) { mutableStateOf(initialAutoDeleteDays.toString()) }
   var selectedDays by remember(initialTask) { mutableStateOf(initialTask?.selectedDays ?: RoutineDay.allDays()) }
   var isDailyRecurrence by remember(initialTask) { mutableStateOf((initialTask?.selectedDays ?: RoutineDay.allDays()).size == 7) }
 
@@ -824,7 +827,9 @@ fun TaskModalBottomSheet(
             !isSoundAlertEnabled ||
             isHighPriority ||
             customFlexibilityMinutes > 0 ||
-            interTaskBufferMinutes > 0
+            interTaskBufferMinutes > 0 ||
+            isAutoDeleteEnabled ||
+            autoDeleteDays != 7
         }
       } else if (isEditingFluidTwin) {
         val initPool = initialTask.fluidTotalPoolMinutes
@@ -873,6 +878,11 @@ fun TaskModalBottomSheet(
           isHighPriority != initialTask.isHighPriority ||
           customFlexibilityMinutes != initialTask.customFlexibilityMinutes ||
           interTaskBufferMinutes != initialTask.interTaskBufferMinutes ||
+          (!isAnchor && (
+            isAutoDeleteEnabled != initialTask.isAutoDeleteEnabled ||
+              (isAutoDeleteEnabled && autoDeleteDays != initialAutoDeleteDays)
+            )) ||
+          (isSlot5 && isSlot5PointAlert != (initialTask.originalDurationMinutes == 0)) ||
           (isSlot3 && (
             fridayTitle != (initialTask.fridayTitle ?: "Jumu'ah") ||
             (fridayDurationHours * 60 + fridayDurationMins) != (initialTask.fridayDurationMinutes ?: 120) ||
@@ -899,21 +909,25 @@ fun TaskModalBottomSheet(
   val triggerSave: () -> Unit = {
     var canDismiss = true
     if (isAnchor) {
-      val calculatedDuration = (durationHours * 60 + durationMins).coerceAtLeast(15)
+      val calculatedDuration = (durationHours * 60 + durationMins).coerceAtLeast(0)
       val calculatedStart = startHour * 60 + startMinute
-      val calculatedFriDuration = (fridayDurationHours * 60 + fridayDurationMins).coerceAtLeast(15)
+      val calculatedFriDuration = (fridayDurationHours * 60 + fridayDurationMins).coerceAtLeast(0)
       val calculatedFriStart = fridayStartHour * 60 + fridayStartMinute
       if (onSaveAnchorComplete != null && initialTask != null) {
-        val safeDelay = if (enableDnd) dndDelayMinutes.coerceIn(0, 25) else 0
         val updatedAnchor = when {
           isSlot5 -> {
             val safeTitle = title.ifBlank { "Elastic Rubber Buffer" }
+            val safeDnd = if (isSlot5PointAlert) false else enableDnd
+            val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+            val safeEndVoice = if (isSlot5PointAlert) "" else endVoiceMessage
             initialTask.copy(
               title = safeTitle,
+              durationMinutes = if (isSlot5PointAlert) 0 else initialTask.durationMinutes,
+              originalDurationMinutes = if (isSlot5PointAlert) 0 else null,
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
+              endVoiceMessage = safeEndVoice,
               selectedDays = selectedDays,
-              enableDnd = enableDnd,
+              enableDnd = safeDnd,
               dndDelayMinutes = safeDelay,
               enableHaptic = enableHaptic,
               isVoiceEnabled = isVoiceEnabled,
@@ -926,9 +940,13 @@ fun TaskModalBottomSheet(
             )
           }
           isSlot1 -> {
-            val finalSleepDuration = calculatedDuration.coerceIn(240, 720) // 4h to 12h
+            val finalSleepDuration = calculatedDuration.coerceIn(0, 720) // 0m to 12h
+            val isZeroSleep = finalSleepDuration == 0
             val calculatedBedtime = ((slot2StartMinute - finalSleepDuration) % 1440 + 1440) % 1440
             val safeTitle = title.ifBlank { "Reverse Sleep Recovery" }
+            val safeDnd = if (isZeroSleep) false else enableDnd
+            val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+            val safeEndVoice = if (isZeroSleep) "" else endVoiceMessage
             initialTask.copy(
               title = safeTitle,
               startTimeMinute = calculatedBedtime,
@@ -936,8 +954,8 @@ fun TaskModalBottomSheet(
               durationMinutes = finalSleepDuration,
               originalDurationMinutes = finalSleepDuration,
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
-              enableDnd = enableDnd,
+              endVoiceMessage = safeEndVoice,
+              enableDnd = safeDnd,
               dndDelayMinutes = safeDelay,
               enableHaptic = enableHaptic,
               selectedDays = selectedDays,
@@ -952,6 +970,12 @@ fun TaskModalBottomSheet(
           }
           else -> {
             val safeTitle = title.ifBlank { "Anchor Slot ${slotNum ?: 2}" }
+            val isZeroMain = calculatedDuration == 0
+            val hasTimedFri = isSlot3 && calculatedFriDuration > 0
+            val safeDnd = if (isZeroMain && !hasTimedFri) false else enableDnd
+            val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
+            val safeEndVoice = if (isZeroMain) "" else endVoiceMessage
+            val safeFriEndVoice = if (isSlot3 && calculatedFriDuration == 0) "" else fridayEndVoiceMessage.ifBlank { null }
             initialTask.copy(
               title = safeTitle,
               startTimeMinute = calculatedStart,
@@ -959,8 +983,8 @@ fun TaskModalBottomSheet(
               durationMinutes = calculatedDuration,
               originalDurationMinutes = calculatedDuration,
               voiceMessage = voiceMessage,
-              endVoiceMessage = endVoiceMessage,
-              enableDnd = enableDnd,
+              endVoiceMessage = safeEndVoice,
+              enableDnd = safeDnd,
               dndDelayMinutes = safeDelay,
               enableHaptic = enableHaptic,
               selectedDays = selectedDays,
@@ -975,20 +999,21 @@ fun TaskModalBottomSheet(
               fridayStartTimeMinute = if (isSlot3) calculatedFriStart else initialTask.fridayStartTimeMinute,
               fridayDurationMinutes = if (isSlot3) calculatedFriDuration else initialTask.fridayDurationMinutes,
               fridayVoiceMessage = if (isSlot3) fridayVoiceMessage else initialTask.fridayVoiceMessage,
-              fridayEndVoiceMessage = if (isSlot3) fridayEndVoiceMessage.ifBlank { null } else initialTask.fridayEndVoiceMessage
+              fridayEndVoiceMessage = safeFriEndVoice
             )
           }
         }
         onSaveAnchorComplete(updatedAnchor)
       } else if (isSlot5) {
         val safeTitle = title.ifBlank { "Elastic Rubber Buffer" }
-        val safeDelay = dndDelayMinutes.coerceIn(0, 25)
+        val safeDnd = if (isSlot5PointAlert) false else enableDnd
+        val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
         if (onSaveSlot5Detailed != null) {
           onSaveSlot5Detailed(
             safeTitle,
             voiceMessage,
             selectedDays,
-            enableDnd,
+            safeDnd,
             safeDelay,
             enableHaptic,
             isVoiceEnabled,
@@ -998,19 +1023,22 @@ fun TaskModalBottomSheet(
             customRingtoneTitle
           )
         } else {
-          onSaveSlot5(safeTitle, voiceMessage, selectedDays, enableDnd, safeDelay)
+          onSaveSlot5(safeTitle, voiceMessage, selectedDays, safeDnd, safeDelay)
         }
       } else if (slotNum != null) {
         if (isSlot1) {
-          val finalSleepDuration = calculatedDuration.coerceIn(240, 720) // 4h to 12h
+          val finalSleepDuration = calculatedDuration.coerceIn(0, 720) // 0m to 12h
+          val isZeroSleep = finalSleepDuration == 0
           val calculatedBedtime = ((slot2StartMinute - finalSleepDuration) % 1440 + 1440) % 1440
+          val safeDnd = if (isZeroSleep) false else enableDnd
+          val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
           onSaveAnchorDetails(
             1,
             title.ifBlank { "Reverse Sleep Recovery" },
             calculatedBedtime,
             finalSleepDuration,
             voiceMessage,
-            enableDnd,
+            safeDnd,
             enableHaptic,
             selectedDays,
             isVoiceEnabled,
@@ -1024,16 +1052,20 @@ fun TaskModalBottomSheet(
             null,
             null,
             voiceVolume,
-            dndDelayMinutes.coerceIn(0, 25)
+            safeDelay
           )
         } else {
+          val isZeroMain = calculatedDuration == 0
+          val hasTimedFri = isSlot3 && calculatedFriDuration > 0
+          val safeDnd = if (isZeroMain && !hasTimedFri) false else enableDnd
+          val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
           onSaveAnchorDetails(
             slotNum,
             title.ifBlank { "Anchor Slot $slotNum" },
             calculatedStart,
             calculatedDuration,
             voiceMessage,
-            enableDnd,
+            safeDnd,
             enableHaptic,
             selectedDays,
             isVoiceEnabled,
@@ -1047,7 +1079,7 @@ fun TaskModalBottomSheet(
             if (isSlot3) calculatedFriDuration else null,
             if (isSlot3) fridayVoiceMessage.ifBlank { null } else null,
             voiceVolume,
-            dndDelayMinutes.coerceIn(0, 25)
+            safeDelay
           )
         }
       }
@@ -1126,6 +1158,13 @@ fun TaskModalBottomSheet(
       val finalEnableDnd = if (isZeroReminder) false else enableDnd
       val finalDndDelay = if (finalEnableDnd) dndDelayMinutes.coerceIn(0, 25) else 0
       val finalEndVoice = if (isZeroReminder) "" else endVoiceMessage
+      val safeAutoDeleteDays = autoDeleteDays.coerceIn(1, 365)
+      val finalAutoDeleteEnabled = isZeroReminder && isAutoDeleteEnabled
+      val finalAutoDeleteExpiresAt = if (finalAutoDeleteEnabled) {
+        RoutineTask.computeAutoDeleteExpiryMillis(safeAutoDeleteDays)
+      } else {
+        null
+      }
 
       val task = RoutineTask(
         id = initialTask?.id ?: "dynamic_${UUID.randomUUID().toString().take(8)}",
@@ -1153,7 +1192,10 @@ fun TaskModalBottomSheet(
         isSoundAlertEnabled = isSoundAlertEnabled,
         toleranceMinutes = clampedFlex,
         interTaskBufferMinutes = clampedBuffer,
-        category = selectedCategory.id
+        category = selectedCategory.id,
+        isAutoDeleteEnabled = finalAutoDeleteEnabled,
+        autoDeleteDays = if (finalAutoDeleteEnabled) safeAutoDeleteDays else 7,
+        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt
       )
       onSaveTask(task)
     }
@@ -1544,7 +1586,9 @@ fun TaskModalBottomSheet(
             isVoiceEnabled = isVoiceEnabled,
             onIsVoiceEnabledChange = { isVoiceEnabled = it },
             selectedDays = selectedDays,
-            onSelectedDaysChange = { selectedDays = it }
+            onSelectedDaysChange = { selectedDays = it },
+            isSlot5PointAlert = isSlot5PointAlert,
+            onIsSlot5PointAlertChange = { isSlot5PointAlert = it }
           )
         } else {
           // -----------------------------------------------------------
@@ -1570,10 +1614,13 @@ fun TaskModalBottomSheet(
             Surface(
               modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .border(BorderStroke(1.dp, Color(0xFF1E2C45)), RoundedCornerShape(20.dp))
+                .border(
+                  BorderStroke(1.dp, selectedCategory.accentColor.copy(alpha = 0.45f)),
+                  RoundedCornerShape(20.dp)
+                )
                 .clickable { showCategoryGridModal = true }
                 .testTag("category_selector_card"),
-              color = Color(0xFF0F172A)
+              color = selectedCategory.accentColor.copy(alpha = 0.14f)
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1585,13 +1632,13 @@ fun TaskModalBottomSheet(
                   text = selectedCategory.title,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold,
-                  color = Color(0xFFE2E8F0)
+                  color = selectedCategory.accentColor
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                   imageVector = Icons.Default.KeyboardArrowDown,
                   contentDescription = null,
-                  tint = Color(0xFF94A3B8),
+                  tint = selectedCategory.accentColor.copy(alpha = 0.85f),
                   modifier = Modifier.size(14.dp)
                 )
               }
@@ -1606,7 +1653,7 @@ fun TaskModalBottomSheet(
             OutlinedTextField(
               value = title,
               onValueChange = { title = it },
-              placeholder = { Text("e.g. Deep Work Session", color = Color(0xFF475569)) },
+              placeholder = { Text("Task name", color = Color(0xFF475569)) },
               modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Color(0xFF0A0F1D),
@@ -1698,7 +1745,7 @@ fun TaskModalBottomSheet(
               switchTestTag = null,
               voiceMessage = voiceMessage,
               onVoiceMessageChange = { voiceMessage = it },
-              placeholderText = "e.g. Focus sprint starting now",
+              placeholderText = "Task starting voice message",
               messageTestTag = "voice_message_input",
               onTestVoice = {
                 if (isSpeakingVoicePreview && activeVoiceUtteranceId == "voice_test_preview") {
@@ -1716,7 +1763,7 @@ fun TaskModalBottomSheet(
               showEndVoiceField = !isZeroMinReminder,
               endVoiceMessage = endVoiceMessage,
               onEndVoiceMessageChange = { endVoiceMessage = it },
-              endPlaceholderText = "Optional end-of-task voice prompt",
+              endPlaceholderText = "Task ending voice message",
               endMessageTestTag = "end_voice_message_input",
               onTestEndVoice = {
                 if (isSpeakingVoicePreview && activeVoiceUtteranceId == "end_voice_test_preview") {
@@ -2004,349 +2051,383 @@ fun TaskModalBottomSheet(
           }
 
           // ==============================================================
-          // UNIFIED LUXURY 2x2 ROW 1: [ FLEXIBLE ] & [ BUFFER TIME ]
-          // (Rendered for BOTH Single Dynamic Tasks and Split Fluid Twins)
+          // UNIFIED LUXURY 2x2 ROW 1 & HARDWARE GRID vs 0m REMINDER SWAP
           // ==============================================================
           val isZeroReminderSelected = !isAnchor && !isFluidTwinMode && (durationHours * 60 + durationMins) == 0
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            // Card 1: FLEXIBLE Card
-            Box(
-              modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 128.dp)
-                .alpha(if (isZeroReminderSelected) 0.38f else 1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(
-                  Brush.verticalGradient(
-                    listOf(Color(0xFF101727), Color(0xFF0A0E18))
-                  )
-                )
-                .border(
-                  BorderStroke(
-                    1.dp,
-                    if (!isZeroReminderSelected && customFlexibilityMinutes > 0) Color(0xFF06B6D4).copy(alpha = 0.45f) else Color(0xFF1E2B42)
-                  ),
-                  RoundedCornerShape(16.dp)
-                )
+          if (isZeroReminderSelected) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = 128.dp)
-                  .padding(12.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(28.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFF06B6D4).copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.AccessTime,
-                      contentDescription = null,
-                      tint = Color(0xFF06B6D4),
-                      modifier = Modifier.size(15.dp)
-                    )
+              LuxuryTaskAlertsCard(
+                modifier = Modifier.weight(1f),
+                isSoundAlertEnabled = isSoundAlertEnabled,
+                onIsSoundAlertEnabledChange = { isSoundAlertEnabled = it },
+                soundSwitchTestTag = null,
+                customRingtoneTitle = customRingtoneTitle,
+                onPickRingtone = {
+                  val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Task Sound")
+                    customRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
                   }
+                  ringtonePickerLauncher.launch(intent)
+                },
+                pickRingtoneTestTag = null,
+                isPlayingTonePreview = isPlayingTonePreview,
+                onToggleTonePreview = toggleTonePreview,
+                previewToneTestTag = "task_ringtone_preview_button"
+              )
+
+              LuxuryTaskAutoDeleteCard(
+                modifier = Modifier.weight(1f),
+                isAutoDeleteEnabled = isAutoDeleteEnabled,
+                onIsAutoDeleteEnabledChange = { isAutoDeleteEnabled = it },
+                autoDeleteDays = autoDeleteDays,
+                autoDeleteDaysInput = autoDeleteDaysInput,
+                onAutoDeleteDaysInputChange = { raw ->
+                  val digits = raw.filter { it.isDigit() }.take(3)
+                  autoDeleteDaysInput = digits
+                  if (digits.isNotEmpty()) {
+                    autoDeleteDays = (digits.toIntOrNull() ?: 7).coerceIn(1, 365)
+                  }
+                },
+                onAdjustAutoDeleteDays = { delta ->
+                  val next = (autoDeleteDays + delta).coerceIn(1, 365)
+                  autoDeleteDays = next
+                  autoDeleteDaysInput = next.toString()
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                  text = "FLEXIBLE",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  fontFamily = FontFamily.Monospace,
-                  color = Color(0xFFE2E8F0),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val flexFocusRequester = remember { FocusRequester() }
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+              )
+            }
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              // Card 1: FLEXIBLE Card
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 128.dp)
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(Color(0xFF101727), Color(0xFF0A0E18))
+                    )
+                  )
+                  .border(
+                    BorderStroke(
+                      1.dp,
+                      if (customFlexibilityMinutes > 0) Color(0xFF06B6D4).copy(alpha = 0.45f) else Color(0xFF1E2B42)
+                    ),
+                    RoundedCornerShape(16.dp)
+                  )
+              ) {
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 128.dp)
+                    .padding(12.dp),
+                  verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                  Surface(
-                    onClick = { if (!isZeroReminderSelected) decrementFlexibility() },
-                    enabled = !isZeroReminderSelected,
-                    shape = CircleShape,
-                    color = Color(0xFF141D2E),
-                    border = BorderStroke(1.dp, Color(0xFF283A57)),
-                    modifier = Modifier
-                      .size(28.dp)
-                      .testTag("decrement_flexibility_button")
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                      Text("-", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+                    Box(
+                      modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF06B6D4).copy(alpha = 0.15f)),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.AccessTime,
+                        contentDescription = null,
+                        tint = Color(0xFF06B6D4),
+                        modifier = Modifier.size(15.dp)
+                      )
                     }
                   }
 
-                  Box(
-                    modifier = Modifier
-                      .weight(1f)
-                      .height(36.dp)
-                      .clip(RoundedCornerShape(10.dp))
-                      .background(Color(0xFF070B13))
-                      .border(
-                        1.dp,
-                        if (!isZeroReminderSelected && customFlexibilityMinutes > 0) Color(0xFF06B6D4).copy(alpha = 0.45f) else Color(0xFF1E2B42),
-                        RoundedCornerShape(10.dp)
-                      )
-                      .clickable(enabled = !isZeroReminderSelected) { flexFocusRequester.requestFocus() }
-                      .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
+                  Spacer(modifier = Modifier.height(8.dp))
+
+                  Text(
+                    text = "FLEXIBLE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFFE2E8F0),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+
+                  Spacer(modifier = Modifier.height(10.dp))
+
+                  val flexFocusRequester = remember { FocusRequester() }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                   ) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.Center
+                    Surface(
+                      onClick = { decrementFlexibility() },
+                      shape = CircleShape,
+                      color = Color(0xFF141D2E),
+                      border = BorderStroke(1.dp, Color(0xFF283A57)),
+                      modifier = Modifier
+                        .size(28.dp)
+                        .testTag("decrement_flexibility_button")
                     ) {
-                      Text("±", color = Color(0xFF06B6D4), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                      Spacer(modifier = Modifier.width(2.dp))
-                      BasicTextField(
-                        value = customFlexInput,
-                        onValueChange = { raw ->
-                          if (!isZeroReminderSelected) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text("-", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+                      }
+                    }
+
+                    Box(
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF070B13))
+                        .border(
+                          1.dp,
+                          if (customFlexibilityMinutes > 0) Color(0xFF06B6D4).copy(alpha = 0.45f) else Color(0xFF1E2B42),
+                          RoundedCornerShape(10.dp)
+                        )
+                        .clickable { flexFocusRequester.requestFocus() }
+                        .padding(horizontal = 4.dp),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                      ) {
+                        Text("±", color = Color(0xFF06B6D4), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Spacer(modifier = Modifier.width(2.dp))
+                        BasicTextField(
+                          value = customFlexInput,
+                          onValueChange = { raw ->
                             val digits = raw.filter { it.isDigit() }.take(2)
                             customFlexInput = digits
                             val parsed = digits.toIntOrNull() ?: 0
                             customFlexibilityMinutes = parsed.coerceIn(0, 30)
-                          }
-                        },
-                        enabled = !isZeroReminderSelected,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        textStyle = TextStyle(
-                          fontSize = 13.sp,
-                          fontWeight = FontWeight.Bold,
-                          color = Color(0xFFF8FAFC),
-                          textAlign = TextAlign.Center
-                        ),
-                        cursorBrush = SolidColor(Color(0xFF06B6D4)),
-                        modifier = Modifier
-                          .widthIn(min = 18.dp, max = 26.dp)
-                          .focusRequester(flexFocusRequester)
-                          .testTag("custom_flexibility_input")
-                      )
-                      Spacer(modifier = Modifier.width(1.dp))
-                      Text("m", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                          },
+                          singleLine = true,
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                          textStyle = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8FAFC),
+                            textAlign = TextAlign.Center
+                          ),
+                          cursorBrush = SolidColor(Color(0xFF06B6D4)),
+                          modifier = Modifier
+                            .widthIn(min = 18.dp, max = 26.dp)
+                            .focusRequester(flexFocusRequester)
+                            .testTag("custom_flexibility_input")
+                        )
+                        Spacer(modifier = Modifier.width(1.dp))
+                        Text("m", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                      }
                     }
-                  }
 
-                  Surface(
-                    onClick = { if (!isZeroReminderSelected) incrementFlexibility() },
-                    enabled = !isZeroReminderSelected,
-                    shape = CircleShape,
-                    color = Color(0xFF141D2E),
-                    border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.5f)),
-                    modifier = Modifier
-                      .size(28.dp)
-                      .testTag("increment_flexibility_button")
-                  ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                      Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF06B6D4))
+                    Surface(
+                      onClick = { incrementFlexibility() },
+                      shape = CircleShape,
+                      color = Color(0xFF141D2E),
+                      border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.5f)),
+                      modifier = Modifier
+                        .size(28.dp)
+                        .testTag("increment_flexibility_button")
+                    ) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF06B6D4))
+                      }
                     }
                   }
                 }
               }
-            }
 
-            // Card 2: BUFFER TIME Card
-            Box(
-              modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 128.dp)
-                .alpha(if (isZeroReminderSelected) 0.38f else 1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(
-                  Brush.verticalGradient(
-                    listOf(Color(0xFF101727), Color(0xFF0A0E18))
-                  )
-                )
-                .border(
-                  BorderStroke(
-                    1.dp,
-                    if (!isZeroReminderSelected && interTaskBufferMinutes > 0) Color(0xFF10B981).copy(alpha = 0.45f) else Color(0xFF1E2B42)
-                  ),
-                  RoundedCornerShape(16.dp)
-                )
-            ) {
-              Column(
+              // Card 2: BUFFER TIME Card
+              Box(
                 modifier = Modifier
-                  .fillMaxWidth()
+                  .weight(1f)
                   .heightIn(min = 128.dp)
-                  .padding(12.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(28.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFF10B981).copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Timelapse,
-                      contentDescription = null,
-                      tint = Color(0xFF10B981),
-                      modifier = Modifier.size(15.dp)
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(Color(0xFF101727), Color(0xFF0A0E18))
                     )
-                  }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                  text = "BUFFER TIME",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  fontFamily = FontFamily.Monospace,
-                  color = Color(0xFFE2E8F0),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val bufferFocusRequester = remember { FocusRequester() }
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                  )
+                  .border(
+                    BorderStroke(
+                      1.dp,
+                      if (interTaskBufferMinutes > 0) Color(0xFF10B981).copy(alpha = 0.45f) else Color(0xFF1E2B42)
+                    ),
+                    RoundedCornerShape(16.dp)
+                  )
+              ) {
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 128.dp)
+                    .padding(12.dp),
+                  verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                  Surface(
-                    onClick = { if (!isZeroReminderSelected) decrementBuffer() },
-                    enabled = !isZeroReminderSelected,
-                    shape = CircleShape,
-                    color = Color(0xFF141D2E),
-                    border = BorderStroke(1.dp, Color(0xFF283A57)),
-                    modifier = Modifier
-                      .size(28.dp)
-                      .testTag("decrement_buffer_button")
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                      Text("-", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+                    Box(
+                      modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF10B981).copy(alpha = 0.15f)),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Timelapse,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(15.dp)
+                      )
                     }
                   }
 
-                  Box(
-                    modifier = Modifier
-                      .weight(1f)
-                      .height(36.dp)
-                      .clip(RoundedCornerShape(10.dp))
-                      .background(Color(0xFF070B13))
-                      .border(
-                        1.dp,
-                        if (!isZeroReminderSelected && interTaskBufferMinutes > 0) Color(0xFF10B981).copy(alpha = 0.45f) else Color(0xFF1E2B42),
-                        RoundedCornerShape(10.dp)
-                      )
-                      .clickable(enabled = !isZeroReminderSelected) { bufferFocusRequester.requestFocus() }
-                      .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
+                  Spacer(modifier = Modifier.height(8.dp))
+
+                  Text(
+                    text = "BUFFER TIME",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFFE2E8F0),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+
+                  Spacer(modifier = Modifier.height(10.dp))
+
+                  val bufferFocusRequester = remember { FocusRequester() }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                   ) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.Center
+                    Surface(
+                      onClick = { decrementBuffer() },
+                      shape = CircleShape,
+                      color = Color(0xFF141D2E),
+                      border = BorderStroke(1.dp, Color(0xFF283A57)),
+                      modifier = Modifier
+                        .size(28.dp)
+                        .testTag("decrement_buffer_button")
                     ) {
-                      BasicTextField(
-                        value = bufferInput,
-                        onValueChange = { raw ->
-                          if (!isZeroReminderSelected) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text("-", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+                      }
+                    }
+
+                    Box(
+                      modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF070B13))
+                        .border(
+                          1.dp,
+                          if (interTaskBufferMinutes > 0) Color(0xFF10B981).copy(alpha = 0.45f) else Color(0xFF1E2B42),
+                          RoundedCornerShape(10.dp)
+                        )
+                        .clickable { bufferFocusRequester.requestFocus() }
+                        .padding(horizontal = 4.dp),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                      ) {
+                        BasicTextField(
+                          value = bufferInput,
+                          onValueChange = { raw ->
                             val digits = raw.filter { it.isDigit() }.take(2)
                             bufferInput = digits
                             val parsed = digits.toIntOrNull() ?: 0
                             interTaskBufferMinutes = parsed.coerceIn(0, 30)
-                          }
-                        },
-                        enabled = !isZeroReminderSelected,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        textStyle = TextStyle(
-                          fontSize = 13.sp,
-                          fontWeight = FontWeight.Bold,
-                          color = Color(0xFFF8FAFC),
-                          textAlign = TextAlign.Center
-                        ),
-                        cursorBrush = SolidColor(Color(0xFF10B981)),
-                        modifier = Modifier
-                          .widthIn(min = 18.dp, max = 26.dp)
-                          .focusRequester(bufferFocusRequester)
-                          .testTag("custom_buffer_input")
-                      )
-                      Spacer(modifier = Modifier.width(2.dp))
-                      Text("m", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                          },
+                          singleLine = true,
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                          textStyle = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8FAFC),
+                            textAlign = TextAlign.Center
+                          ),
+                          cursorBrush = SolidColor(Color(0xFF10B981)),
+                          modifier = Modifier
+                            .widthIn(min = 18.dp, max = 26.dp)
+                            .focusRequester(bufferFocusRequester)
+                            .testTag("custom_buffer_input")
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("m", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                      }
                     }
-                  }
 
-                  Surface(
-                    onClick = { if (!isZeroReminderSelected) incrementBuffer() },
-                    enabled = !isZeroReminderSelected,
-                    shape = CircleShape,
-                    color = Color(0xFF141D2E),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-                    modifier = Modifier
-                      .size(28.dp)
-                      .testTag("increment_buffer_button")
-                  ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                      Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                    Surface(
+                      onClick = { incrementBuffer() },
+                      shape = CircleShape,
+                      color = Color(0xFF141D2E),
+                      border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                      modifier = Modifier
+                        .size(28.dp)
+                        .testTag("increment_buffer_button")
+                    ) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                      }
                     }
                   }
                 }
               }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // ==============================================================
+            // UNIFIED HARDWARE INTEGRATION GRID [ TASK ALERTS ] & [ AUTO DND ]
+            // (Rendered for Timed Dynamic Tasks and Split Fluid Twins)
+            // ==============================================================
+            LuxuryHardwareGrid(
+              isSoundAlertEnabled = isSoundAlertEnabled,
+              onIsSoundAlertEnabledChange = { isSoundAlertEnabled = it },
+              soundSwitchTestTag = null,
+              customRingtoneTitle = customRingtoneTitle,
+              onPickRingtone = {
+                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                  putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                  putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Task Sound")
+                  customRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                }
+                ringtonePickerLauncher.launch(intent)
+              },
+              pickRingtoneTestTag = null,
+              isPlayingTonePreview = isPlayingTonePreview,
+              onToggleTonePreview = toggleTonePreview,
+              previewToneTestTag = "task_ringtone_preview_button",
+              enableDnd = enableDnd,
+              onEnableDndChange = { enableDnd = it },
+              dndSwitchTestTag = null,
+              isDndDelayLockedZero = false,
+              supportsDndDelay = true,
+              dndDelayMinutes = dndDelayMinutes,
+              onDndDelayMinutesChange = { dndDelayMinutes = it },
+              isAutoDndDisabled = false
+            )
           }
-
-          Spacer(modifier = Modifier.height(14.dp))
-
-          // ==============================================================
-          // UNIFIED HARDWARE INTEGRATION GRID [ TASK ALERTS ] & [ AUTO DND ]
-          // (Rendered for BOTH Single Dynamic Tasks and Split Fluid Twins)
-          // ==============================================================
-          LuxuryHardwareGrid(
-            isSoundAlertEnabled = isSoundAlertEnabled,
-            onIsSoundAlertEnabledChange = { isSoundAlertEnabled = it },
-            soundSwitchTestTag = null,
-            customRingtoneTitle = customRingtoneTitle,
-            onPickRingtone = {
-              val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Task Sound")
-                customRingtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-              }
-              ringtonePickerLauncher.launch(intent)
-            },
-            pickRingtoneTestTag = null,
-            isPlayingTonePreview = isPlayingTonePreview,
-            onToggleTonePreview = toggleTonePreview,
-            previewToneTestTag = "task_ringtone_preview_button",
-            enableDnd = enableDnd,
-            onEnableDndChange = { enableDnd = it },
-            dndSwitchTestTag = null,
-            isDndDelayLockedZero = false,
-            supportsDndDelay = true,
-            dndDelayMinutes = dndDelayMinutes,
-            onDndDelayMinutesChange = { dndDelayMinutes = it },
-            isAutoDndDisabled = isZeroReminderSelected
-          )
 
           Spacer(modifier = Modifier.height(14.dp))
 
@@ -2543,7 +2624,7 @@ fun TaskModalBottomSheet(
   }
 
   // ==============================================================
-  // 13-CATEGORY GRID MODAL DIALOG
+  // 14-CATEGORY GRID MODAL DIALOG
   // ==============================================================
   if (showCategoryGridModal) {
     AlertDialog(
@@ -2585,8 +2666,8 @@ fun TaskModalBottomSheet(
                     .clip(RoundedCornerShape(14.dp))
                     .border(
                       BorderStroke(
-                        1.dp,
-                        if (isSelected) Color(0xFF38BDF8) else Color(0xFF1F2637)
+                        if (isSelected) 1.5.dp else 1.dp,
+                        if (isSelected) cat.accentColor else cat.accentColor.copy(alpha = 0.25f)
                       ),
                       RoundedCornerShape(14.dp)
                     )
@@ -2594,20 +2675,21 @@ fun TaskModalBottomSheet(
                       selectedCategory = cat
                       showCategoryGridModal = false
                     },
-                  color = if (isSelected) Color(0xFF1E293B) else Color(0xFF0F141E)
+                  color = if (isSelected) cat.accentColor.copy(alpha = 0.18f) else Color(0xFF0F141E)
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Text(text = cat.icon, fontSize = 20.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = cat.icon, fontSize = 17.sp)
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                       text = cat.title,
-                      color = if (isSelected) Color(0xFF38BDF8) else Color(0xFFF1F5F9),
-                      fontSize = 12.sp,
+                      color = if (isSelected) cat.accentColor else Color(0xFFF1F5F9),
+                      fontSize = 11.5.sp,
                       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                      maxLines = 1
+                      maxLines = 2,
+                      lineHeight = 14.sp
                     )
                   }
                 }
@@ -2918,7 +3000,9 @@ private fun AnchorEditSection(
   isSpeakingVoicePreview: Boolean = false,
   isBengaliVoiceMissing: Boolean = false,
   selectedDays: Set<RoutineDay>,
-  onSelectedDaysChange: (Set<RoutineDay>) -> Unit
+  onSelectedDaysChange: (Set<RoutineDay>) -> Unit,
+  isSlot5PointAlert: Boolean = false,
+  onIsSlot5PointAlertChange: (Boolean) -> Unit = {}
 ) {
   var hoursInput by remember { mutableStateOf(durationHours.toString()) }
   var minsInput by remember { mutableStateOf(durationMins.toString()) }
@@ -3070,7 +3154,7 @@ private fun AnchorEditSection(
       OutlinedTextField(
         value = fridayTitle,
         onValueChange = onFridayTitleChange,
-        placeholder = { Text("e.g., Friday Jumu'ah & Reflection", color = Color(0xFF475569)) },
+        placeholder = { Text("Friday anchor name", color = Color(0xFF475569)) },
         modifier = Modifier.fillMaxWidth().testTag("friday_task_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF0A0F1D),
@@ -3114,10 +3198,11 @@ private fun AnchorEditSection(
 
       // Friday Ending Time Preview Row
       val totalFriMins = fridayDurationHours * 60 + fridayDurationMins
+      val isFridayZero = totalFriMins == 0
       val friEndMinute = ((fridayStartHour * 60 + fridayStartMinute + totalFriMins) % 1440 + 1440) % 1440
       LuxuryBottomSummaryRow(
         label = "ENDING TIME",
-        valueText = RoutineTask.formatTime(friEndMinute),
+        valueText = if (isFridayZero) "Alert Only (0m)" else RoutineTask.formatTime(friEndMinute),
         accentColor = Color(0xFF10B981),
         badgeTextColor = Color(0xFF6EE7B7)
       )
@@ -3135,7 +3220,7 @@ private fun AnchorEditSection(
         switchTestTag = "friday_voice_switch",
         voiceMessage = fridayVoiceMessage,
         onVoiceMessageChange = onFridayVoiceMessageChange,
-        placeholderText = "কাস্টম ভয়েস মেসেজ লিখুন...",
+        placeholderText = "Friday anchor starting voice message",
         messageTestTag = "friday_voice_message_input",
         onTestVoice = onTestFridayVoice,
         testButtonTestTag = "test_friday_voice_button",
@@ -3144,10 +3229,10 @@ private fun AnchorEditSection(
         voiceVolume = voiceVolume,
         onVoiceVolumeChange = onVoiceVolumeChange,
         disabledHint = "Spoken reminders disabled for this anchor",
-        showEndVoiceField = true,
+        showEndVoiceField = !isFridayZero,
         endVoiceMessage = fridayEndVoiceMessage,
         onEndVoiceMessageChange = onFridayEndVoiceMessageChange,
-        endPlaceholderText = "Optional Friday end-of-task voice prompt",
+        endPlaceholderText = "Friday anchor ending voice message",
         endMessageTestTag = "friday_end_voice_message_input",
         onTestEndVoice = onTestFridayEndVoice,
         testEndButtonTestTag = "test_friday_end_voice_button",
@@ -3192,7 +3277,7 @@ private fun AnchorEditSection(
       OutlinedTextField(
         value = title,
         onValueChange = onTitleChange,
-        placeholder = { Text("e.g. Core Anchor Slot $slotNum", color = Color(0xFF475569)) },
+        placeholder = { Text("Anchor name", color = Color(0xFF475569)) },
         modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF0A0F1D),
@@ -3205,6 +3290,82 @@ private fun AnchorEditSection(
         shape = RoundedCornerShape(14.dp),
         singleLine = true
       )
+
+      if (isSlot5) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(BorderStroke(1.dp, Color(0xFF1E2C45)), RoundedCornerShape(16.dp)),
+          color = Color(0xFF0A0F1D)
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+              text = "BUFFER MODE",
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              fontFamily = FontFamily.Monospace,
+              letterSpacing = 0.8.sp,
+              color = Color(0xFF94A3B8)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF070B13))
+                .padding(4.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (!isSlot5PointAlert) Color(0xFFF59E0B).copy(alpha = 0.2f) else Color.Transparent)
+                  .border(
+                    BorderStroke(1.dp, if (!isSlot5PointAlert) Color(0xFFF59E0B) else Color.Transparent),
+                    RoundedCornerShape(10.dp)
+                  )
+                  .clickable { onIsSlot5PointAlertChange(false) }
+                  .testTag("slot5_mode_auto_span")
+                  .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = "Auto-Span",
+                  fontSize = 11.sp,
+                  fontWeight = if (!isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
+                  fontFamily = FontFamily.Monospace,
+                  color = if (!isSlot5PointAlert) Color(0xFFFEF3C7) else Color(0xFF94A3B8)
+                )
+              }
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (isSlot5PointAlert) Color(0xFF06B6D4).copy(alpha = 0.2f) else Color.Transparent)
+                  .border(
+                    BorderStroke(1.dp, if (isSlot5PointAlert) Color(0xFF06B6D4) else Color.Transparent),
+                    RoundedCornerShape(10.dp)
+                  )
+                  .clickable { onIsSlot5PointAlertChange(true) }
+                  .testTag("slot5_mode_point_alert")
+                  .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = "0m Point Alert",
+                  fontSize = 11.sp,
+                  fontWeight = if (isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
+                  fontFamily = FontFamily.Monospace,
+                  color = if (isSlot5PointAlert) Color(0xFF67E8F9) else Color(0xFF94A3B8)
+                )
+              }
+            }
+          }
+        }
+      }
 
       // Slot 1 & Slot 5: Start time is COMPLETELY HIDDEN
       if (!isSlot1 && !isSlot5) {
@@ -3241,7 +3402,7 @@ private fun AnchorEditSection(
         val regEndMinute = ((startHour * 60 + startMinute + currentTotalMins) % 1440 + 1440) % 1440
         LuxuryBottomSummaryRow(
           label = "ENDING TIME",
-          valueText = RoutineTask.formatTime(regEndMinute),
+          valueText = if (currentTotalMins == 0) "Alert Only (0m)" else RoutineTask.formatTime(regEndMinute),
           accentColor = accentColor,
           badgeTextColor = accentLight
         )
@@ -3277,7 +3438,7 @@ private fun AnchorEditSection(
         val totalSleepMins = durationHours * 60 + durationMins
         LuxuryBottomSummaryRow(
           label = "TARGET SLEEP QUOTA",
-          valueText = "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
+          valueText = if (totalSleepMins == 0) "0h 0m (Alert Only)" else "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
           accentColor = Color(0xFF6366F1),
           badgeTextColor = Color(0xFFA5B4FC)
         )
@@ -3285,6 +3446,7 @@ private fun AnchorEditSection(
 
       Spacer(modifier = Modifier.height(14.dp))
 
+      val isRegularAnchorZero = if (isSlot5) isSlot5PointAlert else (durationHours * 60 + durationMins) == 0
       // Voice Message Announcement Card with inline TTS preview
       LuxuryVoiceStudioCard(
         title = "Voice Announcement",
@@ -3296,7 +3458,7 @@ private fun AnchorEditSection(
         switchTestTag = "anchor_voice_switch",
         voiceMessage = voiceMessage,
         onVoiceMessageChange = onVoiceMessageChange,
-        placeholderText = "কাস্টম ভয়েস মেসেজ লিখুন...",
+        placeholderText = "Anchor starting voice message",
         messageTestTag = "voice_message_input",
         onTestVoice = onTestVoice,
         testButtonTestTag = "test_voice_button",
@@ -3305,10 +3467,10 @@ private fun AnchorEditSection(
         voiceVolume = voiceVolume,
         onVoiceVolumeChange = onVoiceVolumeChange,
         disabledHint = "Spoken reminders disabled for this anchor",
-        showEndVoiceField = true,
+        showEndVoiceField = !isRegularAnchorZero,
         endVoiceMessage = endVoiceMessage,
         onEndVoiceMessageChange = onEndVoiceMessageChange,
-        endPlaceholderText = "Optional end-of-task voice prompt",
+        endPlaceholderText = "Anchor ending voice message",
         endMessageTestTag = "end_voice_message_input",
         onTestEndVoice = onTestEndVoice,
         testEndButtonTestTag = "test_end_voice_button",
@@ -3319,6 +3481,11 @@ private fun AnchorEditSection(
     // ==============================================================
     // 2. 2-COLUMN HARDWARE QUICK ACTION GRID (ALL ANCHORS)
     // ==============================================================
+    val isAnchorZeroForDnd = when {
+      isSlot5 -> isSlot5PointAlert
+      isSlot3 -> (durationHours * 60 + durationMins) == 0 && (fridayDurationHours * 60 + fridayDurationMins) == 0
+      else -> (durationHours * 60 + durationMins) == 0
+    }
     Spacer(modifier = Modifier.height(14.dp))
     LuxuryHardwareGrid(
       isSoundAlertEnabled = isSoundAlertEnabled,
@@ -3336,7 +3503,8 @@ private fun AnchorEditSection(
       isDndDelayLockedZero = false,
       supportsDndDelay = true,
       dndDelayMinutes = dndDelayMinutes,
-      onDndDelayMinutesChange = onDndDelayMinutesChange
+      onDndDelayMinutesChange = onDndDelayMinutesChange,
+      isAutoDndDisabled = isAnchorZeroForDnd
     )
 
     // ==============================================================
@@ -3981,6 +4149,15 @@ private fun LuxuryVoiceStudioCard(
 
       if (isVoiceEnabled) {
         Spacer(modifier = Modifier.height(12.dp))
+        Text(
+          text = "START VOICE",
+          fontSize = 9.5.sp,
+          fontWeight = FontWeight.Bold,
+          fontFamily = FontFamily.Monospace,
+          letterSpacing = 0.6.sp,
+          color = Color(0xFF94A3B8)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
           modifier = Modifier
@@ -4055,7 +4232,7 @@ private fun LuxuryVoiceStudioCard(
         if (showEndVoiceField && endVoiceMessage != null && onEndVoiceMessageChange != null) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(
-            text = "END-OF-TASK VOICE",
+            text = "END VOICE",
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
@@ -4226,6 +4403,325 @@ private fun LuxuryVoiceStudioCard(
 }
 
 @Composable
+private fun LuxuryTaskAlertsCard(
+  modifier: Modifier = Modifier,
+  isSoundAlertEnabled: Boolean,
+  onIsSoundAlertEnabledChange: (Boolean) -> Unit,
+  soundSwitchTestTag: String?,
+  customRingtoneTitle: String,
+  onPickRingtone: () -> Unit,
+  pickRingtoneTestTag: String?,
+  isPlayingTonePreview: Boolean,
+  onToggleTonePreview: () -> Unit,
+  previewToneTestTag: String
+) {
+  Box(
+    modifier = modifier
+      .heightIn(min = 128.dp)
+      .clip(RoundedCornerShape(16.dp))
+      .background(
+        Brush.verticalGradient(
+          listOf(Color(0xFF101727), Color(0xFF0A0E18))
+        )
+      )
+      .border(
+        BorderStroke(
+          1.dp,
+          if (isSoundAlertEnabled) Color(0xFF06B6D4).copy(alpha = 0.4f) else Color(0xFF1E2B42)
+        ),
+        RoundedCornerShape(16.dp)
+      )
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 128.dp)
+        .padding(12.dp),
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Box(
+          modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF06B6D4).copy(alpha = 0.15f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color(0xFF06B6D4),
+            modifier = Modifier.size(16.dp)
+          )
+        }
+
+        Switch(
+          checked = isSoundAlertEnabled,
+          onCheckedChange = onIsSoundAlertEnabledChange,
+          colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = Color(0xFF06B6D4),
+            uncheckedThumbColor = Color(0xFF94A3B8),
+            uncheckedTrackColor = Color(0xFF1E2C45)
+          ),
+          modifier = if (soundSwitchTestTag != null) Modifier.testTag(soundSwitchTestTag) else Modifier
+        )
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Text(
+        text = "TASK ALERTS",
+        color = Color(0xFFE2E8F0),
+        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        val pickModifier = Modifier
+          .weight(1f)
+          .height(36.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(Color(0xFF070B13))
+          .border(1.dp, Color(0xFF1E2B42), RoundedCornerShape(10.dp))
+          .clickable { onPickRingtone() }
+        Box(
+          modifier = if (pickRingtoneTestTag != null) pickModifier.testTag(pickRingtoneTestTag) else pickModifier
+            .padding(horizontal = 8.dp),
+          contentAlignment = Alignment.CenterStart
+        ) {
+          Text(
+            text = customRingtoneTitle,
+            color = Color(0xFF06B6D4),
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (pickRingtoneTestTag != null) Modifier.padding(horizontal = 8.dp) else Modifier
+          )
+        }
+
+        Surface(
+          onClick = onToggleTonePreview,
+          shape = RoundedCornerShape(10.dp),
+          color = Color(0xFF070B13),
+          border = BorderStroke(
+            1.dp,
+            if (isPlayingTonePreview) Color(0xFFEF4444).copy(alpha = 0.65f) else Color(0xFF06B6D4).copy(alpha = 0.45f)
+          ),
+          modifier = Modifier
+            .size(36.dp)
+            .testTag(previewToneTestTag)
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(
+              imageVector = if (isPlayingTonePreview) Icons.Default.Stop else Icons.Default.PlayArrow,
+              contentDescription = if (isPlayingTonePreview) "Stop Ringtone Preview" else "Play Ringtone Preview",
+              tint = if (isPlayingTonePreview) Color(0xFFEF4444) else Color(0xFF06B6D4),
+              modifier = Modifier.size(16.dp)
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LuxuryTaskAutoDeleteCard(
+  modifier: Modifier = Modifier,
+  isAutoDeleteEnabled: Boolean,
+  onIsAutoDeleteEnabledChange: (Boolean) -> Unit,
+  autoDeleteDays: Int,
+  autoDeleteDaysInput: String,
+  onAutoDeleteDaysInputChange: (String) -> Unit,
+  onAdjustAutoDeleteDays: (Int) -> Unit
+) {
+  val daysFocusRequester = remember { FocusRequester() }
+  Box(
+    modifier = modifier
+      .heightIn(min = 128.dp)
+      .clip(RoundedCornerShape(16.dp))
+      .background(
+        Brush.verticalGradient(
+          listOf(Color(0xFF101727), Color(0xFF0A0E18))
+        )
+      )
+      .border(
+        BorderStroke(
+          1.dp,
+          if (isAutoDeleteEnabled) Color(0xFFF59E0B).copy(alpha = 0.45f) else Color(0xFF1E2B42)
+        ),
+        RoundedCornerShape(16.dp)
+      )
+      .testTag("task_auto_delete_card")
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 128.dp)
+        .padding(12.dp),
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Box(
+          modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFF59E0B).copy(alpha = 0.15f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.AutoDelete,
+            contentDescription = null,
+            tint = Color(0xFFF59E0B),
+            modifier = Modifier.size(16.dp)
+          )
+        }
+
+        Switch(
+          checked = isAutoDeleteEnabled,
+          onCheckedChange = onIsAutoDeleteEnabledChange,
+          colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = Color(0xFFF59E0B),
+            uncheckedThumbColor = Color(0xFF94A3B8),
+            uncheckedTrackColor = Color(0xFF1E2C45)
+          ),
+          modifier = Modifier.testTag("auto_delete_switch")
+        )
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Text(
+        text = "TASK AUTO DELETE",
+        color = Color(0xFFE2E8F0),
+        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      if (isAutoDeleteEnabled) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        ) {
+          Surface(
+            onClick = { onAdjustAutoDeleteDays(-1) },
+            shape = CircleShape,
+            color = Color(0xFF141D2E),
+            border = BorderStroke(1.dp, Color(0xFF283A57)),
+            modifier = Modifier.size(28.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Text("-", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+            }
+          }
+
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .height(36.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color(0xFF070B13))
+              .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+              .clickable { daysFocusRequester.requestFocus() }
+              .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center
+            ) {
+              BasicTextField(
+                value = autoDeleteDaysInput,
+                onValueChange = onAutoDeleteDaysInputChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = TextStyle(
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFFF8FAFC),
+                  textAlign = TextAlign.Center
+                ),
+                cursorBrush = SolidColor(Color(0xFFF59E0B)),
+                modifier = Modifier
+                  .widthIn(min = 20.dp, max = 32.dp)
+                  .focusRequester(daysFocusRequester)
+                  .testTag("auto_delete_days_input")
+              )
+              Spacer(modifier = Modifier.width(2.dp))
+              Text(
+                text = "d",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF59E0B)
+              )
+            }
+          }
+
+          Surface(
+            onClick = { onAdjustAutoDeleteDays(1) },
+            shape = CircleShape,
+            color = Color(0xFF141D2E),
+            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+            modifier = Modifier.size(28.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCD34D))
+            }
+          }
+        }
+      } else {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF070B13))
+            .border(1.dp, Color(0xFF1E2B42), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp),
+          contentAlignment = Alignment.CenterStart
+        ) {
+          Text(
+            text = "Keep permanently",
+            color = Color(0xFF64748B),
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun LuxuryHardwareGrid(
   isSoundAlertEnabled: Boolean,
   onIsSoundAlertEnabledChange: (Boolean) -> Unit,
@@ -4250,130 +4746,18 @@ private fun LuxuryHardwareGrid(
     horizontalArrangement = Arrangement.spacedBy(10.dp)
   ) {
     // Column 1: Task Alerts Card
-    Box(
-      modifier = Modifier
-        .weight(1f)
-        .heightIn(min = 128.dp)
-        .clip(RoundedCornerShape(16.dp))
-        .background(
-          Brush.verticalGradient(
-            listOf(Color(0xFF101727), Color(0xFF0A0E18))
-          )
-        )
-        .border(
-          BorderStroke(
-            1.dp,
-            if (isSoundAlertEnabled) Color(0xFF06B6D4).copy(alpha = 0.4f) else Color(0xFF1E2B42)
-          ),
-          RoundedCornerShape(16.dp)
-        )
-    ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 128.dp)
-          .padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Box(
-            modifier = Modifier
-              .size(28.dp)
-              .clip(CircleShape)
-              .background(Color(0xFF06B6D4).copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(
-              imageVector = Icons.Default.MusicNote,
-              contentDescription = null,
-              tint = Color(0xFF06B6D4),
-              modifier = Modifier.size(16.dp)
-            )
-          }
-
-          Switch(
-            checked = isSoundAlertEnabled,
-            onCheckedChange = onIsSoundAlertEnabledChange,
-            colors = SwitchDefaults.colors(
-              checkedThumbColor = Color.White,
-              checkedTrackColor = Color(0xFF06B6D4),
-              uncheckedThumbColor = Color(0xFF94A3B8),
-              uncheckedTrackColor = Color(0xFF1E2C45)
-            ),
-            modifier = if (soundSwitchTestTag != null) Modifier.testTag(soundSwitchTestTag) else Modifier
-          )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-          text = "TASK ALERTS",
-          color = Color(0xFFE2E8F0),
-          fontWeight = FontWeight.Bold,
-          fontFamily = FontFamily.Monospace,
-          fontSize = 11.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          val pickModifier = Modifier
-            .weight(1f)
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF070B13))
-            .border(1.dp, Color(0xFF1E2B42), RoundedCornerShape(10.dp))
-            .clickable { onPickRingtone() }
-          Box(
-            modifier = if (pickRingtoneTestTag != null) pickModifier.testTag(pickRingtoneTestTag) else pickModifier
-              .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.CenterStart
-          ) {
-            Text(
-              text = customRingtoneTitle,
-              color = Color(0xFF06B6D4),
-              fontSize = 10.sp,
-              fontFamily = FontFamily.Monospace,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = if (pickRingtoneTestTag != null) Modifier.padding(horizontal = 8.dp) else Modifier
-            )
-          }
-
-          Surface(
-            onClick = onToggleTonePreview,
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF070B13),
-            border = BorderStroke(
-              1.dp,
-              if (isPlayingTonePreview) Color(0xFFEF4444).copy(alpha = 0.65f) else Color(0xFF06B6D4).copy(alpha = 0.45f)
-            ),
-            modifier = Modifier
-              .size(36.dp)
-              .testTag(previewToneTestTag)
-          ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-              Icon(
-                imageVector = if (isPlayingTonePreview) Icons.Default.Stop else Icons.Default.PlayArrow,
-                contentDescription = if (isPlayingTonePreview) "Stop Ringtone Preview" else "Play Ringtone Preview",
-                tint = if (isPlayingTonePreview) Color(0xFFEF4444) else Color(0xFF06B6D4),
-                modifier = Modifier.size(16.dp)
-              )
-            }
-          }
-        }
-      }
-    }
+    LuxuryTaskAlertsCard(
+      modifier = Modifier.weight(1f),
+      isSoundAlertEnabled = isSoundAlertEnabled,
+      onIsSoundAlertEnabledChange = onIsSoundAlertEnabledChange,
+      soundSwitchTestTag = soundSwitchTestTag,
+      customRingtoneTitle = customRingtoneTitle,
+      onPickRingtone = onPickRingtone,
+      pickRingtoneTestTag = pickRingtoneTestTag,
+      isPlayingTonePreview = isPlayingTonePreview,
+      onToggleTonePreview = onToggleTonePreview,
+      previewToneTestTag = previewToneTestTag
+    )
 
     // Column 2: Auto DND Card
     Box(
@@ -4720,7 +5104,7 @@ private fun DualSessionCard(
       OutlinedTextField(
         value = title,
         onValueChange = onTitleChange,
-        placeholder = { Text(if (sessionNumber == 1) "Morning Deep Work" else "Afternoon Synthesis", color = TextTertiary) },
+        placeholder = { Text("Session $sessionNumber name", color = TextTertiary) },
         modifier = Modifier.fillMaxWidth().testTag("session_${sessionNumber}_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF070B13),
@@ -4829,7 +5213,7 @@ private fun DualSessionCard(
         switchTestTag = "session_${sessionNumber}_voice_switch",
         voiceMessage = voiceMessage,
         onVoiceMessageChange = onVoiceMessageChange,
-        placeholderText = "Session $sessionNumber voice announcement",
+        placeholderText = "Session $sessionNumber starting voice message",
         messageTestTag = "session_${sessionNumber}_voice_input",
         onTestVoice = onTestVoice,
         testButtonTestTag = "session_${sessionNumber}_test_voice_button",
@@ -4841,7 +5225,7 @@ private fun DualSessionCard(
         showEndVoiceField = true,
         endVoiceMessage = endVoiceMessage,
         onEndVoiceMessageChange = onEndVoiceMessageChange,
-        endPlaceholderText = "Optional Session $sessionNumber end voice",
+        endPlaceholderText = "Session $sessionNumber ending voice message",
         endMessageTestTag = "session_${sessionNumber}_end_voice_input",
         onTestEndVoice = onTestEndVoice,
         testEndButtonTestTag = "session_${sessionNumber}_test_end_voice_button",

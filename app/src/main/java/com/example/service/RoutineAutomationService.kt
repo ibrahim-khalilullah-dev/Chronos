@@ -626,6 +626,7 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
     val categoryName = intent.getStringExtra(AutomationManager.EXTRA_CATEGORY_NAME) ?: "Routine Focus"
     val formattedDuration = intent.getStringExtra(AutomationManager.EXTRA_FORMATTED_DURATION) ?: ""
     val formattedEndTime = intent.getStringExtra(AutomationManager.EXTRA_FORMATTED_END_TIME) ?: ""
+    val formattedDndStartTime = intent.getStringExtra(AutomationManager.EXTRA_FORMATTED_DND_START_TIME) ?: ""
     val durationMinutes = intent.getIntExtra(AutomationManager.EXTRA_DURATION_MINUTES, -1)
 
     if (durationMinutes == 0) {
@@ -674,6 +675,10 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
           taskId = taskId,
           isEndAnnouncement = false
         )
+        voiceSessionStartElapsedMs = SystemClock.elapsedRealtime()
+        registerVoiceStopHardwareListeners()
+        scheduleTtsSafetyTimeout()
+        _serviceState.value = _serviceState.value.copy(isSpeaking = true)
         if (isSoundAlertEnabled) {
           ttsDelayRunnable?.let { mainHandler.removeCallbacks(it) }
           val delayRunnable = Runnable {
@@ -738,7 +743,14 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
     val activeDndOwner = AutomationManager.getActiveDndTaskId(this)
     if (enableDnd && AutomationManager.isDndPermissionGranted(this)) {
       if (dndDelayMinutes <= 0) {
-        currentDndApplied = AutomationManager.setDndMode(this, true, taskId)
+        currentDndApplied = AutomationManager.setDndMode(
+          context = this,
+          enabled = true,
+          taskId = taskId,
+          taskTitle = title,
+          startTimeLabel = formattedDndStartTime.ifBlank { null },
+          endTimeLabel = formattedEndTime.ifBlank { null }
+        )
       } else {
         if (currentDndApplied && (activeDndOwner == null || activeDndOwner == previousTaskId || activeDndOwner == taskId)) {
           AutomationManager.setDndMode(this, false, activeDndOwner ?: taskId)

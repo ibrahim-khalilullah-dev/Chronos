@@ -42,22 +42,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,13 +74,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.RoutineTask
+import com.example.model.WorkloadTier
 import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
 import com.example.ui.NavigationTab
@@ -97,13 +94,10 @@ import com.example.ui.screens.TimelineScreen
 import com.example.ui.screens.TrashBinScreen
 import com.example.ui.theme.AnchorGradientStart
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.OneUiBackground
-import com.example.ui.theme.OneUiBorder
 import com.example.ui.theme.OneUiSurface
-import com.example.ui.theme.OneUiSurfaceElevated
-import com.example.ui.theme.OneUiSurfaceHigh
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.workloadBackgroundBrush
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -157,11 +151,20 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
   val pendingDraftTasks by viewModel.pendingDraftTasks.collectAsState()
   val pendingDraftAnchors by viewModel.pendingDraftAnchors.collectAsState()
   val hasSmartAutoPlaceCandidate by viewModel.hasSmartAutoPlaceCandidate.collectAsState()
+  val hasBackupStoragePermission by viewModel.hasBackupStoragePermission.collectAsState()
+  val backupVaultStatus by viewModel.backupVaultStatus.collectAsState()
+  val backupSyncState by viewModel.backupSyncState.collectAsState()
+  val isHomeBackupSkipped by viewModel.isHomeBackupSkipped.collectAsState()
+  val todayDateKey by viewModel.todayDateKey.collectAsState()
+  val toastMessage by viewModel.toastMessage.collectAsState()
+  val weeklyWorkloads by viewModel.weeklyWorkloads.collectAsState()
+  val activeWorkloadTier = weeklyWorkloads[activeDay] ?: WorkloadTier.NO_WORK
 
   // Modal Sheet State
   var isModalOpen by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<RoutineTask?>(null) }
   var editingTaskActiveFlexedMinutes by remember { mutableStateOf<Int?>(null) }
+  var editingFromEngineTab by remember { mutableStateOf(false) }
   var showAddChooserSheet by remember { mutableStateOf(false) }
   var showArchitectureGuideSheet by remember { mutableStateOf(false) }
 
@@ -171,11 +174,37 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
     onResult = { /* Permission handled */ }
   )
 
+  // Runtime Storage Permission for Android 7-10 (Android 11+ uses All Files Access Settings)
+  val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestMultiplePermissions(),
+    onResult = {
+      viewModel.refreshPermissions()
+      viewModel.syncBackupStorageOnResume()
+    }
+  )
+
+  val requestBackupStorageAccess: () -> Unit = {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      AutomationManager.openBackupStorageSettings(context)
+    } else {
+      legacyStoragePermissionLauncher.launch(
+        arrayOf(
+          Manifest.permission.READ_EXTERNAL_STORAGE,
+          Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+      )
+    }
+  }
+
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> viewModel.onUiForegrounded()
+        Lifecycle.Event.ON_RESUME -> {
+          viewModel.refreshPermissions()
+          viewModel.syncBackupStorageOnResume()
+        }
         Lifecycle.Event.ON_STOP -> viewModel.onUiBackgrounded()
         else -> Unit
       }
@@ -198,9 +227,14 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
     viewModel.refreshDndPermission()
   }
 
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(workloadBackgroundBrush(activeWorkloadTier))
+  ) {
   Scaffold(
     modifier = Modifier.fillMaxSize(),
-    containerColor = OneUiBackground,
+    containerColor = Color.Transparent,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     bottomBar = {
       NavigationBar(
@@ -323,6 +357,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               viewModel.previewQuickAdjustAnchor(slotNum, delta)
             },
             onEditTask = { task ->
+              editingFromEngineTab = false
               if (task.slotNumber != null) {
                 editingTaskActiveFlexedMinutes = null
                 editingTask = effectiveAnchors.firstOrNull { it.slotNumber == task.slotNumber } ?: task
@@ -387,6 +422,20 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate,
             onSmartAutoPlace = { onNoChanges ->
               viewModel.previewSmartAutoPlace(onNoChanges)
+            },
+            todayDateKey = todayDateKey,
+            hasBackupStoragePermission = hasBackupStoragePermission,
+            backupSyncState = backupSyncState,
+            isHomeBackupSkipped = isHomeBackupSkipped,
+            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+            weeklyWorkloads = weeklyWorkloads,
+            onRequestBackupStoragePermission = requestBackupStorageAccess,
+            onRestoreBackupNow = { viewModel.restoreBackupFromPublicVault() },
+            onTriggerBackupNow = { viewModel.triggerManualBackupNow() },
+            onSkipHomeBackup = { viewModel.skipHomeBackupSetup() },
+            onRequestBatteryOptimization = {
+              viewModel.requestBatteryOptimizationExemption()
+              viewModel.refreshPermissions()
             }
           )
         }
@@ -420,7 +469,15 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             onTestVoice = { task ->
               AutomationManager.startAutomationService(context, task)
             },
-            onStopAutomation = { viewModel.stopActiveAutomation() }
+            onStopAutomation = { viewModel.stopActiveAutomation() },
+            hasBackupStoragePermission = hasBackupStoragePermission,
+            backupVaultStatus = backupVaultStatus,
+            backupSyncState = backupSyncState,
+            onRequestBackupStoragePermission = requestBackupStorageAccess,
+            onTriggerBackupNow = { onResult ->
+              viewModel.triggerManualBackupNow { _, msg -> onResult(msg) }
+            },
+            onRestoreBackupNow = { viewModel.restoreBackupFromPublicVault() }
           )
         }
 
@@ -453,6 +510,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             anchors = effectiveAnchors,
             dynamicTasks = effectiveDynamics,
             onEditTask = { task ->
+              editingFromEngineTab = true
               if (task.slotNumber != null) {
                 editingTaskActiveFlexedMinutes = null
                 editingTask = effectiveAnchors.firstOrNull { it.slotNumber == task.slotNumber } ?: task
@@ -474,7 +532,8 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
                 )
               }
               isModalOpen = true
-            }
+            },
+            todayDateKey = todayDateKey
           )
         }
 
@@ -540,6 +599,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 showAddChooserSheet = false
+                editingFromEngineTab = false
                 editingTask = null
                 editingTaskActiveFlexedMinutes = null
                 isModalOpen = true
@@ -678,12 +738,13 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             isModalOpen = false
             editingTask = null
             editingTaskActiveFlexedMinutes = null
+            editingFromEngineTab = false
           },
           onSaveTask = { task ->
-            viewModel.previewSaveDynamicTask(task)
+            viewModel.previewSaveDynamicTask(task, fromEngineTab = editingFromEngineTab)
           },
           onSaveFluidTwin = { request ->
-            viewModel.previewSaveFluidTwin(request)
+            viewModel.previewSaveFluidTwin(request, fromEngineTab = editingFromEngineTab)
           },
           onSaveAnchorDetails = { slot, title, start, duration, voice, dnd, haptic, days, isVoice, notifTitle, notifBody, ringUri, ringTitle, isSoundAlert, friTitle, friStart, friDur, friVoice, volume, dndDelay ->
             viewModel.updateAnchorDetails(
@@ -728,7 +789,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             )
           },
           onSaveAnchorComplete = { updatedAnchor ->
-            viewModel.previewUpdateAnchorTask(updatedAnchor)
+            viewModel.previewUpdateAnchorTask(updatedAnchor, fromEngineTab = editingFromEngineTab)
           },
           onMoveToTrash = { taskId ->
             viewModel.moveToTrash(taskId)
@@ -752,6 +813,44 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
           onDismiss = { showArchitectureGuideSheet = false }
         )
       }
+
+      // Minimal 2-Second Bottom Action Toast Overlay (Backup updated / Routine & history restored)
+      AnimatedVisibility(
+        visible = toastMessage != null,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = 18.dp, start = 20.dp, end = 20.dp)
+      ) {
+        Surface(
+          shape = RoundedCornerShape(24.dp),
+          color = Color(0xFF0A1424).copy(alpha = 0.96f),
+          border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.65f)),
+          shadowElevation = 10.dp,
+          modifier = Modifier.testTag("backup_action_toast")
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.CloudDone,
+              contentDescription = null,
+              tint = Color(0xFF34D399),
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = toastMessage.orEmpty(),
+              color = Color(0xFFECFDF5),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+        }
+      }
     }
+  }
   }
 }
