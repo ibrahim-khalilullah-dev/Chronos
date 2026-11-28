@@ -1331,7 +1331,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `timeline sequential HomeOnboardingCard progresses Backup to DND to Battery and hides when complete`() {
+  fun `timeline sequential HomeOnboardingCard progresses Backup Restore to DND to Battery and hides when complete`() {
     val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
     val sched = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.MONDAY)
 
@@ -1382,28 +1382,81 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_restore_backup_button"))
     composeTestRule.onNodeWithTag("home_restore_backup_button").assertIsDisplayed()
 
-    // Step 1c: Backup Now mode when local data differs
+    // Step 1c: LOCAL_DATA_NO_BACKUP / DIFF_DETECTED must NOT show home_backup_now_button on HomeOnboardingCard (advances cleanly to DND)
     syncState = com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP
     composeTestRule.waitForIdle()
-    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_backup_now_button"))
-    composeTestRule.onNodeWithTag("home_backup_now_button").assertIsDisplayed()
-
-    // Step 2: Skip backup -> DND Permission SECOND
-    composeTestRule.onNodeWithTag("skip_home_backup_button").performClick()
-    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_backup_now_button").assertDoesNotExist()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("grant_dnd_permission_button"))
     composeTestRule.onNodeWithTag("grant_dnd_permission_button").assertIsDisplayed()
 
-    // Step 3: DND granted -> Battery Whitelist THIRD
+    // Step 2: DND granted -> Battery Whitelist THIRD
     dndGranted = true
     composeTestRule.waitForIdle()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_whitelist_battery_button"))
     composeTestRule.onNodeWithTag("home_whitelist_battery_button").assertIsDisplayed()
 
-    // Step 4: All satisfied -> card vanishes
+    // Step 3: All satisfied -> card vanishes
     batteryIgnored = true
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_onboarding_card").assertDoesNotExist()
+  }
+
+  @Test
+  fun `timeline header shows top-right backup sync capsule with confirm & dismiss and renders all 7 single-row day pills`() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val sched = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.MONDAY)
+
+    var showCapsule by mutableStateOf(true)
+    var confirmClicks = 0
+    var dismissClicks = 0
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.TimelineScreen(
+          activeDay = RoutineDay.MONDAY,
+          onSelectDay = {},
+          scheduleResult = sched,
+          sleepDurationMinutes = 360,
+          currentMinute = 400,
+          isDndGranted = true,
+          activeAutomation = com.example.service.ActiveAutomationState(),
+          sortMode = com.example.ui.TimelineSortMode.EARLIEST_START,
+          deletedCount = 0,
+          onSelectSortMode = {},
+          onQuickAdjustAnchor = { _, _ -> },
+          onEditTask = {},
+          onMoveToTrash = {},
+          onOpenTrashBin = {},
+          onStopAutomation = {},
+          onRefreshDndPermission = {},
+          anchors = anchors,
+          hasBackupStoragePermission = true,
+          backupSyncState = com.example.data.BackupSyncState.DIFF_DETECTED,
+          showBackupSyncCapsule = showCapsule,
+          onConfirmBackupSync = { confirmClicks++ },
+          onDismissBackupSync = {
+            dismissClicks++
+            showCapsule = false
+          },
+          isBatteryOptimizationIgnored = true
+        )
+      }
+    }
+
+    // All 7 day pills (Saturday -> Friday) are displayed without scrolling
+    RoutineDay.entries.forEach { day ->
+      composeTestRule.onNodeWithTag("day_pill_${day.name.lowercase()}").assertIsDisplayed()
+    }
+
+    // Top-right Sync capsule appears with Check and Dismiss actions
+    composeTestRule.onNodeWithTag("backup_sync_header_capsule").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("backup_sync_confirm_button").assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("backup_sync_dismiss_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, confirmClicks)
+    assertEquals(1, dismissClicks)
+    composeTestRule.onNodeWithTag("backup_sync_header_capsule").assertDoesNotExist()
   }
 
   @Test

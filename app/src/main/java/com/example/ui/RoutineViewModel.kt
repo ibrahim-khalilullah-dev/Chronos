@@ -135,6 +135,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   private val _backupSyncState = MutableStateFlow(repository.evaluateBackupSyncState())
   val backupSyncState: StateFlow<BackupSyncState> = _backupSyncState.asStateFlow()
 
+  private val _currentSyncDiffSha = MutableStateFlow(repository.getCurrentSyncDiffSha256())
+  private val _dismissedBackupCapsuleSha = MutableStateFlow<String?>(null)
+
   private val _isHomeBackupSkipped = MutableStateFlow(repository.isHomeBackupSkipped())
   val isHomeBackupSkipped: StateFlow<Boolean> = _isHomeBackupSkipped.asStateFlow()
 
@@ -160,6 +163,20 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     dyn != null || anc != null
   }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+  val showTopRightBackupSyncCapsule: StateFlow<Boolean> = combine(
+    _hasBackupStoragePermission,
+    _backupSyncState,
+    _currentSyncDiffSha,
+    _dismissedBackupCapsuleSha,
+    hasPendingEdits
+  ) { hasStorage, syncState, currSha, dismissedSha, pendingEdits ->
+    !pendingEdits &&
+      hasStorage &&
+      (syncState == BackupSyncState.DIFF_DETECTED || syncState == BackupSyncState.LOCAL_DATA_NO_BACKUP) &&
+      currSha.isNotBlank() &&
+      currSha != dismissedSha
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
   private var nextManualPlacementOrder: Long = System.currentTimeMillis()
   private var uiTickerJob: Job? = null
   private var toastDismissJob: Job? = null
@@ -179,15 +196,21 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   private fun refreshBackupSyncStateSync() {
     _backupVaultStatus.value = repository.getBackupVaultStatus()
     _backupSyncState.value = repository.evaluateBackupSyncState()
+    _currentSyncDiffSha.value = repository.getCurrentSyncDiffSha256()
   }
 
   private fun refreshBackupSyncStateAsync() {
     viewModelScope.launch {
-      val (status, syncState) = withContext(Dispatchers.IO) {
-        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      val (status, syncState, syncSha) = withContext(Dispatchers.IO) {
+        Triple(
+          repository.getBackupVaultStatus(),
+          repository.evaluateBackupSyncState(),
+          repository.getCurrentSyncDiffSha256()
+        )
       }
       _backupVaultStatus.value = status
       _backupSyncState.value = syncState
+      _currentSyncDiffSha.value = syncSha
     }
   }
 
@@ -1101,23 +1124,32 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   fun syncBackupStorageOnResume() {
     refreshPermissionsNow()
     viewModelScope.launch {
-      val (status, syncState, backfilled) = withContext(Dispatchers.IO) {
+      val (vaultAndState, occAndSha) = withContext(Dispatchers.IO) {
         val occ = repository.backfillCompletedOccurrences()
-        Triple(repository.getBackupVaultStatus(), repository.evaluateBackupSyncState(), occ)
+        val vault = repository.getBackupVaultStatus()
+        val syncState = repository.evaluateBackupSyncState()
+        val syncSha = repository.getCurrentSyncDiffSha256()
+        (vault to syncState) to (occ to syncSha)
       }
-      _completedOccurrences7d.value = backfilled
-      _backupVaultStatus.value = status
-      _backupSyncState.value = syncState
+      _completedOccurrences7d.value = occAndSha.first
+      _backupVaultStatus.value = vaultAndState.first
+      _backupSyncState.value = vaultAndState.second
+      _currentSyncDiffSha.value = occAndSha.second
     }
     permissionFollowUpJob?.cancel()
     permissionFollowUpJob = viewModelScope.launch {
       delay(250L)
       refreshPermissionsNow()
-      val (status, syncState) = withContext(Dispatchers.IO) {
-        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      val (status, syncState, syncSha) = withContext(Dispatchers.IO) {
+        Triple(
+          repository.getBackupVaultStatus(),
+          repository.evaluateBackupSyncState(),
+          repository.getCurrentSyncDiffSha256()
+        )
       }
       _backupVaultStatus.value = status
       _backupSyncState.value = syncState
+      _currentSyncDiffSha.value = syncSha
     }
   }
 
@@ -1142,14 +1174,27 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     _isHomeBackupSkipped.value = true
   }
 
-  fun triggerManualBackupNow(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+  fun dismissBackupSyncCapsule() {
+    _dismissedBackupCapsuleSha.value = _currentSyncDiffSha.value
+  }
+
+  fun triggerManualBackupNow(
+    redirectToTimeline: Boolean = true,
+    onResult: (Boolean, String) -> Unit = { _, _ -> }
+  ) {
     viewModelScope.launch {
-      val (ok, status, syncState) = withContext(Dispatchers.IO) {
+      val (writtenAndStatus, stateAndSha) = withContext(Dispatchers.IO) {
         val written = repository.writePublicBackupNow()
-        Triple(written, repository.getBackupVaultStatus(), repository.evaluateBackupSyncState())
+        val status = repository.getBackupVaultStatus()
+        val syncState = repository.evaluateBackupSyncState()
+        val syncSha = repository.getCurrentSyncDiffSha256()
+        (written to status) to (syncState to syncSha)
       }
+      val ok = writtenAndStatus.first
+      val status = writtenAndStatus.second
       _backupVaultStatus.value = status
-      _backupSyncState.value = syncState
+      _backupSyncState.value = stateAndSha.first
+      _currentSyncDiffSha.value = stateAndSha.second
       val msg = if (ok && status.publicBackupExists) {
         "Backup updated"
       } else if (ok) {
@@ -1158,7 +1203,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         "Backup failed"
       }
       if (ok && status.publicBackupExists) {
-        selectTab(NavigationTab.TIMELINE)
+        _dismissedBackupCapsuleSha.value = null
+        if (redirectToTimeline) {
+          selectTab(NavigationTab.TIMELINE)
+        }
         showToast("Backup updated")
       }
       onResult(ok, msg)
@@ -1175,6 +1223,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         ok
       }
       if (restored) {
+        _dismissedBackupCapsuleSha.value = null
         clearPendingPreviewSnapshots()
         refreshFromRepository()
         selectTab(NavigationTab.TIMELINE)

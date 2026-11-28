@@ -210,6 +210,9 @@ fun TimelineScreen(
   onTriggerBackupNow: () -> Unit = {},
   onSkipHomeBackup: () -> Unit = {},
   onRequestBatteryOptimization: () -> Unit = {},
+  showBackupSyncCapsule: Boolean = false,
+  onConfirmBackupSync: () -> Unit = {},
+  onDismissBackupSync: () -> Unit = {},
   taskRatingHistory: List<TaskRatingRecord> = emptyList(),
   modifier: Modifier = Modifier
 ) {
@@ -243,7 +246,7 @@ fun TimelineScreen(
   }
 
   val showBackupOnboardingStep = !isHomeBackupSkipped &&
-    (!hasBackupStoragePermission || backupSyncState != BackupSyncState.IDENTICAL)
+    (!hasBackupStoragePermission || backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS)
   val showOnboardingCard = !isDndGranted || showBackupOnboardingStep || !isBatteryOptimizationIgnored
 
   // Header offset in LazyColumn items:
@@ -984,6 +987,7 @@ fun TimelineScreen(
           scheduledTasks = scheduleResult.scheduledTasks,
           hasPendingEdits = hasPendingEdits,
           hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate && onSmartAutoPlace != null,
+          showBackupSyncCapsule = showBackupSyncCapsule,
           hasCountdownPill = nextCountdownLabel != null,
           sortMode = sortMode,
           onSelectSortMode = {
@@ -1517,7 +1521,7 @@ fun TimelineScreen(
     // Top 48dp Vertical Fade Scrim behind pinned top-right glass capsule while scrolled
     val currentActiveDrag = draggedTask
     AnimatedVisibility(
-      visible = showTopScrim && (hasPendingEdits || nextCountdownLabel != null) && currentActiveDrag == null,
+      visible = showTopScrim && (hasPendingEdits || showBackupSyncCapsule || nextCountdownLabel != null) && currentActiveDrag == null,
       enter = fadeIn(tween(180)),
       exit = fadeOut(tween(180)),
       modifier = Modifier.align(Alignment.TopCenter)
@@ -1538,8 +1542,8 @@ fun TimelineScreen(
       )
     }
 
-    // Sticky Top-Right Obsidian Glass Countdown Pill / 3-Button Drag Confirmation Bar
-    if (currentActiveDrag == null && (hasPendingEdits || nextCountdownLabel != null)) {
+    // Sticky Top-Right Obsidian Glass Capsule (Drag Confirmation > Backup Sync > Countdown)
+    if (currentActiveDrag == null && (hasPendingEdits || showBackupSyncCapsule || nextCountdownLabel != null)) {
       Box(
         modifier = Modifier
           .align(Alignment.TopEnd)
@@ -1609,6 +1613,67 @@ fun TimelineScreen(
                   imageVector = Icons.Default.Close,
                   contentDescription = "Discard Schedule Edits",
                   tint = DangerRed
+                )
+              }
+            }
+          }
+        } else if (showBackupSyncCapsule) {
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF0F172A).copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier.testTag("backup_sync_header_capsule")
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.CloudDone,
+                contentDescription = null,
+                tint = CyanAccent,
+                modifier = Modifier.size(15.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = "Sync",
+                color = Color(0xFF67E8F9),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+              )
+              IconButton(
+                onClick = {
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  onConfirmBackupSync()
+                },
+                modifier = Modifier
+                  .size(36.dp)
+                  .testTag("backup_sync_confirm_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Check,
+                  contentDescription = "Sync Backup Now",
+                  tint = SuccessGreen,
+                  modifier = Modifier.size(18.dp)
+                )
+              }
+              IconButton(
+                onClick = {
+                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onDismissBackupSync()
+                },
+                modifier = Modifier
+                  .size(36.dp)
+                  .testTag("backup_sync_dismiss_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = "Dismiss Backup Sync",
+                  tint = DangerRed,
+                  modifier = Modifier.size(18.dp)
                 )
               }
             }
@@ -2111,6 +2176,7 @@ fun OneUiHeader(
   scheduledTasks: List<RoutineTask>,
   hasPendingEdits: Boolean = false,
   hasSmartAutoPlaceCandidate: Boolean = false,
+  showBackupSyncCapsule: Boolean = false,
   hasCountdownPill: Boolean = false,
   sortMode: TimelineSortMode,
   onSelectSortMode: (TimelineSortMode) -> Unit,
@@ -2124,6 +2190,7 @@ fun OneUiHeader(
   val titleEndClearance = when {
     hasPendingEdits && hasSmartAutoPlaceCandidate -> 196.dp
     hasPendingEdits -> 152.dp
+    showBackupSyncCapsule -> 148.dp
     hasCountdownPill -> 92.dp
     else -> 0.dp
   }
@@ -2163,81 +2230,82 @@ fun OneUiHeader(
 
     Spacer(modifier = Modifier.height(14.dp))
 
-    // Day Pills Selector (Sat to Fri): Real Today vs Inspected Day Visual Duality
-    LazyRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    // Day Pills Selector (Sat to Fri): Fits all 7 pills on one screen with Today-Only Dot & Soft Colors
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
       modifier = Modifier.fillMaxWidth()
     ) {
-      items(RoutineDay.entries, key = { it.name }) { day ->
+      RoutineDay.entries.forEach { day ->
         val isRealToday = day == systemToday
         val isSelected = day == activeDay
         val isFriday = day == RoutineDay.FRIDAY
         val workloadTier = weeklyWorkloads[day] ?: WorkloadTier.NO_WORK
         val workloadTint = workloadAccentColor(workloadTier)
         val fridayGoldBorder = Color(0xFFD4A843)
-        val fridayGoldText = Color(0xFFFDE68A)
+        val fridayGoldText = Color(0xFFF3DE9B)
 
-        // Visual Duality Styling + Workload Accent Indicator + Distinct Sacred Warm Gold Friday Highlight
         val (pillBorder, pillBackground, pillTextColor) = when {
           isFriday && isSelected && isRealToday -> Triple(
-            BorderStroke(1.5.dp, Color(0xFF10B981)),
-            Color(0xFF10B981).copy(alpha = 0.22f),
+            BorderStroke(1.4.dp, Color(0xFF10B981).copy(alpha = 0.85f)),
+            Color(0xFF10B981).copy(alpha = 0.16f),
             fridayGoldText
           )
           isFriday && isSelected && !isRealToday -> Triple(
-            BorderStroke(1.5.dp, Color(0xFFEF4444)),
-            fridayGoldBorder.copy(alpha = 0.14f),
+            BorderStroke(1.4.dp, Color(0xFFF87171).copy(alpha = 0.78f)),
+            fridayGoldBorder.copy(alpha = 0.10f),
             fridayGoldText
           )
           isFriday && !isSelected && isRealToday -> Triple(
-            BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-            fridayGoldBorder.copy(alpha = 0.10f),
+            BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+            fridayGoldBorder.copy(alpha = 0.06f),
             fridayGoldText
           )
           isFriday -> Triple(
-            BorderStroke(1.2.dp, fridayGoldBorder.copy(alpha = 0.72f)),
-            fridayGoldBorder.copy(alpha = 0.10f),
+            BorderStroke(1.dp, fridayGoldBorder.copy(alpha = 0.42f)),
+            fridayGoldBorder.copy(alpha = 0.06f),
             fridayGoldText
           )
           isSelected && isRealToday -> Triple(
-            BorderStroke(1.5.dp, Color(0xFF10B981)), // Emerald glow for active real today
-            Color(0xFF10B981).copy(alpha = 0.22f),
+            BorderStroke(1.4.dp, Color(0xFF10B981).copy(alpha = 0.85f)),
+            Color(0xFF10B981).copy(alpha = 0.16f),
             Color.White
           )
           isSelected && !isRealToday -> Triple(
-            BorderStroke(1.5.dp, Color(0xFFEF4444)), // Crimson Red for active inspected day
-            Color(0xFFEF4444).copy(alpha = 0.18f),
+            BorderStroke(1.4.dp, Color(0xFFF87171).copy(alpha = 0.78f)),
+            Color(0xFFEF4444).copy(alpha = 0.12f),
             Color.White
           )
           !isSelected && isRealToday -> Triple(
-            BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)), // Subtle emerald for unselected real today
-            workloadTint.copy(alpha = 0.10f),
+            BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+            Color(0xFF10B981).copy(alpha = 0.06f),
             Color(0xFFE2E8F0)
           )
           else -> Triple(
             BorderStroke(
               1.dp,
-              if (workloadTier == WorkloadTier.NO_WORK) OneUiBorder else workloadTint.copy(alpha = 0.42f)
+              if (workloadTier == WorkloadTier.NO_WORK) Color.White.copy(alpha = 0.08f) else workloadTint.copy(alpha = 0.22f)
             ),
-            if (workloadTier == WorkloadTier.NO_WORK) OneUiSurfaceElevated else workloadTint.copy(alpha = 0.10f),
+            if (workloadTier == WorkloadTier.NO_WORK) Color(0xFF131822) else workloadTint.copy(alpha = 0.05f),
             TextSecondary
           )
         }
 
         Surface(
           modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .border(pillBorder, RoundedCornerShape(16.dp))
+            .weight(if (isRealToday) 1.15f else 1f)
+            .clip(RoundedCornerShape(14.dp))
+            .border(pillBorder, RoundedCornerShape(14.dp))
             .clickable {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               onSelectDay(day)
             }
             .testTag("day_pill_${day.name.lowercase()}"),
           color = pillBackground,
-          shape = RoundedCornerShape(16.dp)
+          shape = RoundedCornerShape(14.dp)
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
           ) {
             Text(
@@ -2248,34 +2316,18 @@ fun OneUiHeader(
                 isFriday -> FontWeight.SemiBold
                 else -> FontWeight.Medium
               },
-              fontSize = 13.sp
+              fontSize = 12.sp,
+              maxLines = 1,
+              softWrap = false
             )
 
             if (isRealToday) {
-              // Persistent small emerald green indicator dot (● #10B981) permanently marking real today
-              Spacer(modifier = Modifier.width(5.dp))
-              Box(
-                modifier = Modifier
-                  .size(6.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF10B981))
-              )
-            } else if (isSelected) {
-              // Glowing red indicator dot (● #EF4444) for inspected day (not real today)
-              Spacer(modifier = Modifier.width(5.dp))
-              Box(
-                modifier = Modifier
-                  .size(6.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFFEF4444))
-              )
-            } else if (workloadTier != WorkloadTier.NO_WORK) {
-              Spacer(modifier = Modifier.width(5.dp))
+              Spacer(modifier = Modifier.width(3.dp))
               Box(
                 modifier = Modifier
                   .size(5.dp)
                   .clip(CircleShape)
-                  .background(workloadTint)
+                  .background(Color(0xFF10B981))
               )
             }
           }
@@ -2631,7 +2683,7 @@ fun HomeOnboardingCard(
   onRequestBatteryOptimization: () -> Unit
 ) {
   val showBackupStep = !isHomeBackupSkipped &&
-    (!hasBackupStoragePermission || backupSyncState != BackupSyncState.IDENTICAL)
+    (!hasBackupStoragePermission || backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS)
 
   when {
     showBackupStep -> {

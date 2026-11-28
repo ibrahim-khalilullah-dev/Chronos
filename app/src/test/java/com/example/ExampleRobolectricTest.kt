@@ -2384,4 +2384,83 @@ class ExampleRobolectricTest {
       repo.getPrivateMirrorFile().delete()
     }
   }
+
+  @Test
+  @Config(sdk = [29])
+  fun `routineViewModel showTopRightBackupSyncCapsule dismisses per sha256 and reappears on new edits`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(
+      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+      android.Manifest.permission.READ_EXTERNAL_STORAGE
+    )
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(app)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app)
+      vm.syncBackupStorageOnResume()
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasBackupStoragePermission.value) break
+      }
+      assertTrue(vm.hasBackupStoragePermission.value)
+
+      // Fresh install (IDENTICAL) -> capsule hidden
+      assertFalse(vm.showTopRightBackupSyncCapsule.value)
+
+      // Add a dynamic task -> LOCAL_DATA_NO_BACKUP -> capsule appears
+      val task1 = RoutineTask(
+        id = "cap_task_1",
+        title = "Capsule Task 1",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 30,
+        selectedDays = RoutineDay.allDays()
+      )
+      vm.saveDynamicTask(task1)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.showTopRightBackupSyncCapsule.value) break
+      }
+      assertTrue(vm.showTopRightBackupSyncCapsule.value)
+
+      // Dismiss capsule -> hides for this exact SHA-256
+      vm.dismissBackupSyncCapsule()
+      for (i in 0..10) {
+        Thread.sleep(15)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.showTopRightBackupSyncCapsule.value) break
+      }
+      assertFalse(vm.showTopRightBackupSyncCapsule.value)
+
+      // Mutate data again -> new SHA-256 -> capsule reappears!
+      val task2 = task1.copy(id = "cap_task_2", title = "Capsule Task 2", startTimeMinute = 540)
+      vm.saveDynamicTask(task2)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.showTopRightBackupSyncCapsule.value) break
+      }
+      assertTrue(vm.showTopRightBackupSyncCapsule.value)
+
+      // Confirm sync without redirecting away from current tab -> IDENTICAL -> capsule disappears
+      vm.selectTab(com.example.ui.NavigationTab.AUTOMATION)
+      vm.triggerManualBackupNow(redirectToTimeline = false)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.showTopRightBackupSyncCapsule.value) break
+      }
+      assertFalse(vm.showTopRightBackupSyncCapsule.value)
+      assertEquals(com.example.ui.NavigationTab.AUTOMATION, vm.activeTab.value)
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
 }

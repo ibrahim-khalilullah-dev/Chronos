@@ -53,23 +53,31 @@ val FluidTwinGradientEnd = Color(0xFF06B6D4)
 val FluidTwinSubtleBrush = gradientBrushWithAlpha(FluidTwinGradientStart, FluidTwinGradientEnd, 0.16f)
 val FluidTwinBorderColor = Color(0xFFA78BFA).copy(alpha = 0.36f)
 
-val HighPriorityGradientStart = Color(0xFFF59E0B)
-val HighPriorityGradientEnd = Color(0xFFF43F5E)
-val HighPrioritySubtleBrush = gradientBrushWithAlpha(HighPriorityGradientStart, HighPriorityGradientEnd, 0.16f)
-val HighPriorityBorderColor = Color(0xFFFBBF24).copy(alpha = 0.36f)
+val HighPriorityGradientStart = Color(0xFFF43F5E)
+val HighPriorityGradientEnd = Color(0xFFDB2777)
+val HighPrioritySubtleBrush = gradientBrushWithAlpha(HighPriorityGradientStart, HighPriorityGradientEnd, 0.085f)
+val HighPriorityBorderColor = Color(0xFFFB7185).copy(alpha = 0.27f)
 
-// Eye-Friendly AMOLED Global Background Gradients by Daily WorkloadTier
+// Ultra-Soft AMOLED Global Background Gradients (fade cleanly into pure #0B0E14 by 0.28f)
 private val NoWorkBackgroundBrush = Brush.verticalGradient(
-  listOf(Color(0xFF0E131D), Color(0xFF0B0E14), Color(0xFF080A0F))
+  0.0f to Color(0xFF0D1017),
+  0.28f to Color(0xFF0B0E14),
+  1.0f to Color(0xFF0B0E14)
 )
 private val LowWorkloadBackgroundBrush = Brush.verticalGradient(
-  listOf(Color(0xFF0D191B), Color(0xFF0B1015), Color(0xFF090C11))
+  0.0f to Color(0xFF0C1315),
+  0.28f to Color(0xFF0B0E14),
+  1.0f to Color(0xFF0B0E14)
 )
 private val ModerateWorkloadBackgroundBrush = Brush.verticalGradient(
-  listOf(Color(0xFF131426), Color(0xFF0C0F17), Color(0xFF090B11))
+  0.0f to Color(0xFF0E1019),
+  0.28f to Color(0xFF0B0E14),
+  1.0f to Color(0xFF0B0E14)
 )
 private val HeavyWorkloadBackgroundBrush = Brush.verticalGradient(
-  listOf(Color(0xFF1D1219), Color(0xFF100E15), Color(0xFF0A0C11))
+  0.0f to Color(0xFF140E12),
+  0.28f to Color(0xFF0B0E14),
+  1.0f to Color(0xFF0B0E14)
 )
 
 fun workloadBackgroundBrush(tier: WorkloadTier): Brush = when (tier) {
@@ -81,9 +89,9 @@ fun workloadBackgroundBrush(tier: WorkloadTier): Brush = when (tier) {
 
 fun workloadAccentColor(tier: WorkloadTier): Color = when (tier) {
   WorkloadTier.NO_WORK -> Color(0xFF64748B)
-  WorkloadTier.LOW -> Color(0xFF10B981)
+  WorkloadTier.LOW -> Color(0xFF34D399)
   WorkloadTier.MODERATE -> Color(0xFF818CF8)
-  WorkloadTier.HEAVY -> Color(0xFFF43F5E)
+  WorkloadTier.HEAVY -> Color(0xFFE8799A)
 }
 
 // Semantic Colors

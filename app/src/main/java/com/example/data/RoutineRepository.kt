@@ -232,6 +232,8 @@ class RoutineRepository(context: Context) {
     return computeSha256(canonicalJsonString(cloned))
   }
 
+  fun getCurrentSyncDiffSha256(): String = computeSyncDiffPayloadSha256(buildCurrentPayloadObject())
+
   private fun buildCanonicalPayloadJson(
     sleepDurationMinutes: Int,
     bufferMinutes: Int,
