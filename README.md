@@ -6,16 +6,32 @@
 
 <div align="center">
   <br/>
-  <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download-APK%20(Direct%20Install)-10B981?style=for-the-badge&logo=android&logoColor=white&labelColor=0B0E14" height="54" alt="Download Chronos APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+  <a href="https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk" download="chronos.apk">
+    <img src="https://img.shields.io/badge/Download-v1.9%20APK%20(GitHub%20Releases)-10B981?style=for-the-badge&logo=android&logoColor=white&labelColor=0B0E14" height="54" alt="Download Chronos v1.9 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v1.8 • Direct one-tap APK installation • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v1.9 (<code>versionCode = 9</code>) • Recommended: <a href="https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk">GitHub Releases APK</a> or <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk">Direct chronos.apk</a> • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
 *Engineered specifically for low-overhead, zero-polling execution on memory-constrained devices (Samsung Galaxy A24 / MediaTek Helio G99, 4GB RAM) with complete immunity against aggressive OEM battery killer heuristics.*
 
 </div>
+
+---
+
+## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.8 In-Place)
+
+Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.8` installs directly in-place** without uninstalling or losing local routines.
+
+1. **Tap Download / `"Download anyway"`:** Download `chronos.apk` from [GitHub Releases (Recommended)](https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/releases/latest/download/chronos.apk) or the root [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk) link.
+2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
+3. **Tap `Install anyway` on Play Protect:** When Play Protect shows `"Play Protect hasn't seen an app from this developer before"`, tap **`Install anyway`** directly above the blue `Got it` button (**do NOT tap `Got it`**, as `Got it` cancels the installation).
+
+### Optional SHA-256 Integrity Verification
+```bash
+sha256sum chronos.apk
+```
+Verify that the printed digest matches the release checksum published on the GitHub Release page before installing.
 
 ---
 
@@ -178,6 +194,13 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ---
 
+### 17. v1.9 Sacred Friday Highlight, Backup-First Setup & 24h/7d Locked Focus Ratings ⭐
+- **Sacred Warm Gold Friday (`Fri`) Pill:** The Timeline day selector distinguishes `Fri` with Sacred Warm Gold / Champagne styling (`#D4A843` border, `#FDE68A` text) across selected, today, and inactive states without colliding with emerald Today, crimson Inspected, or workload indicators.
+- **Backup-First Onboarding & Automation Order:** Both the Timeline sequential setup card (`Backup → DND → Battery`) and the Automation Center (`Backup Vault → DND Policy → Deep Sleep Whitelist → Exact Alarm`) prioritize Backup & Restore before system permissions.
+- **24h Editable & 7-Day Single-Rate Locked Focus Ratings:** Ratings made within 24 hours of task completion remain freely editable with non-destructive 1-tap re-rating (plus Cancel); unrated tasks aged 24 hours to 7 days allow one final rating that locks permanently (`🔒 Locked`). A dedicated **7-Day Focus Catch-Up** sheet (`⭐ 7d Ratings`) in both Timeline and Settings surfaces frozen 7-day completed snapshots grouped by date (`All` / `Unrated` filters) and is cleanly excluded from SHA-256 backup sync diffs.
+
+---
+
 ## 🛠️ Technology Stack
 
 | Layer | Technology | Rationale & Responsibility |
@@ -212,22 +235,22 @@ cd Chronos-Routine-Engine
 # Run comprehensive Robolectric unit tests
 gradle :app:testDebugUnitTest
 
-# Assemble and synchronize root APK for mobile direct downloads
-gradle :app:assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk chronos.apk
-git add chronos.apk README.md && git commit -m "release: update chronos.apk and documentation" && git push
+# Assemble R8-minified production release APK and synchronize root APK
+gradle :app:assembleRelease && cp app/build/outputs/apk/release/app-release.apk chronos.apk
+git add chronos.apk README.md && git commit -m "release: v1.9 chronos.apk and documentation" && git push
 ```
 
-The compiled APK will be generated and synchronized at:
+The compiled release APK will be generated and synchronized at:
 ```text
 chronos.apk
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk
 ```
 
 ---
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v1.8 (`versionCode = 8`)
+- **App Release Version:** v1.9 (`versionCode = 9`, R8 minified & resource-shrunk)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)

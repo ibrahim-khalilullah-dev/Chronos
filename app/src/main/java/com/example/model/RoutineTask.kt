@@ -5,8 +5,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val LOCAL_DATE_ISO_FORMAT: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+  override fun initialValue(): SimpleDateFormat {
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US)
+  }
+}
+
 fun localDateIsoFromMillis(millis: Long): String {
-  return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+  val formatter = LOCAL_DATE_ISO_FORMAT.get() ?: SimpleDateFormat("yyyy-MM-dd", Locale.US)
+  return formatter.format(Date(millis))
 }
 
 fun currentLocalDateIso(): String = localDateIsoFromMillis(System.currentTimeMillis())
@@ -113,7 +120,8 @@ data class RoutineTask(
   val fridayEndVoiceMessage: String? = null,
   val isAutoDeleteEnabled: Boolean = false,
   val autoDeleteDays: Int = 7,
-  val autoDeleteExpiresAtMillis: Long? = null
+  val autoDeleteExpiresAtMillis: Long? = null,
+  val createdAtMillis: Long = 0L
 ) {
   fun isAutoDeleteExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
     if (type != TaskType.DYNAMIC || durationMinutes > 0 || !isAutoDeleteEnabled) return false
@@ -239,6 +247,9 @@ data class ScheduleGap(
   val durationMinutes: Int = endMinute - startMinute
 )
 
+const val RATING_EDIT_WINDOW_MILLIS = 24L * 60L * 60L * 1000L
+const val RATING_CATCHUP_WINDOW_MILLIS = 7L * 24L * 60L * 60L * 1000L
+
 @Immutable
 data class TaskRatingRecord(
   val taskId: String,
@@ -247,5 +258,72 @@ data class TaskRatingRecord(
   val durationMinutes: Int,
   val ratingPct: Int,
   val timestamp: Long = System.currentTimeMillis(),
-  val dateKey: String = currentLocalDateIso()
+  val dateKey: String = currentLocalDateIso(),
+  val taskEndMillis: Long = timestamp,
+  val ratedAtMillis: Long = System.currentTimeMillis(),
+  val isLocked: Boolean = false
 )
+
+@Immutable
+data class CompletedTaskOccurrence(
+  val taskId: String,
+  val taskTitle: String,
+  val category: String,
+  val durationMinutes: Int,
+  val dateKey: String,
+  val taskStartMillis: Long,
+  val taskEndMillis: Long,
+  val slotNumber: Int? = null,
+  val isFluidTwin: Boolean = false
+) {
+  val occurrenceKey: String
+    get() = "${taskId}_${dateKey}"
+}
+
+enum class RatingWindowState {
+  EDITABLE_24H,
+  SINGLE_RATE_FINAL_7D,
+  LOCKED,
+  EXPIRED
+}
+
+fun resolveRatingWindowState(
+  taskEndMillis: Long,
+  existingRecord: TaskRatingRecord?,
+  nowMillis: Long = System.currentTimeMillis()
+): RatingWindowState {
+  val elapsed = nowMillis - taskEndMillis
+  if (elapsed < 0L || elapsed >= RATING_CATCHUP_WINDOW_MILLIS) {
+    return RatingWindowState.EXPIRED
+  }
+  if (existingRecord?.isLocked == true) {
+    return RatingWindowState.LOCKED
+  }
+  return if (elapsed < RATING_EDIT_WINDOW_MILLIS) {
+    RatingWindowState.EDITABLE_24H
+  } else {
+    if (existingRecord != null) {
+      RatingWindowState.LOCKED
+    } else {
+      RatingWindowState.SINGLE_RATE_FINAL_7D
+    }
+  }
+}
+
+fun computeCompletedTaskEndMillis(
+  task: RoutineTask,
+  nowMillis: Long = System.currentTimeMillis()
+): Long {
+  val cal = java.util.Calendar.getInstance().apply {
+    timeInMillis = nowMillis
+    set(java.util.Calendar.HOUR_OF_DAY, 0)
+    set(java.util.Calendar.MINUTE, 0)
+    set(java.util.Calendar.SECOND, 0)
+    set(java.util.Calendar.MILLISECOND, 0)
+  }
+  val todayMidnightMillis = cal.timeInMillis
+  val dur = task.durationMinutes.coerceAtLeast(0)
+  val rawEndMin = task.startTimeMinute + dur
+  val endMinToday = if (rawEndMin > 1440) rawEndMin % 1440 else rawEndMin
+  return todayMidnightMillis + endMinToday * 60_000L
+}

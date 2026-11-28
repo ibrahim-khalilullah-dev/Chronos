@@ -53,6 +53,7 @@ object AutomationManager {
   const val EXTRA_FORMATTED_END_TIME = "extra_formatted_end_time"
   const val EXTRA_FORMATTED_DND_START_TIME = "extra_formatted_dnd_start_time"
   const val EXTRA_DND_DELAY_MINUTES = "extra_dnd_delay_minutes"
+  const val EXTRA_TASK_START_MILLIS = "extra_task_start_millis"
   const val EXTRA_TASK_END_MILLIS = "extra_task_end_millis"
   const val EXTRA_END_VOICE_MESSAGE = "extra_end_voice_message"
   const val EXTRA_DURATION_MINUTES = "extra_duration_minutes"
@@ -1093,6 +1094,9 @@ object AutomationManager {
         putExtra(EXTRA_END_VOICE_MESSAGE, effectiveEndVoiceMessage)
         putExtra(EXTRA_IS_VOICE_ENABLED, task.isVoiceEnabled)
         putExtra(EXTRA_VOICE_VOLUME, effectiveVoiceVolume)
+        putExtra(EXTRA_TASK_START_MILLIS, startMillis)
+        putExtra(EXTRA_TASK_END_MILLIS, endMillis)
+        putExtra(EXTRA_DURATION_MINUTES, effectiveDurationMin)
       }
       val pendingEnd = PendingIntent.getBroadcast(
         context,

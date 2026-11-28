@@ -73,9 +73,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.RatingWindowState
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.ScheduleGap
+import com.example.model.TaskRatingRecord
 import com.example.model.currentLocalDateIso
 import com.example.ui.theme.AnchorBrush
 import com.example.ui.theme.AnchorGradientEnd
@@ -145,11 +147,15 @@ fun TaskCompletionRatingBar(
   task: RoutineTask,
   onRate: (Int) -> Unit,
   modifier: Modifier = Modifier,
-  dateKey: String = currentLocalDateIso()
+  dateKey: String = currentLocalDateIso(),
+  windowState: RatingWindowState = RatingWindowState.EDITABLE_24H,
+  existingRecord: TaskRatingRecord? = null
 ) {
   val haptic = LocalHapticFeedback.current
   val cacheKey = taskRatingCacheKey(task.id, dateKey)
-  val existingRating = taskRatingCache[cacheKey]
+  val cachedRating = taskRatingCache[cacheKey]
+  val activeRating = existingRecord?.ratingPct ?: cachedRating
+  var isEditingRating by remember(task.id, dateKey) { mutableStateOf(false) }
   var pendingPct by remember(task.id, dateKey) { mutableStateOf<Int?>(null) }
 
   Surface(
@@ -164,7 +170,26 @@ fun TaskCompletionRatingBar(
       modifier = Modifier
         .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-      if (existingRating != null) {
+      if (windowState == RatingWindowState.EXPIRED && activeRating == null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "Rating window expired (7d limit)",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextTertiary
+          )
+          Icon(
+            imageVector = Icons.Default.Lock,
+            contentDescription = "Expired",
+            tint = TextTertiary,
+            modifier = Modifier.size(13.dp)
+          )
+        }
+      } else if (activeRating != null && (!isEditingRating || windowState != RatingWindowState.EDITABLE_24H)) {
         // 5-Star Display State
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -180,10 +205,10 @@ fun TaskCompletionRatingBar(
             )
             Spacer(modifier = Modifier.width(8.dp))
             val starCount = when {
-              existingRating >= 100 -> 5
-              existingRating >= 75 -> 4
-              existingRating >= 50 -> 3
-              existingRating >= 25 -> 1
+              activeRating >= 100 -> 5
+              activeRating >= 75 -> 4
+              activeRating >= 50 -> 3
+              activeRating >= 25 -> 1
               else -> 0
             }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -198,36 +223,158 @@ fun TaskCompletionRatingBar(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "$existingRating%",
+              text = "$activeRating%",
               fontSize = 12.sp,
               fontWeight = FontWeight.Bold,
               color = Color(0xFF10B981)
             )
           }
 
+          if (windowState == RatingWindowState.EDITABLE_24H) {
+            IconButton(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                pendingPct = null
+                isEditingRating = true
+              },
+              modifier = Modifier.size(28.dp).testTag("re_rate_task_${task.id}")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Change Rating",
+                tint = TextTertiary,
+                modifier = Modifier.size(14.dp)
+              )
+            }
+          } else {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = Color(0xFF334155).copy(alpha = 0.45f),
+              border = BorderStroke(1.dp, Color(0xFF475569).copy(alpha = 0.6f)),
+              modifier = Modifier.testTag("rating_locked_badge_${task.id}")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Lock,
+                  contentDescription = "Locked Rating",
+                  tint = Color(0xFF94A3B8),
+                  modifier = Modifier.size(11.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "Locked",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color(0xFF94A3B8)
+                )
+              }
+            }
+          }
+        }
+      } else if (isEditingRating && windowState == RatingWindowState.EDITABLE_24H) {
+        // 1-Tap Re-Rate Inside 24h Window (Cancel preserves existing rating)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "Update Focus Rating (1-tap):",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF94A3B8)
+          )
           IconButton(
             onClick = {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              taskRatingCache.remove(cacheKey)
+              isEditingRating = false
             },
-            modifier = Modifier.size(24.dp).testTag("re_rate_task_${task.id}")
+            modifier = Modifier.size(26.dp).testTag("cancel_re_rate_${task.id}")
           ) {
             Icon(
-              imageVector = Icons.Default.Edit,
-              contentDescription = "Change Rating",
+              imageVector = Icons.Default.Close,
+              contentDescription = "Cancel Edit",
               tint = TextTertiary,
-              modifier = Modifier.size(13.dp)
+              modifier = Modifier.size(14.dp)
             )
           }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val percentages = listOf(0, 25, 50, 75, 100)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          percentages.forEach { pct ->
+            val isCurrent = activeRating == pct
+            Surface(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                taskRatingCache[cacheKey] = pct
+                onRate(pct)
+                isEditingRating = false
+                pendingPct = null
+              },
+              shape = RoundedCornerShape(10.dp),
+              color = if (isCurrent) Color(0xFF10B981).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+              border = BorderStroke(
+                width = if (isCurrent) 1.5.dp else 1.dp,
+                color = if (isCurrent) Color(0xFF10B981) else Color.White.copy(alpha = 0.15f)
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .height(32.dp)
+                .testTag("rate_pill_${task.id}_$pct")
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+              ) {
+                Text(
+                  text = "$pct%",
+                  fontSize = 11.sp,
+                  fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                  color = if (isCurrent) Color(0xFF10B981) else TextPrimary
+                )
+              }
+            }
+          }
+        }
       } else {
-        // Selection State
-        Text(
-          text = "Rate Performance & Focus Level:",
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Medium,
-          color = Color(0xFF94A3B8)
-        )
+        // Initial Selection State (2-tap confirmation)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "Rate Performance & Focus Level:",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF94A3B8)
+          )
+          if (windowState == RatingWindowState.SINGLE_RATE_FINAL_7D) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = WarningAmber.copy(alpha = 0.15f),
+              border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
+              modifier = Modifier.testTag("single_rate_hint_${task.id}")
+            ) {
+              Text(
+                text = "1x Final • Locks",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = WarningAmber,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          }
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         val percentages = listOf(0, 25, 50, 75, 100)
@@ -245,6 +392,7 @@ fun TaskCompletionRatingBar(
                   taskRatingCache[cacheKey] = pct
                   onRate(pct)
                   pendingPct = null
+                  isEditingRating = false
                 } else {
                   haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   pendingPct = pct
@@ -291,7 +439,8 @@ fun AnchorSlotCard(
   onEditClick: () -> Unit,
   onRateTask: ((taskId: String, ratingPct: Int) -> Unit)? = null,
   modifier: Modifier = Modifier,
-  todayDateKey: String = currentLocalDateIso()
+  todayDateKey: String = currentLocalDateIso(),
+  taskRatingHistory: List<TaskRatingRecord> = emptyList()
 ) {
   val slotNum = task.slotNumber ?: 0
   val isSleepSlot = slotNum == 1
@@ -468,15 +617,25 @@ fun AnchorSlotCard(
       }
 
       // Live progress timer if currently active, or task completion rating if completed on today
+      val existingRatingRecord = remember(taskRatingHistory, task.id, todayDateKey) {
+        taskRatingHistory.firstOrNull { it.taskId == task.id && it.dateKey == todayDateKey }
+      }
       if (isActive && currentMinute >= 0) {
         Spacer(modifier = Modifier.height(10.dp))
         ActiveTaskLiveProgressBar(task = task, currentMinute = currentMinute, accentColor = Color(0xFF10B981))
-      } else if (isToday && (isCompleted || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
+      } else if (isToday && (isCompleted || existingRatingRecord != null || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
+        val windowState = if (existingRatingRecord?.isLocked == true) {
+          RatingWindowState.LOCKED
+        } else {
+          RatingWindowState.EDITABLE_24H
+        }
         Spacer(modifier = Modifier.height(10.dp))
         TaskCompletionRatingBar(
           task = task,
           onRate = { r -> onRateTask?.invoke(task.id, r) },
-          dateKey = todayDateKey
+          dateKey = todayDateKey,
+          windowState = windowState,
+          existingRecord = existingRatingRecord
         )
       }
 
@@ -726,7 +885,8 @@ fun DynamicTaskCard(
   onDeleteClick: ((RoutineTask) -> Unit)? = null,
   onRateTask: ((taskId: String, ratingPct: Int) -> Unit)? = null,
   modifier: Modifier = Modifier,
-  todayDateKey: String = currentLocalDateIso()
+  todayDateKey: String = currentLocalDateIso(),
+  taskRatingHistory: List<TaskRatingRecord> = emptyList()
 ) {
   val haptic = LocalHapticFeedback.current
   val isActive = isTaskActiveAt(task, currentMinute, isToday)
@@ -939,15 +1099,25 @@ fun DynamicTaskCard(
       }
 
       // Live progress timer if currently active, or task completion rating if completed on today
+      val existingRatingRecord = remember(taskRatingHistory, task.id, todayDateKey) {
+        taskRatingHistory.firstOrNull { it.taskId == task.id && it.dateKey == todayDateKey }
+      }
       if (isActive && currentMinute >= 0) {
         Spacer(modifier = Modifier.height(10.dp))
         ActiveTaskLiveProgressBar(task = task, currentMinute = currentMinute, accentColor = DynamicGradientEnd)
-      } else if (isToday && (isCompleted || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
+      } else if (isToday && (isCompleted || existingRatingRecord != null || taskRatingCache.containsKey(taskRatingCacheKey(task.id, todayDateKey)))) {
+        val windowState = if (existingRatingRecord?.isLocked == true) {
+          RatingWindowState.LOCKED
+        } else {
+          RatingWindowState.EDITABLE_24H
+        }
         Spacer(modifier = Modifier.height(10.dp))
         TaskCompletionRatingBar(
           task = task,
           onRate = { r -> onRateTask?.invoke(task.id, r) },
-          dateKey = todayDateKey
+          dateKey = todayDateKey,
+          windowState = windowState,
+          existingRecord = existingRatingRecord
         )
       }
 

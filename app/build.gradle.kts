@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,33 @@ plugins {
   alias(libs.plugins.secrets)
   // alias(libs.plugins.google.services)
 }
+
+val releaseDotEnvProps = Properties().apply {
+  val envFile = rootProject.file(".env")
+  if (envFile.exists() && envFile.isFile) {
+    envFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveReleaseSigningValue(primaryKey: String, fallbackKey: String): String {
+  return (System.getenv(primaryKey)
+    ?: releaseDotEnvProps.getProperty(primaryKey)
+    ?: System.getenv(fallbackKey)
+    ?: releaseDotEnvProps.getProperty(fallbackKey)
+    ?: "").trim().trim('"')
+}
+
+val releaseStorePath = resolveReleaseSigningValue("CHRONOS_RELEASE_STORE_FILE", "KEYSTORE_PATH")
+val releaseStoreFile = releaseStorePath.takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+val releaseStorePassword = resolveReleaseSigningValue("CHRONOS_RELEASE_STORE_PASSWORD", "STORE_PASSWORD")
+val releaseKeyAlias = resolveReleaseSigningValue("CHRONOS_RELEASE_KEY_ALIAS", "KEY_ALIAS")
+val releaseKeyPassword = resolveReleaseSigningValue("CHRONOS_RELEASE_KEY_PASSWORD", "KEY_PASSWORD")
+val hasValidReleaseKeystore = releaseStoreFile != null &&
+  releaseStoreFile.exists() &&
+  releaseStoreFile.isFile &&
+  releaseStorePassword.isNotBlank() &&
+  releaseKeyAlias.isNotBlank() &&
+  releaseKeyPassword.isNotBlank()
 
 android {
   namespace = "com.example"
@@ -14,19 +43,20 @@ android {
     applicationId = "com.aistudio.chronosroutine.mzyqpa"
     minSdk = 24
     targetSdk = 36
-    versionCode = 8
-    versionName = "1.8"
+    versionCode = 9
+    versionName = "1.9"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+    if (hasValidReleaseKeystore) {
+      create("release") {
+        storeFile = releaseStoreFile
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -38,10 +68,16 @@ android {
 
   buildTypes {
     release {
+      isDebuggable = false
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = if (hasValidReleaseKeystore) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debugConfig")
+      }
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }
   }

@@ -1330,7 +1330,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `timeline sequential HomeOnboardingCard progresses DND to Backup to Battery and hides when complete`() {
+  fun `timeline sequential HomeOnboardingCard progresses Backup to DND to Battery and hides when complete`() {
     val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
     val sched = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.MONDAY)
 
@@ -1369,32 +1369,32 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // Step 1: DND Permission
-    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("grant_dnd_permission_button"))
-    composeTestRule.onNodeWithTag("home_onboarding_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("grant_dnd_permission_button").assertIsDisplayed()
-
-    // Step 2a: Backup Storage Access
-    dndGranted = true
-    composeTestRule.waitForIdle()
+    // Step 1a: Backup Storage Access FIRST
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("skip_home_backup_button"))
+    composeTestRule.onNodeWithTag("home_onboarding_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("grant_home_backup_storage_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("skip_home_backup_button").assertIsDisplayed()
 
-    // Step 2b: Restore mode when public backup exists & no local data
+    // Step 1b: Restore mode when public backup exists & no local data
     storageGranted = true
     composeTestRule.waitForIdle()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_restore_backup_button"))
     composeTestRule.onNodeWithTag("home_restore_backup_button").assertIsDisplayed()
 
-    // Step 2c: Backup Now mode when local data differs
+    // Step 1c: Backup Now mode when local data differs
     syncState = com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP
     composeTestRule.waitForIdle()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_backup_now_button"))
     composeTestRule.onNodeWithTag("home_backup_now_button").assertIsDisplayed()
 
-    // Step 3: Skip backup -> Battery Whitelist
+    // Step 2: Skip backup -> DND Permission SECOND
     composeTestRule.onNodeWithTag("skip_home_backup_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("grant_dnd_permission_button"))
+    composeTestRule.onNodeWithTag("grant_dnd_permission_button").assertIsDisplayed()
+
+    // Step 3: DND granted -> Battery Whitelist THIRD
+    dndGranted = true
     composeTestRule.waitForIdle()
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("home_whitelist_battery_button"))
     composeTestRule.onNodeWithTag("home_whitelist_battery_button").assertIsDisplayed()
@@ -1404,4 +1404,197 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_onboarding_card").assertDoesNotExist()
   }
+
+  @Test
+  fun `taskCompletionRatingBar supports 24h non-destructive re-rate with cancel and 7d single-rate lock`() {
+    com.example.ui.components.taskRatingCache.clear()
+    val task = RoutineTask(
+      id = "bar_lock_1",
+      title = "Deep Focus",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420,
+      durationMinutes = 60,
+      selectedDays = RoutineDay.allDays()
+    )
+    var windowState by mutableStateOf(com.example.model.RatingWindowState.EDITABLE_24H)
+    var savedRecord by mutableStateOf<com.example.model.TaskRatingRecord?>(null)
+    val callbacks = mutableListOf<Int>()
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.components.TaskCompletionRatingBar(
+          task = task,
+          dateKey = "2026-11-28",
+          windowState = windowState,
+          existingRecord = savedRecord,
+          onRate = { pct ->
+            callbacks.add(pct)
+            val lock = windowState == com.example.model.RatingWindowState.SINGLE_RATE_FINAL_7D
+            savedRecord = com.example.model.TaskRatingRecord(
+              taskId = task.id,
+              taskTitle = task.title,
+              category = "general",
+              durationMinutes = 60,
+              ratingPct = pct,
+              dateKey = "2026-11-28",
+              isLocked = lock
+            )
+            if (lock) {
+              windowState = com.example.model.RatingWindowState.LOCKED
+            }
+          }
+        )
+      }
+    }
+
+    // 1. Initial 2-tap inside 24h -> 50%
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_50").performClick()
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_50").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("50%").assertIsDisplayed()
+    assertEquals(listOf(50), callbacks)
+
+    // 2. Click edit then cancel -> existing 50% preserved cleanly without deleting cache
+    composeTestRule.onNodeWithTag("re_rate_task_bar_lock_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("cancel_re_rate_bar_lock_1").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("50%").assertIsDisplayed()
+
+    // 3. Re-rate via 1-tap -> 100%
+    composeTestRule.onNodeWithTag("re_rate_task_bar_lock_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_100").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("100%").assertIsDisplayed()
+    assertEquals(listOf(50, 100), callbacks)
+
+    // 4. Switch to SINGLE_RATE_FINAL_7D with unrated state -> shows "1x Final • Locks", then locks on save
+    com.example.ui.components.taskRatingCache.clear()
+    savedRecord = null
+    windowState = com.example.model.RatingWindowState.SINGLE_RATE_FINAL_7D
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("single_rate_hint_bar_lock_1").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_75").performClick()
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_75").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("rating_locked_badge_bar_lock_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("re_rate_task_bar_lock_1").assertDoesNotExist()
+    com.example.ui.components.taskRatingCache.clear()
+  }
+
+  @Test
+  fun `ratingCatchUpBottomSheet filters All vs Unrated and locks 7d single-rate catch-up`() {
+    com.example.ui.components.taskRatingCache.clear()
+    val now = 1_800_000_000_000L
+    val occRecent = com.example.model.CompletedTaskOccurrence(
+      taskId = "occ_recent",
+      taskTitle = "Morning Study",
+      category = "study",
+      durationMinutes = 45,
+      dateKey = "2026-11-28",
+      taskStartMillis = now - 3L * 3_600_000L,
+      taskEndMillis = now - 2L * 3_600_000L
+    )
+    val occAged = com.example.model.CompletedTaskOccurrence(
+      taskId = "occ_aged",
+      taskTitle = "Project Review",
+      category = "work",
+      durationMinutes = 60,
+      dateKey = "2026-11-26",
+      taskStartMillis = now - 49L * 3_600_000L,
+      taskEndMillis = now - 48L * 3_600_000L
+    )
+
+    var ratings by mutableStateOf(
+      listOf(
+        com.example.model.TaskRatingRecord(
+          taskId = "occ_recent",
+          taskTitle = "Morning Study",
+          category = "study",
+          durationMinutes = 45,
+          ratingPct = 100,
+          timestamp = occRecent.taskEndMillis,
+          dateKey = occRecent.dateKey,
+          taskEndMillis = occRecent.taskEndMillis,
+          ratedAtMillis = now - 3_600_000L,
+          isLocked = false
+        )
+      )
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.components.RatingCatchUpBottomSheet(
+          occurrences = listOf(occRecent, occAged),
+          taskRatingHistory = ratings,
+          nowMillis = now,
+          onRateOccurrence = { occ, pct ->
+            ratings = ratings + com.example.model.TaskRatingRecord(
+              taskId = occ.taskId,
+              taskTitle = occ.taskTitle,
+              category = occ.category,
+              durationMinutes = occ.durationMinutes,
+              ratingPct = pct,
+              timestamp = occ.taskEndMillis,
+              dateKey = occ.dateKey,
+              taskEndMillis = occ.taskEndMillis,
+              ratedAtMillis = now,
+              isLocked = true
+            )
+          },
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("rating_catch_up_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("catchup_occurrence_${occRecent.occurrenceKey}").assertIsDisplayed()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+      .performScrollToNode(hasTestTag("catchup_occurrence_${occAged.occurrenceKey}"))
+    composeTestRule.onNodeWithTag("catchup_occurrence_${occAged.occurrenceKey}").assertIsDisplayed()
+
+    // Filter Unrated -> recent rated item hides, aged unrated shows 1x Final hint
+    composeTestRule.onNodeWithTag("catchup_filter_unrated").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("catchup_occurrence_${occRecent.occurrenceKey}").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("catchup_occurrence_${occAged.occurrenceKey}").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("single_rate_hint_occ_aged").assertIsDisplayed()
+
+    // Rate aged occurrence -> unrated list becomes empty & shows empty state; All shows Locked badge
+    composeTestRule.onNodeWithTag("rate_pill_occ_aged_75").performClick()
+    composeTestRule.onNodeWithTag("rate_pill_occ_aged_75").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("catchup_empty_state").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("catchup_filter_all").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+      .performScrollToNode(hasTestTag("rating_locked_badge_occ_aged"))
+    composeTestRule.onNodeWithTag("rating_locked_badge_occ_aged").assertIsDisplayed()
+    com.example.ui.components.taskRatingCache.clear()
+  }
+
+  @Test
+  fun `automationCenterScreen orders Backup Vault before DND before Battery before Exact Alarm`() {
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.AutomationCenterScreen(
+          isDndGranted = false,
+          isBatteryOptimizationIgnored = false
+        )
+      }
+    }
+
+    val backupTop = composeTestRule.onNodeWithTag("backup_vault_card").fetchSemanticsNode().positionInRoot.y
+    val dndTop = composeTestRule.onNodeWithTag("dnd_policy_card").fetchSemanticsNode().positionInRoot.y
+    val batteryTop = composeTestRule.onNodeWithTag("battery_whitelist_card").fetchSemanticsNode().positionInRoot.y
+    val alarmTop = composeTestRule.onNodeWithTag("exact_alarm_card").fetchSemanticsNode().positionInRoot.y
+
+    org.junit.Assert.assertTrue("Backup Vault must appear above DND ($backupTop < $dndTop)", backupTop < dndTop)
+    org.junit.Assert.assertTrue("DND must appear above Battery ($dndTop < $batteryTop)", dndTop < batteryTop)
+    org.junit.Assert.assertTrue("Battery must appear above Exact Alarm ($batteryTop < $alarmTop)", batteryTop < alarmTop)
+  }
 }
+

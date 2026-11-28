@@ -145,10 +145,36 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
     val endVoiceMsg = sourceIntent.getStringExtra(AutomationManager.EXTRA_END_VOICE_MESSAGE)
     val isVoiceEnabled = sourceIntent.getBooleanExtra(AutomationManager.EXTRA_IS_VOICE_ENABLED, true)
     var canSpeakEndVoice = isVoiceEnabled && !endVoiceMsg.isNullOrBlank()
-    if (canSpeakEndVoice && !taskId.isNullOrBlank()) {
+    if (!taskId.isNullOrBlank()) {
       try {
         val repository = RoutineRepository(appContext)
         val matched = (repository.getAnchors() + repository.getDynamicTasks()).firstOrNull { it.id == taskId }
+        if (matched != null && !matched.isDeleted && !matched.isCurrentlyPaused()) {
+          val now = System.currentTimeMillis()
+          val extraEndMillis = sourceIntent.getLongExtra(AutomationManager.EXTRA_TASK_END_MILLIS, -1L)
+          val taskEndMillis = if (extraEndMillis > 0L) extraEndMillis else now
+          val extraStartMillis = sourceIntent.getLongExtra(AutomationManager.EXTRA_TASK_START_MILLIS, -1L)
+          val extraDuration = sourceIntent.getIntExtra(
+            AutomationManager.EXTRA_DURATION_MINUTES,
+            matched.durationMinutes
+          ).coerceAtLeast(0)
+          val taskStartMillis = if (extraStartMillis > 0L) {
+            extraStartMillis
+          } else {
+            taskEndMillis - extraDuration * 60_000L
+          }
+          val extraTitle = sourceIntent.getStringExtra(AutomationManager.EXTRA_TASK_TITLE)
+            ?.takeIf { it.isNotBlank() }
+          repository.recordTaskOccurrenceCompleted(
+            task = matched.copy(
+              title = extraTitle ?: matched.title,
+              durationMinutes = extraDuration
+            ),
+            taskStartMillis = taskStartMillis,
+            taskEndMillis = taskEndMillis,
+            nowMillis = now
+          )
+        }
         if (matched != null && (matched.isDeleted || matched.isCurrentlyPaused())) {
           canSpeakEndVoice = false
         }

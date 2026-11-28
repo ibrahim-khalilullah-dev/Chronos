@@ -2227,4 +2227,161 @@ class ExampleRobolectricTest {
     assertEquals(1, rulesAfterRelease.size)
     assertFalse(rulesAfterRelease.first().isEnabled)
   }
+
+  @Test
+  fun `routineRepository enforces 24h edit, 7d single-rate lock, createdAtMillis backfill guard, and sync-diff exclusion`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(context)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val now = 1_800_000_000_000L
+      val hourMs = 3_600_000L
+
+      // 1. Inside 24h: unlimited edits allowed without locking
+      val recentEnd = now - 2L * hourMs
+      val recentDateKey = com.example.model.localDateIsoFromMillis(recentEnd)
+      assertTrue(
+        repo.recordTaskRating(
+          com.example.model.TaskRatingRecord(
+            taskId = "r_24h",
+            taskTitle = "Morning Study",
+            category = "study",
+            durationMinutes = 60,
+            ratingPct = 50,
+            timestamp = recentEnd,
+            dateKey = recentDateKey,
+            taskEndMillis = recentEnd
+          ),
+          nowMillis = now
+        )
+      )
+      assertTrue(
+        repo.recordTaskRating(
+          com.example.model.TaskRatingRecord(
+            taskId = "r_24h",
+            taskTitle = "Morning Study",
+            category = "study",
+            durationMinutes = 60,
+            ratingPct = 75,
+            timestamp = recentEnd,
+            dateKey = recentDateKey,
+            taskEndMillis = recentEnd
+          ),
+          nowMillis = now + 1000L
+        )
+      )
+      val savedRecent = repo.getTaskRatingHistory().first { it.taskId == "r_24h" }
+      assertEquals(75, savedRecent.ratingPct)
+      assertFalse(savedRecent.isLocked)
+      assertEquals(recentEnd, savedRecent.timestamp)
+
+      // 2. Between 24h and 7d: first save succeeds & locks; overwrite is rejected
+      val agedEnd = now - 48L * hourMs
+      val agedDateKey = com.example.model.localDateIsoFromMillis(agedEnd)
+      assertTrue(
+        repo.recordTaskRating(
+          com.example.model.TaskRatingRecord(
+            taskId = "r_7d_lock",
+            taskTitle = "Deep Research",
+            category = "work",
+            durationMinutes = 90,
+            ratingPct = 100,
+            timestamp = agedEnd,
+            dateKey = agedDateKey,
+            taskEndMillis = agedEnd
+          ),
+          nowMillis = now
+        )
+      )
+      val lockedRecord = repo.getTaskRatingHistory().first { it.taskId == "r_7d_lock" }
+      assertTrue("Rating in 24h..7d window must save as isLocked = true", lockedRecord.isLocked)
+
+      assertFalse(
+        "Second write to locked 24h..7d record must be rejected",
+        repo.recordTaskRating(
+          com.example.model.TaskRatingRecord(
+            taskId = "r_7d_lock",
+            taskTitle = "Deep Research",
+            category = "work",
+            durationMinutes = 90,
+            ratingPct = 25,
+            timestamp = agedEnd,
+            dateKey = agedDateKey,
+            taskEndMillis = agedEnd
+          ),
+          nowMillis = now + 5000L
+        )
+      )
+      assertEquals(100, repo.getTaskRatingHistory().first { it.taskId == "r_7d_lock" }.ratingPct)
+
+      // 3. >= 7d expired record is rejected
+      val expiredEnd = now - 8L * 24L * hourMs
+      assertFalse(
+        repo.recordTaskRating(
+          com.example.model.TaskRatingRecord(
+            taskId = "r_expired",
+            taskTitle = "Too Old",
+            category = "general",
+            durationMinutes = 30,
+            ratingPct = 50,
+            timestamp = expiredEnd,
+            dateKey = com.example.model.localDateIsoFromMillis(expiredEnd),
+            taskEndMillis = expiredEnd
+          ),
+          nowMillis = now
+        )
+      )
+
+      // 4. Backfill excludes occurrences prior to createdAtMillis & baseline AND excludes transient cache from sync-diff / user-state
+      prefs.edit().clear().commit()
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+      val baseline = repo.getOrInitRatingSystemBaselineMillis(now)
+      val anchors = SchedulerEngine.createDefaultAnchors(360)
+      repo.saveAnchors(anchors)
+      val backfilledFresh = repo.backfillCompletedOccurrences(nowMillis = now)
+      // Since baseline == today midnight (<= now), only today's completed anchors exist, and user-state stays false
+      assertFalse("Automatic backfill must NOT mark KEY_HAS_LOCAL_USER_STATE", repo.hasMeaningfulLocalUserData())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+
+      val newlyCreatedTask = RoutineTask(
+        id = "created_36h_ago",
+        title = "Recent Task",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 60, // 01:00 AM
+        durationMinutes = 30,
+        category = "study",
+        selectedDays = RoutineDay.allDays(),
+        createdAtMillis = now - 36L * hourMs
+      )
+      repo.saveDynamicTasks(listOf(newlyCreatedTask))
+      assertTrue(repo.writePublicBackupNow())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+
+      val occList = repo.backfillCompletedOccurrences(nowMillis = now)
+      val occForRecentTask = occList.filter { it.taskId == "created_36h_ago" }
+      assertTrue("Task created 36h ago must never backfill 5-day-old occurrences", occForRecentTask.all { it.taskStartMillis >= newlyCreatedTask.createdAtMillis })
+      assertTrue("Backfilling completed occurrences must NOT break public SHA-256 IDENTICAL sync state", repo.evaluateBackupSyncState() == com.example.data.BackupSyncState.IDENTICAL)
+
+      // 5. Frozen snapshot from recordTaskOccurrenceCompleted stays preserved
+      val snapStart = now - 6L * hourMs
+      val snapEnd = now - 5L * hourMs
+      val snapList = repo.recordTaskOccurrenceCompleted(
+        task = newlyCreatedTask.copy(title = "Frozen Title Snapshot"),
+        taskStartMillis = snapStart,
+        taskEndMillis = snapEnd,
+        nowMillis = now
+      )
+      val key = "${newlyCreatedTask.id}_${com.example.model.localDateIsoFromMillis(snapEnd)}"
+      val matchedSnap = snapList.firstOrNull { it.occurrenceKey == key }
+      assertNotNull(matchedSnap)
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
 }

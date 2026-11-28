@@ -11,12 +11,15 @@ import com.example.engine.ScheduleResult
 import com.example.engine.SchedulerEngine
 import com.example.engine.SmartAutoPlaceProposal
 import com.example.engine.VerticalDropTarget
+import com.example.model.CompletedTaskOccurrence
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
 import com.example.model.WorkloadTier
+import com.example.model.computeCompletedTaskEndMillis
 import com.example.model.currentLocalDateIso
+import com.example.model.localDateIsoFromMillis
 import com.example.service.ActiveAutomationState
 import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
@@ -95,6 +98,20 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
 
   private val _taskRatingHistory = MutableStateFlow(repository.getTaskRatingHistory())
   val taskRatingHistory: StateFlow<List<TaskRatingRecord>> = _taskRatingHistory.asStateFlow()
+
+  private val _completedOccurrences7d = MutableStateFlow(repository.getCompletedOccurrences7d())
+  val completedOccurrences7d: StateFlow<List<CompletedTaskOccurrence>> = _completedOccurrences7d.asStateFlow()
+
+  val pendingCatchUpCount: StateFlow<Int> = combine(
+    _completedOccurrences7d,
+    _taskRatingHistory
+  ) { occurrences, ratings ->
+    val ratedKeys = HashSet<String>(ratings.size * 2)
+    for (r in ratings) {
+      ratedKeys.add("${r.taskId}_${r.dateKey}")
+    }
+    occurrences.count { !ratedKeys.contains(it.occurrenceKey) }
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
   private val _currentMinute = MutableStateFlow(getCurrentMinuteOfDay())
   val currentMinute: StateFlow<Int> = _currentMinute.asStateFlow()
@@ -212,6 +229,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       repository.setLastActiveEpochDay(todayEpochDay)
     }
     lastKnownEpochDay = todayEpochDay
+    _completedOccurrences7d.value = repository.backfillCompletedOccurrences()
     refreshBackupSyncStateSync()
   }
 
@@ -250,6 +268,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     refreshPermissions()
     syncBackupStorageOnResume()
     _currentMinute.value = getCurrentMinuteOfDay()
+    viewModelScope.launch {
+      val backfilled = withContext(Dispatchers.IO) {
+        repository.backfillCompletedOccurrences()
+      }
+      _completedOccurrences7d.value = backfilled
+    }
     uiTickerJob?.cancel()
     uiTickerJob = viewModelScope.launch {
       while (isActive) {
@@ -337,6 +361,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         refreshBackupSyncStateAsync()
       }
     }
+    val freshOccurrences = withContext(Dispatchers.IO) {
+      repository.backfillCompletedOccurrences()
+    }
+    _completedOccurrences7d.value = freshOccurrences
   }
 
   fun checkAndAutoRestoreVault(): Boolean {
@@ -361,6 +389,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     val todayKey = currentLocalDateIso()
     _todayDateKey.value = todayKey
     syncTodayRatingCache(history, todayKey)
+    _completedOccurrences7d.value = repository.backfillCompletedOccurrences()
     refreshBackupSyncStateSync()
   }
 
@@ -981,10 +1010,16 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     refreshBackupSyncStateAsync()
   }
 
-  fun recordTaskRating(task: RoutineTask, ratingPct: Int) {
-    val todayKey = currentLocalDateIso()
-    _todayDateKey.value = todayKey
-    com.example.ui.components.taskRatingCache[taskRatingCacheKey(task.id, todayKey)] = ratingPct
+  fun recordTaskRating(
+    task: RoutineTask,
+    ratingPct: Int,
+    taskEndMillisOverride: Long? = null
+  ) {
+    val now = System.currentTimeMillis()
+    val taskEndMillis = taskEndMillisOverride ?: computeCompletedTaskEndMillis(task, now)
+    val dateKey = localDateIsoFromMillis(taskEndMillis)
+    val currentTodayKey = currentLocalDateIso()
+    _todayDateKey.value = currentTodayKey
     val normalizedCategory = when {
       task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
       task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
@@ -997,13 +1032,47 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       category = normalizedCategory,
       durationMinutes = task.durationMinutes,
       ratingPct = ratingPct,
-      timestamp = System.currentTimeMillis(),
-      dateKey = todayKey
+      timestamp = taskEndMillis,
+      dateKey = dateKey,
+      taskEndMillis = taskEndMillis,
+      ratedAtMillis = now
     )
-    viewModelScope.launch(Dispatchers.IO) {
-      repository.recordTaskRating(record)
-      _taskRatingHistory.value = repository.getTaskRatingHistory()
-      refreshBackupSyncStateSync()
+    viewModelScope.launch {
+      val (saved, freshHistory) = withContext(Dispatchers.IO) {
+        val ok = repository.recordTaskRating(record, now)
+        ok to repository.getTaskRatingHistory()
+      }
+      _taskRatingHistory.value = freshHistory
+      syncTodayRatingCache(freshHistory, _todayDateKey.value)
+      if (saved) {
+        refreshBackupSyncStateAsync()
+      }
+    }
+  }
+
+  fun recordOccurrenceRating(occurrence: CompletedTaskOccurrence, ratingPct: Int) {
+    val now = System.currentTimeMillis()
+    val record = TaskRatingRecord(
+      taskId = occurrence.taskId,
+      taskTitle = occurrence.taskTitle,
+      category = occurrence.category.ifBlank { "general" },
+      durationMinutes = occurrence.durationMinutes.coerceAtLeast(0),
+      ratingPct = ratingPct.coerceIn(0, 100),
+      timestamp = occurrence.taskEndMillis,
+      dateKey = occurrence.dateKey,
+      taskEndMillis = occurrence.taskEndMillis,
+      ratedAtMillis = now
+    )
+    viewModelScope.launch {
+      val (saved, freshHistory) = withContext(Dispatchers.IO) {
+        val ok = repository.recordTaskRating(record, now)
+        ok to repository.getTaskRatingHistory()
+      }
+      _taskRatingHistory.value = freshHistory
+      syncTodayRatingCache(freshHistory, _todayDateKey.value)
+      if (saved) {
+        refreshBackupSyncStateAsync()
+      }
     }
   }
 
@@ -1032,9 +1101,11 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
   fun syncBackupStorageOnResume() {
     refreshPermissionsNow()
     viewModelScope.launch {
-      val (status, syncState) = withContext(Dispatchers.IO) {
-        repository.getBackupVaultStatus() to repository.evaluateBackupSyncState()
+      val (status, syncState, backfilled) = withContext(Dispatchers.IO) {
+        val occ = repository.backfillCompletedOccurrences()
+        Triple(repository.getBackupVaultStatus(), repository.evaluateBackupSyncState(), occ)
       }
+      _completedOccurrences7d.value = backfilled
       _backupVaultStatus.value = status
       _backupSyncState.value = syncState
     }
@@ -1326,10 +1397,16 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     _baselineAnchorsSnapshot.value = null
   }
 
-  private fun sanitizeDynamicTaskForSave(task: RoutineTask): RoutineTask {
+  private fun sanitizeDynamicTaskForSave(
+    task: RoutineTask,
+    existingTasks: List<RoutineTask> = _dynamicTasks.value
+  ): RoutineTask {
     val birthStart = task.originalStartTimeMinute ?: task.startTimeMinute
     val rawBirthDur = task.originalDurationMinutes ?: task.durationMinutes
     val safeBirthDur = rawBirthDur.coerceAtLeast(0)
+    val existingCreatedAt = task.createdAtMillis.takeIf { it > 0L }
+      ?: existingTasks.firstOrNull { it.id == task.id }?.createdAtMillis?.takeIf { it > 0L }
+      ?: System.currentTimeMillis()
     val isZeroReminder = safeBirthDur == 0 && !task.isFluidTwin
     return if (isZeroReminder) {
       val safeDays = task.autoDeleteDays.coerceIn(1, 365)
@@ -1355,7 +1432,8 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         autoDeleteDays = safeDays,
         autoDeleteExpiresAtMillis = expiresAt,
         isDeleted = false,
-        deletedTimestamp = null
+        deletedTimestamp = null,
+        createdAtMillis = existingCreatedAt
       )
     } else {
       task.copy(
@@ -1364,7 +1442,8 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         isAutoDeleteEnabled = false,
         autoDeleteExpiresAtMillis = null,
         isDeleted = false,
-        deletedTimestamp = null
+        deletedTimestamp = null,
+        createdAtMillis = existingCreatedAt
       )
     }
   }
@@ -1424,7 +1503,8 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       pausedUntilDateMillis = existingP1?.pausedUntilDateMillis,
       isPausedTodayOnly = existingP1?.isPausedTodayOnly ?: false,
       isDeleted = false,
-      deletedTimestamp = null
+      deletedTimestamp = null,
+      createdAtMillis = existingP1?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
     )
     val part2 = RoutineTask(
       id = existingP2?.id ?: "${twinId}_p2",
@@ -1461,7 +1541,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
       pausedUntilDateMillis = existingP2?.pausedUntilDateMillis,
       isPausedTodayOnly = existingP2?.isPausedTodayOnly ?: false,
       isDeleted = false,
-      deletedTimestamp = null
+      deletedTimestamp = null,
+      createdAtMillis = existingP2?.createdAtMillis?.takeIf { it > 0L }
+        ?: existingP1?.createdAtMillis?.takeIf { it > 0L }
+        ?: System.currentTimeMillis()
     )
     return part1 to part2
   }
@@ -1831,7 +1914,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         val buf = _bufferMinutes.value
         val existingBaselineSchedule = _baselineSnapshotSchedule.value
 
-        val sanitized = sanitizeDynamicTaskForSave(task)
+        val sanitized = sanitizeDynamicTaskForSave(task, workingDyn)
         val updatedList = workingDyn.filter { it.id != sanitized.id && it.parentTaskId != sanitized.id }.toMutableList()
         updatedList.add(sanitized)
 

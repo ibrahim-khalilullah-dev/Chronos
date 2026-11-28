@@ -2579,4 +2579,65 @@ class ExampleUnitTest {
       com.example.ui.components.taskRatingCacheKey(r2.taskId, r2.dateKey)
     )
   }
+
+  @Test
+  fun testV19RatingWindowStateAndCompletedTaskEndMillis() {
+    val endMillis = 1_800_000_000_000L
+    val hourMs = 3_600_000L
+    val dayMs = 24L * hourMs
+
+    // Future end -> EXPIRED
+    assertEquals(
+      com.example.model.RatingWindowState.EXPIRED,
+      com.example.model.resolveRatingWindowState(endMillis, null, endMillis - 1000L)
+    )
+    // Within 24h -> EDITABLE_24H (unless already explicitly locked)
+    assertEquals(
+      com.example.model.RatingWindowState.EDITABLE_24H,
+      com.example.model.resolveRatingWindowState(endMillis, null, endMillis + 2L * hourMs)
+    )
+    val unlockedRecord = com.example.model.TaskRatingRecord(
+      taskId = "w1", taskTitle = "T", category = "general", durationMinutes = 30,
+      ratingPct = 75, timestamp = endMillis, taskEndMillis = endMillis, isLocked = false
+    )
+    assertEquals(
+      com.example.model.RatingWindowState.EDITABLE_24H,
+      com.example.model.resolveRatingWindowState(endMillis, unlockedRecord, endMillis + 23L * hourMs)
+    )
+    assertEquals(
+      com.example.model.RatingWindowState.LOCKED,
+      com.example.model.resolveRatingWindowState(endMillis, unlockedRecord.copy(isLocked = true), endMillis + hourMs)
+    )
+    // Between 24h and 7d -> SINGLE_RATE_FINAL_7D if unrated, LOCKED if rated
+    assertEquals(
+      com.example.model.RatingWindowState.SINGLE_RATE_FINAL_7D,
+      com.example.model.resolveRatingWindowState(endMillis, null, endMillis + dayMs + 1000L)
+    )
+    assertEquals(
+      com.example.model.RatingWindowState.LOCKED,
+      com.example.model.resolveRatingWindowState(endMillis, unlockedRecord, endMillis + 3L * dayMs)
+    )
+    // >= 7d -> EXPIRED
+    assertEquals(
+      com.example.model.RatingWindowState.EXPIRED,
+      com.example.model.resolveRatingWindowState(endMillis, null, endMillis + 7L * dayMs)
+    )
+
+    // computeCompletedTaskEndMillis matches midnight + endMinute
+    val cal = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.NOVEMBER, 28, 12, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val midday = cal.timeInMillis
+    val task = RoutineTask(
+      id = "end_calc", title = "Calc", type = TaskType.DYNAMIC,
+      startTimeMinute = 480, durationMinutes = 45
+    )
+    val computed = com.example.model.computeCompletedTaskEndMillis(task, midday)
+    val expectedCal = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.NOVEMBER, 28, 8, 45, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    assertEquals(expectedCal.timeInMillis, computed)
+  }
 }

@@ -105,12 +105,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.SchedulerEngine
+import com.example.model.CompletedTaskOccurrence
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
 import com.example.model.currentLocalDateIso
 import com.example.service.AutomationManager
+import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.taskRatingCache
 import com.example.ui.components.taskRatingCacheKey
 import com.example.ui.theme.DangerRed
@@ -275,10 +277,14 @@ fun SettingsScreen(
   dynamicTasks: List<RoutineTask> = emptyList(),
   onEditTask: ((RoutineTask) -> Unit)? = null,
   todayDateKey: String = currentLocalDateIso(),
+  completedOccurrences7d: List<CompletedTaskOccurrence> = emptyList(),
+  pendingCatchUpCount: Int = 0,
+  onRateOccurrence: ((CompletedTaskOccurrence, Int) -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   // Expanded category in PROGRESS_BARS view
   var expandedCategoryId by remember { mutableStateOf<String?>(null) }
+  var showRatingCatchUpSheet by remember { mutableStateOf(false) }
 
   // Analytics State
   var selectedRange by remember { mutableStateOf(AnalyticsTimeRange.DAY) }
@@ -610,7 +616,57 @@ fun SettingsScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 7-Day Rating Catch-Up Trigger Row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = if (pendingCatchUpCount > 0) {
+              "$pendingCatchUpCount unrated completed tasks in 7d window"
+            } else {
+              "Review 24h & 7-day focus ratings"
+            },
+            fontSize = 11.sp,
+            color = if (pendingCatchUpCount > 0) WarningAmber else TextTertiary,
+            modifier = Modifier.weight(1f)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Surface(
+            onClick = { showRatingCatchUpSheet = true },
+            shape = RoundedCornerShape(12.dp),
+            color = if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.16f) else Color(0xFF161B26),
+            border = BorderStroke(
+              1.dp,
+              if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.55f) else Color(0xFF1F2637)
+            ),
+            modifier = Modifier.testTag("settings_rating_catch_up_pill")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = null,
+                tint = Color(0xFFFBBF24),
+                modifier = Modifier.size(13.dp)
+              )
+              Text(
+                text = if (pendingCatchUpCount > 0) "7d Ratings ($pendingCatchUpCount)" else "7d Ratings",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (pendingCatchUpCount > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1)
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Time Range Filter Chips: [ Day ] | [ Week ] | [ Month ] | [ Year ]
         Row(
@@ -2695,5 +2751,16 @@ fun SettingsScreen(
         }
       }
     }
+  }
+
+  if (showRatingCatchUpSheet) {
+    RatingCatchUpBottomSheet(
+      occurrences = completedOccurrences7d,
+      taskRatingHistory = taskRatingHistory,
+      onRateOccurrence = { occ, pct ->
+        onRateOccurrence?.invoke(occ, pct)
+      },
+      onDismiss = { showRatingCatchUpSheet = false }
+    )
   }
 }

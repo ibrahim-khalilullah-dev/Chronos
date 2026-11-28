@@ -590,7 +590,8 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           toleranceMinutes = flex,
           customFlexibilityMinutes = flex,
           interTaskBufferMinutes = rest,
-          category = category
+          category = category,
+          createdAtMillis = System.currentTimeMillis()
         )
 
         val part2 = RoutineTask(
@@ -621,7 +622,8 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           toleranceMinutes = flex,
           customFlexibilityMinutes = flex,
           interTaskBufferMinutes = rest,
-          category = category
+          category = category,
+          createdAtMillis = System.currentTimeMillis()
         )
 
         validTasks.add(part1)
@@ -881,7 +883,8 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         category = parsedCategory,
         isAutoDeleteEnabled = finalAutoDeleteEnabled,
         autoDeleteDays = finalAutoDeleteDays,
-        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt
+        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt,
+        createdAtMillis = System.currentTimeMillis()
       )
 
       validTasks.add(task)

@@ -1195,7 +1195,8 @@ fun TaskModalBottomSheet(
         category = selectedCategory.id,
         isAutoDeleteEnabled = finalAutoDeleteEnabled,
         autoDeleteDays = if (finalAutoDeleteEnabled) safeAutoDeleteDays else 7,
-        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt
+        autoDeleteExpiresAtMillis = finalAutoDeleteExpiresAt,
+        createdAtMillis = initialTask?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
       )
       onSaveTask(task)
     }

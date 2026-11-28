@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Environment
 import com.example.engine.SchedulerEngine
+import com.example.model.CompletedTaskOccurrence
+import com.example.model.RATING_CATCHUP_WINDOW_MILLIS
+import com.example.model.RATING_EDIT_WINDOW_MILLIS
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
@@ -12,6 +15,7 @@ import com.example.model.localDateIsoFromMillis
 import com.example.ui.TimelineSortMode
 import java.io.File
 import java.security.MessageDigest
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +61,7 @@ class RoutineRepository(context: Context) {
   private data class ParsedBackupEnvelope(
     val timestamp: Long,
     val sha256: String,
+    val syncDiffSha256: String,
     val payload: JSONObject,
     val anchorsCount: Int,
     val dynamicTasksCount: Int
@@ -78,10 +83,14 @@ class RoutineRepository(context: Context) {
     private const val KEY_ACTIVE_DAY = "key_active_day"
     private const val KEY_SORT_MODE = "key_sort_mode"
     private const val KEY_TASK_RATING_HISTORY = "key_task_rating_history_json"
+    private const val KEY_COMPLETED_OCCURRENCES = "key_completed_occurrences_json"
+    private const val KEY_RATING_SYSTEM_BASELINE_MILLIS = "key_rating_system_baseline_millis"
     private const val KEY_VOICE_PRESET_ID = "key_voice_preset_id"
     private const val LEGACY_KEY_USE_SAME_VOICE_VOLUME_FOR_ALL = "key_use_same_voice_volume_for_all"
     private const val PURGE_THRESHOLD_MILLIS = 30L * 24 * 60 * 60 * 1000L // 30 Days
     private const val RATING_HISTORY_THRESHOLD_MILLIS = 90L * 24 * 60 * 60 * 1000L // 90 Days
+    private const val TWENTY_FOUR_HOURS_MILLIS = RATING_EDIT_WINDOW_MILLIS
+    private const val SEVEN_DAYS_MILLIS = RATING_CATCHUP_WINDOW_MILLIS
     private const val KEY_LAST_ACTIVE_EPOCH_DAY = "key_last_active_epoch_day"
 
     private const val KEY_HAS_LOCAL_USER_STATE = "key_has_local_user_state"
@@ -217,6 +226,12 @@ class RoutineRepository(context: Context) {
     }
   }
 
+  private fun computeSyncDiffPayloadSha256(payloadObj: JSONObject): String {
+    val cloned = JSONObject(payloadObj.toString())
+    cloned.remove("completedOccurrences")
+    return computeSha256(canonicalJsonString(cloned))
+  }
+
   private fun buildCanonicalPayloadJson(
     sleepDurationMinutes: Int,
     bufferMinutes: Int,
@@ -225,6 +240,7 @@ class RoutineRepository(context: Context) {
     anchorsList: List<RoutineTask>,
     dynamicTasksList: List<RoutineTask>,
     ratingRecords: List<TaskRatingRecord>,
+    completedOccurrencesList: List<CompletedTaskOccurrence> = emptyList(),
     nowMillis: Long = System.currentTimeMillis()
   ): JSONObject {
     val cleanSleep = sleepDurationMinutes.coerceIn(0, 720)
@@ -250,7 +266,9 @@ class RoutineRepository(context: Context) {
     val ratingArray = JSONArray()
     for (record in ratingRecords) {
       if (record.timestamp >= cutoff) {
-        val cleanDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(record.timestamp) }
+        val cleanTaskEnd = if (record.taskEndMillis > 0L) record.taskEndMillis else record.timestamp
+        val cleanDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(cleanTaskEnd) }
+        val cleanRatedAt = if (record.ratedAtMillis > 0L) record.ratedAtMillis else record.timestamp
         ratingArray.put(
           JSONObject().apply {
             put("taskId", record.taskId)
@@ -260,10 +278,18 @@ class RoutineRepository(context: Context) {
             put("ratingPct", record.ratingPct.coerceIn(0, 100))
             put("timestamp", record.timestamp)
             put("dateKey", cleanDateKey)
+            put("taskEndMillis", cleanTaskEnd)
+            put("ratedAtMillis", cleanRatedAt)
+            put("isLocked", record.isLocked)
           }
         )
       }
     }
+
+    val occurrenceCutoff = nowMillis - SEVEN_DAYS_MILLIS
+    val occurrencesArray = serializeCompletedOccurrencesToJsonArray(
+      completedOccurrencesList.filter { it.taskEndMillis > occurrenceCutoff && it.taskEndMillis <= nowMillis }
+    )
 
     return JSONObject().apply {
       put("sleepDurationMinutes", cleanSleep)
@@ -273,6 +299,7 @@ class RoutineRepository(context: Context) {
       put("anchors", anchorsArray)
       put("dynamicTasks", dynamicArray)
       put("ratingHistory", ratingArray)
+      put("completedOccurrences", occurrencesArray)
     }
   }
 
@@ -282,7 +309,10 @@ class RoutineRepository(context: Context) {
     for (i in 0 until ratingArr.length()) {
       val obj = ratingArr.optJSONObject(i) ?: continue
       val ts = obj.optLong("timestamp", 0L)
-      val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(ts)
+      val taskEnd = obj.optLong("taskEndMillis", ts).takeIf { it > 0L } ?: ts
+      val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
+      val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
+      val locked = obj.optBoolean("isLocked", false)
       result.add(
         TaskRatingRecord(
           taskId = obj.optString("taskId", ""),
@@ -291,7 +321,59 @@ class RoutineRepository(context: Context) {
           durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(0),
           ratingPct = obj.optInt("ratingPct", 0).coerceIn(0, 100),
           timestamp = ts,
-          dateKey = dateKey
+          dateKey = dateKey,
+          taskEndMillis = taskEnd,
+          ratedAtMillis = ratedAt,
+          isLocked = locked
+        )
+      )
+    }
+    return result
+  }
+
+  private fun serializeCompletedOccurrencesToJsonArray(items: List<CompletedTaskOccurrence>): JSONArray {
+    val array = JSONArray()
+    for (occ in items) {
+      array.put(
+        JSONObject().apply {
+          put("taskId", occ.taskId)
+          put("taskTitle", occ.taskTitle)
+          put("category", occ.category.ifBlank { "general" })
+          put("durationMinutes", occ.durationMinutes.coerceAtLeast(0))
+          put("dateKey", occ.dateKey.ifBlank { localDateIsoFromMillis(occ.taskEndMillis) })
+          put("taskStartMillis", occ.taskStartMillis)
+          put("taskEndMillis", occ.taskEndMillis)
+          if (occ.slotNumber != null) put("slotNumber", occ.slotNumber)
+          put("isFluidTwin", occ.isFluidTwin)
+        }
+      )
+    }
+    return array
+  }
+
+  private fun parseCompletedOccurrencesFromJsonArray(arr: JSONArray?): List<CompletedTaskOccurrence> {
+    if (arr == null) return emptyList()
+    val result = mutableListOf<CompletedTaskOccurrence>()
+    for (i in 0 until arr.length()) {
+      val obj = arr.optJSONObject(i) ?: continue
+      val taskId = obj.optString("taskId", "")
+      if (taskId.isBlank()) continue
+      val endMillis = obj.optLong("taskEndMillis", 0L)
+      if (endMillis <= 0L) continue
+      val startMillis = obj.optLong("taskStartMillis", endMillis).coerceAtLeast(0L)
+      val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(endMillis)
+      val slotNum = if (obj.has("slotNumber") && !obj.isNull("slotNumber")) obj.optInt("slotNumber") else null
+      result.add(
+        CompletedTaskOccurrence(
+          taskId = taskId,
+          taskTitle = obj.optString("taskTitle", ""),
+          category = obj.optString("category", "general"),
+          durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(0),
+          dateKey = dateKey,
+          taskStartMillis = startMillis,
+          taskEndMillis = endMillis,
+          slotNumber = slotNum,
+          isFluidTwin = obj.optBoolean("isFluidTwin", false)
         )
       )
     }
@@ -323,6 +405,7 @@ class RoutineRepository(context: Context) {
     }
 
     val ratingList = parseRatingsFromJsonArray(payload.optJSONArray("ratingHistory"))
+    val occurrencesList = parseCompletedOccurrencesFromJsonArray(payload.optJSONArray("completedOccurrences"))
     return buildCanonicalPayloadJson(
       sleepDurationMinutes = sleepDur,
       bufferMinutes = bufferMins,
@@ -330,7 +413,8 @@ class RoutineRepository(context: Context) {
       voicePresetId = voicePreset,
       anchorsList = anchorsList,
       dynamicTasksList = dynamicList,
-      ratingRecords = ratingList
+      ratingRecords = ratingList,
+      completedOccurrencesList = occurrencesList
     )
   }
 
@@ -348,6 +432,7 @@ class RoutineRepository(context: Context) {
       val rawPayload: JSONObject
       val timestamp: Long
       val verifiedSha: String
+      val syncDiffSha: String
 
       if (isV2) {
         val payloadObj = root.optJSONObject("payload") ?: return null
@@ -360,10 +445,12 @@ class RoutineRepository(context: Context) {
         rawPayload = sanitizeParsedPayload(payloadObj)
         timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
         verifiedSha = computeSha256(canonicalJsonString(rawPayload))
+        syncDiffSha = computeSyncDiffPayloadSha256(rawPayload)
       } else if (root.has("anchors") || root.has("dynamicTasks")) {
         rawPayload = sanitizeParsedPayload(root)
         timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
         verifiedSha = computeSha256(canonicalJsonString(rawPayload))
+        syncDiffSha = computeSyncDiffPayloadSha256(rawPayload)
       } else {
         return null
       }
@@ -375,6 +462,7 @@ class RoutineRepository(context: Context) {
       ParsedBackupEnvelope(
         timestamp = timestamp,
         sha256 = verifiedSha,
+        syncDiffSha256 = syncDiffSha,
         payload = rawPayload,
         anchorsCount = anchorsCount,
         dynamicTasksCount = dynamicCount
@@ -392,6 +480,7 @@ class RoutineRepository(context: Context) {
     val bufferMinutes = payload.optInt("bufferMinutes", 0).coerceIn(0, 30)
     val sortModeName = payload.optString("sortMode", TimelineSortMode.EARLIEST_START.name)
     val ratingHistoryJson = payload.optJSONArray("ratingHistory")
+    val completedOccurrencesJson = payload.optJSONArray("completedOccurrences")
     val voicePresetId = payload.optString("voicePresetId", "natural_female")
 
     val editor = prefs.edit()
@@ -408,6 +497,9 @@ class RoutineRepository(context: Context) {
     if (ratingHistoryJson != null) {
       editor.putString(KEY_TASK_RATING_HISTORY, ratingHistoryJson.toString())
     }
+    if (completedOccurrencesJson != null) {
+      editor.putString(KEY_COMPLETED_OCCURRENCES, completedOccurrencesJson.toString())
+    }
     editor.putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
     editor.putLong(KEY_LAST_BACKUP_TS, parsed.timestamp)
     val committed = editor.commit()
@@ -420,6 +512,7 @@ class RoutineRepository(context: Context) {
   /**
    * Returns true if the local database contains any user-authored tasks (active or deleted),
    * ratings, customized settings, or modified anchors beyond fresh-install defaults.
+   * Transient unrated completedOccurrences are intentionally ignored.
    */
   fun hasMeaningfulLocalUserData(): Boolean {
     val dynamicsRaw = prefs.getString(KEY_DYNAMIC_TASKS, null)
@@ -440,13 +533,14 @@ class RoutineRepository(context: Context) {
     if (!anchorsRaw.isNullOrBlank()) {
       val currentAnchors = try {
         SchedulerEngine.calculateAnchors(deserializeTaskList(anchorsRaw), getSleepDurationMinutes())
+          .map { it.copy(createdAtMillis = 0L) }
       } catch (_: Exception) {
         return false
       }
       val baselineAnchors = SchedulerEngine.calculateAnchors(
         SchedulerEngine.createDefaultAnchors(360),
         360
-      )
+      ).map { it.copy(createdAtMillis = 0L) }
       if (currentAnchors != baselineAnchors) return true
     }
     return false
@@ -465,8 +559,8 @@ class RoutineRepository(context: Context) {
     if (publicParsed == null) {
       return BackupSyncState.LOCAL_DATA_NO_BACKUP
     }
-    val localSha = computeSha256(canonicalJsonString(buildCurrentPayloadObject()))
-    return if (localSha.equals(publicParsed.sha256, ignoreCase = true)) {
+    val localSyncSha = computeSyncDiffPayloadSha256(buildCurrentPayloadObject())
+    return if (localSyncSha.equals(publicParsed.syncDiffSha256, ignoreCase = true)) {
       BackupSyncState.IDENTICAL
     } else {
       BackupSyncState.DIFF_DETECTED
@@ -511,8 +605,8 @@ class RoutineRepository(context: Context) {
     if (publicParsed.timestamp == dismissedTs) return null
 
     val localPayload = buildCurrentPayloadObject()
-    val localSha = computeSha256(canonicalJsonString(localPayload))
-    if (publicParsed.sha256.equals(localSha, ignoreCase = true)) {
+    val localSyncSha = computeSyncDiffPayloadSha256(localPayload)
+    if (publicParsed.syncDiffSha256.equals(localSyncSha, ignoreCase = true)) {
       return null
     }
 
@@ -611,6 +705,8 @@ class RoutineRepository(context: Context) {
       }
     }
 
+    val occurrencesList = getCompletedOccurrences7d()
+
     return buildCanonicalPayloadJson(
       sleepDurationMinutes = sleepDuration,
       bufferMinutes = getBufferMinutes(),
@@ -618,7 +714,8 @@ class RoutineRepository(context: Context) {
       voicePresetId = getVoicePresetId(),
       anchorsList = anchorsList,
       dynamicTasksList = dynamicList,
-      ratingRecords = ratingList
+      ratingRecords = ratingList,
+      completedOccurrencesList = occurrencesList
     )
   }
 
@@ -796,6 +893,180 @@ class RoutineRepository(context: Context) {
     persistPrivateMirrorAsync()
   }
 
+  fun getOrInitRatingSystemBaselineMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+    val existing = prefs.getLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, 0L)
+    if (existing > 0L) return existing
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    val baseline = cal.timeInMillis
+    prefs.edit().putLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, baseline).apply()
+    return baseline
+  }
+
+  private fun routineDayFromCalendar(cal: Calendar): RoutineDay {
+    return when (cal.get(Calendar.DAY_OF_WEEK)) {
+      Calendar.SATURDAY -> RoutineDay.SATURDAY
+      Calendar.SUNDAY -> RoutineDay.SUNDAY
+      Calendar.MONDAY -> RoutineDay.MONDAY
+      Calendar.TUESDAY -> RoutineDay.TUESDAY
+      Calendar.WEDNESDAY -> RoutineDay.WEDNESDAY
+      Calendar.THURSDAY -> RoutineDay.THURSDAY
+      Calendar.FRIDAY -> RoutineDay.FRIDAY
+      else -> RoutineDay.SATURDAY
+    }
+  }
+
+  private fun normalizedCategoryForTask(task: RoutineTask): String {
+    return when {
+      task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
+      task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
+      task.type == TaskType.ANCHOR_STANDARD -> "anchor_standard"
+      else -> task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+    }
+  }
+
+  private fun saveCompletedOccurrencesMirrorOnly(items: List<CompletedTaskOccurrence>) {
+    val sorted = items.sortedByDescending { it.taskEndMillis }
+    val array = serializeCompletedOccurrencesToJsonArray(sorted)
+    prefs.edit()
+      .putString(KEY_COMPLETED_OCCURRENCES, array.toString())
+      .apply()
+    if (hasMeaningfulLocalUserData()) {
+      persistPrivateMirrorAsync()
+    }
+  }
+
+  fun getCompletedOccurrences7d(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
+    val rawJson = prefs.getString(KEY_COMPLETED_OCCURRENCES, null) ?: return emptyList()
+    return try {
+      val parsed = parseCompletedOccurrencesFromJsonArray(JSONArray(rawJson))
+      val cutoff = nowMillis - SEVEN_DAYS_MILLIS
+      val valid = parsed.filter { it.taskEndMillis > cutoff && it.taskEndMillis <= nowMillis }
+        .sortedByDescending { it.taskEndMillis }
+      if (valid.size != parsed.size) {
+        saveCompletedOccurrencesMirrorOnly(valid)
+      }
+      valid
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  fun recordTaskOccurrenceCompleted(
+    task: RoutineTask,
+    taskStartMillis: Long,
+    taskEndMillis: Long,
+    nowMillis: Long = System.currentTimeMillis()
+  ): List<CompletedTaskOccurrence> {
+    if (task.isDeleted || task.isCurrentlyPaused(taskStartMillis)) {
+      return getCompletedOccurrences7d(nowMillis)
+    }
+    if (taskEndMillis > nowMillis || (nowMillis - taskEndMillis) >= SEVEN_DAYS_MILLIS) {
+      return getCompletedOccurrences7d(nowMillis)
+    }
+    val dateKey = localDateIsoFromMillis(taskEndMillis)
+    val occurrence = CompletedTaskOccurrence(
+      taskId = task.id,
+      taskTitle = task.title,
+      category = normalizedCategoryForTask(task),
+      durationMinutes = task.durationMinutes.coerceAtLeast(0),
+      dateKey = dateKey,
+      taskStartMillis = taskStartMillis,
+      taskEndMillis = taskEndMillis,
+      slotNumber = task.slotNumber,
+      isFluidTwin = task.isFluidTwin
+    )
+    val existing = getCompletedOccurrences7d(nowMillis)
+    val byKey = LinkedHashMap<String, CompletedTaskOccurrence>(existing.size + 1)
+    for (item in existing) {
+      byKey[item.occurrenceKey] = item
+    }
+    if (!byKey.containsKey(occurrence.occurrenceKey)) {
+      byKey[occurrence.occurrenceKey] = occurrence
+      val updated = byKey.values.sortedByDescending { it.taskEndMillis }
+      saveCompletedOccurrencesMirrorOnly(updated)
+      return updated
+    }
+    return existing
+  }
+
+  fun backfillCompletedOccurrences(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
+    val baselineMillis = getOrInitRatingSystemBaselineMillis(nowMillis)
+    val anchors = getAnchors()
+    val activeDynamics = getDynamicTasks().filter { !it.isDeleted }
+    val bufferMinutes = getBufferMinutes()
+    val existing = getCompletedOccurrences7d(nowMillis)
+    val byKey = LinkedHashMap<String, CompletedTaskOccurrence>(existing.size + 32)
+    for (item in existing) {
+      byKey[item.occurrenceKey] = item
+    }
+
+    var changed = false
+    for (dayOffset in -7..0) {
+      val dayCal = Calendar.getInstance().apply {
+        timeInMillis = nowMillis
+        add(Calendar.DAY_OF_YEAR, dayOffset)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+      val dayMidnightMillis = dayCal.timeInMillis
+      val evalMiddayMillis = dayMidnightMillis + 12L * 60L * 60L * 1000L
+      val routineDay = routineDayFromCalendar(dayCal)
+      val schedule = SchedulerEngine.scheduleDay(
+        anchors = anchors,
+        dynamicTasks = activeDynamics,
+        activeDay = routineDay,
+        interTaskBufferMinutes = bufferMinutes,
+        evaluationMillis = evalMiddayMillis
+      )
+      for (task in schedule.scheduledTasks) {
+        if (task.isDeleted || task.isCurrentlyPaused(evalMiddayMillis)) continue
+        val taskStartMillis = dayMidnightMillis + task.startTimeMinute * 60_000L
+        val taskEndMillis = taskStartMillis + task.durationMinutes.coerceAtLeast(0) * 60_000L
+        val isCompleted = if (task.durationMinutes <= 0) {
+          nowMillis > taskEndMillis
+        } else {
+          nowMillis >= taskEndMillis
+        }
+        if (!isCompleted) continue
+        val elapsedSinceEnd = nowMillis - taskEndMillis
+        if (elapsedSinceEnd < 0L || elapsedSinceEnd >= SEVEN_DAYS_MILLIS) continue
+        val effectiveCreatedAt = if (task.createdAtMillis > 0L) task.createdAtMillis else baselineMillis
+        if (taskStartMillis < effectiveCreatedAt) continue
+
+        val dateKey = localDateIsoFromMillis(taskEndMillis)
+        val occKey = "${task.id}_${dateKey}"
+        if (!byKey.containsKey(occKey)) {
+          byKey[occKey] = CompletedTaskOccurrence(
+            taskId = task.id,
+            taskTitle = task.title,
+            category = normalizedCategoryForTask(task),
+            durationMinutes = task.durationMinutes.coerceAtLeast(0),
+            dateKey = dateKey,
+            taskStartMillis = taskStartMillis,
+            taskEndMillis = taskEndMillis,
+            slotNumber = task.slotNumber,
+            isFluidTwin = task.isFluidTwin
+          )
+          changed = true
+        }
+      }
+    }
+
+    val result = byKey.values.sortedByDescending { it.taskEndMillis }
+    if (changed) {
+      saveCompletedOccurrencesMirrorOnly(result)
+    }
+    return result
+  }
+
   fun getTaskRatingHistory(): List<TaskRatingRecord> {
     val rawJson = prefs.getString(KEY_TASK_RATING_HISTORY, null) ?: return emptyList()
     return try {
@@ -807,7 +1078,10 @@ class RoutineRepository(context: Context) {
         val obj = array.getJSONObject(i)
         val ts = obj.optLong("timestamp", 0L)
         if (ts >= cutoff) {
-          val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(ts)
+          val taskEnd = obj.optLong("taskEndMillis", ts).takeIf { it > 0L } ?: ts
+          val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
+          val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
+          val isLocked = obj.optBoolean("isLocked", false)
           list.add(
             TaskRatingRecord(
               taskId = obj.optString("taskId", ""),
@@ -816,7 +1090,10 @@ class RoutineRepository(context: Context) {
               durationMinutes = obj.optInt("durationMinutes", 0),
               ratingPct = obj.optInt("ratingPct", 0),
               timestamp = ts,
-              dateKey = dateKey
+              dateKey = dateKey,
+              taskEndMillis = taskEnd,
+              ratedAtMillis = ratedAt,
+              isLocked = isLocked
             )
           )
         } else {
@@ -832,20 +1109,59 @@ class RoutineRepository(context: Context) {
     }
   }
 
-  fun recordTaskRating(record: TaskRatingRecord) {
-    val existing = getTaskRatingHistory().toMutableList()
-    val index = existing.indexOfFirst { it.taskId == record.taskId && it.dateKey == record.dateKey }
-    if (index >= 0) {
-      existing[index] = record
-    } else {
-      existing.add(record)
+  fun recordTaskRating(
+    record: TaskRatingRecord,
+    nowMillis: Long = System.currentTimeMillis()
+  ): Boolean {
+    val resolvedEndMillis = if (record.taskEndMillis > 0L) record.taskEndMillis else record.timestamp
+    val elapsed = nowMillis - resolvedEndMillis
+    if (elapsed < 0L || elapsed >= SEVEN_DAYS_MILLIS) {
+      return false
     }
-    saveTaskRatingHistoryInternal(existing)
+
+    val existingList = getTaskRatingHistory().toMutableList()
+    val resolvedDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(resolvedEndMillis) }
+    val index = existingList.indexOfFirst { it.taskId == record.taskId && it.dateKey == resolvedDateKey }
+    val existingRecord = if (index >= 0) existingList[index] else null
+
+    val sanitizedRecord = if (elapsed < TWENTY_FOUR_HOURS_MILLIS) {
+      if (existingRecord?.isLocked == true) {
+        return false
+      }
+      record.copy(
+        timestamp = resolvedEndMillis,
+        dateKey = resolvedDateKey,
+        taskEndMillis = resolvedEndMillis,
+        ratedAtMillis = nowMillis,
+        isLocked = false
+      )
+    } else {
+      if (existingRecord != null) {
+        return false
+      }
+      record.copy(
+        timestamp = resolvedEndMillis,
+        dateKey = resolvedDateKey,
+        taskEndMillis = resolvedEndMillis,
+        ratedAtMillis = nowMillis,
+        isLocked = true
+      )
+    }
+
+    if (index >= 0) {
+      existingList[index] = sanitizedRecord
+    } else {
+      existingList.add(sanitizedRecord)
+    }
+    saveTaskRatingHistoryInternal(existingList)
+    return true
   }
 
   private fun saveTaskRatingHistoryInternal(records: List<TaskRatingRecord>) {
     val array = JSONArray()
     for (r in records) {
+      val cleanEnd = if (r.taskEndMillis > 0L) r.taskEndMillis else r.timestamp
+      val cleanRatedAt = if (r.ratedAtMillis > 0L) r.ratedAtMillis else r.timestamp
       val obj = JSONObject().apply {
         put("taskId", r.taskId)
         put("taskTitle", r.taskTitle)
@@ -853,7 +1169,10 @@ class RoutineRepository(context: Context) {
         put("durationMinutes", r.durationMinutes)
         put("ratingPct", r.ratingPct)
         put("timestamp", r.timestamp)
-        put("dateKey", r.dateKey.ifBlank { localDateIsoFromMillis(r.timestamp) })
+        put("dateKey", r.dateKey.ifBlank { localDateIsoFromMillis(cleanEnd) })
+        put("taskEndMillis", cleanEnd)
+        put("ratedAtMillis", cleanRatedAt)
+        put("isLocked", r.isLocked)
       }
       array.put(obj)
     }
@@ -1057,6 +1376,7 @@ class RoutineRepository(context: Context) {
         put("isAutoDeleteEnabled", t.isAutoDeleteEnabled)
         put("autoDeleteDays", t.autoDeleteDays.coerceIn(1, 365))
         if (t.autoDeleteExpiresAtMillis != null) put("autoDeleteExpiresAtMillis", t.autoDeleteExpiresAtMillis)
+        if (t.createdAtMillis > 0L) put("createdAtMillis", t.createdAtMillis)
 
         val daysArray = JSONArray()
         t.selectedDays.forEach { daysArray.put(it.name) }
@@ -1070,6 +1390,7 @@ class RoutineRepository(context: Context) {
   private fun deserializeTaskList(jsonStr: String): List<RoutineTask> {
     val list = mutableListOf<RoutineTask>()
     val jsonArray = JSONArray(jsonStr)
+    val baselineMillis = getOrInitRatingSystemBaselineMillis()
     for (i in 0 until jsonArray.length()) {
       val obj = jsonArray.getJSONObject(i)
       val slotNum = if (obj.has("slotNumber") && !obj.isNull("slotNumber")) obj.getInt("slotNumber") else null
@@ -1084,14 +1405,23 @@ class RoutineRepository(context: Context) {
         daysSet.addAll(RoutineDay.allDays())
       }
 
+      val taskType = try {
+        TaskType.valueOf(obj.getString("type"))
+      } catch (_: Exception) {
+        TaskType.DYNAMIC
+      }
+      val createdAt = if (obj.has("createdAtMillis") && !obj.isNull("createdAtMillis")) {
+        obj.optLong("createdAtMillis", 0L).coerceAtLeast(0L)
+      } else if (taskType == TaskType.DYNAMIC) {
+        baselineMillis
+      } else {
+        0L
+      }
+
       val task = RoutineTask(
         id = obj.getString("id"),
         title = obj.getString("title"),
-        type = try {
-          TaskType.valueOf(obj.getString("type"))
-        } catch (_: Exception) {
-          TaskType.DYNAMIC
-        },
+        type = taskType,
         slotNumber = slotNum,
         startTimeMinute = obj.getInt("startTimeMinute"),
         durationMinutes = obj.getInt("durationMinutes"),
@@ -1138,7 +1468,8 @@ class RoutineRepository(context: Context) {
           obj.getLong("autoDeleteExpiresAtMillis")
         } else {
           null
-        }
+        },
+        createdAtMillis = createdAt
       )
       list.add(task)
     }

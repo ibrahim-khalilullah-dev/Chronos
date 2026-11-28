@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
@@ -120,8 +121,10 @@ import com.example.engine.ScheduleResult
 import com.example.engine.SchedulerEngine
 import com.example.engine.VerticalDropPreview
 import com.example.engine.VerticalDropTarget
+import com.example.model.CompletedTaskOccurrence
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
+import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
 import com.example.model.WorkloadTier
 import com.example.model.currentLocalDateIso
@@ -131,6 +134,7 @@ import com.example.ui.TimelineSortMode
 import com.example.ui.components.AnchorSlotCard
 import com.example.ui.components.DynamicTaskCard
 import com.example.ui.components.OverflowTaskCard
+import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.isTaskActiveAt
 import com.example.ui.components.isTaskCompletedAt
 import com.example.ui.theme.AnchorGradientStart
@@ -209,6 +213,10 @@ fun TimelineScreen(
   onTriggerBackupNow: () -> Unit = {},
   onSkipHomeBackup: () -> Unit = {},
   onRequestBatteryOptimization: () -> Unit = {},
+  taskRatingHistory: List<TaskRatingRecord> = emptyList(),
+  completedOccurrences7d: List<CompletedTaskOccurrence> = emptyList(),
+  pendingCatchUpCount: Int = 0,
+  onRateOccurrence: ((CompletedTaskOccurrence, Int) -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -233,8 +241,9 @@ fun TimelineScreen(
 
   val isToday = (activeDay == systemToday)
 
-  // State for Confirmation Dialog (Requirement 1: Safe Delete)
+  // State for Confirmation Dialog (Requirement 1: Safe Delete) and 7-Day Rating Catch-Up Sheet
   var taskToDeleteConfirm by remember { mutableStateOf<RoutineTask?>(null) }
+  var showRatingCatchUpSheet by remember { mutableStateOf(false) }
 
   val freeGapsBeforeTaskId = remember(scheduleResult.scheduledTasks) {
     SchedulerEngine.computeTimelineFreeGaps(scheduleResult.scheduledTasks)
@@ -1043,7 +1052,7 @@ fun TimelineScreen(
         }
       }
 
-      // Section Title: Daily Timeline & Anchors
+      // Section Title: Daily Timeline & Anchors + 7d Ratings Catch-Up Pill
       item {
         Row(
           modifier = Modifier
@@ -1052,16 +1061,59 @@ fun TimelineScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = "Daily Timeline & Anchors",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+          ) {
+            Text(
+              text = "Daily Timeline & Anchors",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              color = TextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Surface(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                showRatingCatchUpSheet = true
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+              border = BorderStroke(
+                1.dp,
+                if (pendingCatchUpCount > 0) Color(0xFFFBBF24).copy(alpha = 0.55f) else OneUiBorder
+              ),
+              modifier = Modifier.testTag("rating_catch_up_pill")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Star,
+                  contentDescription = null,
+                  tint = Color(0xFFFBBF24),
+                  modifier = Modifier.size(12.dp)
+                )
+                Text(
+                  text = if (pendingCatchUpCount > 0) "7d Ratings ($pendingCatchUpCount)" else "7d Ratings",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (pendingCatchUpCount > 0) Color(0xFFFDE68A) else TextSecondary,
+                  maxLines = 1
+                )
+              }
+            }
+          }
+          Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = "${scheduleResult.totalScheduledMinutes / 60}h ${scheduleResult.totalScheduledMinutes % 60}m active",
-            fontSize = 12.sp,
-            color = TextSecondary
+            fontSize = 11.sp,
+            color = TextSecondary,
+            maxLines = 1
           )
         }
       }
@@ -1158,6 +1210,7 @@ fun TimelineScreen(
                 currentMinute = cardCurrentMinute,
                 isToday = isToday,
                 todayDateKey = todayDateKey,
+                taskRatingHistory = taskRatingHistory,
                 isCompleted = isCardCompleted,
                 onQuickAdjust = { delta ->
                   liveCurrentTask.slotNumber?.let { slot -> onQuickAdjustAnchor(slot, delta) }
@@ -1175,6 +1228,7 @@ fun TimelineScreen(
                 currentMinute = cardCurrentMinute,
                 isToday = isToday,
                 todayDateKey = todayDateKey,
+                taskRatingHistory = taskRatingHistory,
                 isCompleted = isCardCompleted,
                 isDragging = isScrubbingThisCard,
                 isDragSourceGhost = isGhostSource,
@@ -2063,6 +2117,17 @@ fun TimelineScreen(
       )
     }
   }
+
+  if (showRatingCatchUpSheet) {
+    RatingCatchUpBottomSheet(
+      occurrences = completedOccurrences7d,
+      taskRatingHistory = taskRatingHistory,
+      onRateOccurrence = { occ, pct ->
+        onRateOccurrence?.invoke(occ, pct)
+      },
+      onDismiss = { showRatingCatchUpSheet = false }
+    )
+  }
 }
 
 private fun computeNextCountdownLabel(
@@ -2162,11 +2227,34 @@ fun OneUiHeader(
       items(RoutineDay.entries, key = { it.name }) { day ->
         val isRealToday = day == systemToday
         val isSelected = day == activeDay
+        val isFriday = day == RoutineDay.FRIDAY
         val workloadTier = weeklyWorkloads[day] ?: WorkloadTier.NO_WORK
         val workloadTint = workloadAccentColor(workloadTier)
+        val fridayGoldBorder = Color(0xFFD4A843)
+        val fridayGoldText = Color(0xFFFDE68A)
 
-        // Visual Duality Styling + Workload Accent Indicator
+        // Visual Duality Styling + Workload Accent Indicator + Distinct Sacred Warm Gold Friday Highlight
         val (pillBorder, pillBackground, pillTextColor) = when {
+          isFriday && isSelected && isRealToday -> Triple(
+            BorderStroke(1.5.dp, Color(0xFF10B981)),
+            Color(0xFF10B981).copy(alpha = 0.22f),
+            fridayGoldText
+          )
+          isFriday && isSelected && !isRealToday -> Triple(
+            BorderStroke(1.5.dp, Color(0xFFEF4444)),
+            fridayGoldBorder.copy(alpha = 0.14f),
+            fridayGoldText
+          )
+          isFriday && !isSelected && isRealToday -> Triple(
+            BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+            fridayGoldBorder.copy(alpha = 0.10f),
+            fridayGoldText
+          )
+          isFriday -> Triple(
+            BorderStroke(1.2.dp, fridayGoldBorder.copy(alpha = 0.72f)),
+            fridayGoldBorder.copy(alpha = 0.10f),
+            fridayGoldText
+          )
           isSelected && isRealToday -> Triple(
             BorderStroke(1.5.dp, Color(0xFF10B981)), // Emerald glow for active real today
             Color(0xFF10B981).copy(alpha = 0.22f),
@@ -2211,7 +2299,11 @@ fun OneUiHeader(
             Text(
               text = day.shortName,
               color = pillTextColor,
-              fontWeight = if (isSelected || isRealToday) FontWeight.Bold else FontWeight.Medium,
+              fontWeight = when {
+                isSelected || isRealToday -> FontWeight.Bold
+                isFriday -> FontWeight.SemiBold
+                else -> FontWeight.Medium
+              },
               fontSize = 13.sp
             )
 
@@ -2598,66 +2690,6 @@ fun HomeOnboardingCard(
     (!hasBackupStoragePermission || backupSyncState != BackupSyncState.IDENTICAL)
 
   when {
-    !isDndGranted -> {
-      Surface(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(20.dp))
-          .border(BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)), RoundedCornerShape(20.dp))
-          .testTag("home_onboarding_card"),
-        color = WarningAmber.copy(alpha = 0.12f)
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(
-              imageVector = Icons.Default.Security,
-              contentDescription = null,
-              tint = WarningAmber,
-              modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-              Text(
-                text = "DND Policy Access Needed",
-                color = WarningAmber,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-              )
-              Text(
-                text = "Grant permission for automatic Do Not Disturb mode switching",
-                color = TextSecondary,
-                fontSize = 11.sp
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.width(8.dp))
-
-          Button(
-            onClick = onOpenDndSettings,
-            colors = ButtonDefaults.buttonColors(
-              containerColor = WarningAmber,
-              contentColor = Color.Black
-            ),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("grant_dnd_permission_button")
-          ) {
-            Text("Enable", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-          }
-        }
-      }
-    }
-
     showBackupStep -> {
       val isRestoreMode = hasBackupStoragePermission && backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
       val accentColor = if (isRestoreMode) Color(0xFF38BDF8) else WarningAmber
@@ -2751,6 +2783,66 @@ fun HomeOnboardingCard(
             ) {
               Text(primaryLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
+          }
+        }
+      }
+    }
+
+    !isDndGranted -> {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(20.dp))
+          .border(BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)), RoundedCornerShape(20.dp))
+          .testTag("home_onboarding_card"),
+        color = WarningAmber.copy(alpha = 0.12f)
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.Security,
+              contentDescription = null,
+              tint = WarningAmber,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = "DND Policy Access Needed",
+                color = WarningAmber,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+              Text(
+                text = "Grant permission for automatic Do Not Disturb mode switching",
+                color = TextSecondary,
+                fontSize = 11.sp
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Button(
+            onClick = onOpenDndSettings,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("grant_dnd_permission_button")
+          ) {
+            Text("Enable", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
         }
       }

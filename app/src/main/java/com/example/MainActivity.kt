@@ -145,6 +145,8 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
   val deletedTasks by viewModel.deletedTasks.collectAsState()
   val currentMinute by viewModel.currentMinute.collectAsState()
   val taskRatingHistory by viewModel.taskRatingHistory.collectAsState()
+  val completedOccurrences7d by viewModel.completedOccurrences7d.collectAsState()
+  val pendingCatchUpCount by viewModel.pendingCatchUpCount.collectAsState()
   val voicePresetId by viewModel.voicePresetId.collectAsState()
   val hasPendingEdits by viewModel.hasPendingEdits.collectAsState()
   val pendingImpactDiff by viewModel.pendingImpactDiff.collectAsState()
@@ -436,6 +438,12 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             onRequestBatteryOptimization = {
               viewModel.requestBatteryOptimizationExemption()
               viewModel.refreshPermissions()
+            },
+            taskRatingHistory = taskRatingHistory,
+            completedOccurrences7d = completedOccurrences7d,
+            pendingCatchUpCount = pendingCatchUpCount,
+            onRateOccurrence = { occ, pct ->
+              viewModel.recordOccurrenceRating(occ, pct)
             }
           )
         }
@@ -533,7 +541,12 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               }
               isModalOpen = true
             },
-            todayDateKey = todayDateKey
+            todayDateKey = todayDateKey,
+            completedOccurrences7d = completedOccurrences7d,
+            pendingCatchUpCount = pendingCatchUpCount,
+            onRateOccurrence = { occ, pct ->
+              viewModel.recordOccurrenceRating(occ, pct)
+            }
           )
         }
 

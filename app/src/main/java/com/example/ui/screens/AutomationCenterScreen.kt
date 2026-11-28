@@ -117,274 +117,7 @@ fun AutomationCenterScreen(
       )
     }
 
-    // Streamlined DND Automation Card
-    Surface(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(22.dp))
-        .border(
-          BorderStroke(
-            1.dp,
-            if (isDndGranted) Color(0xFF10B981).copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
-          ),
-          RoundedCornerShape(22.dp)
-        ),
-      color = OneUiSurfaceElevated
-    ) {
-      if (isDndGranted) {
-        // Compact single-row status card matching Alarm and Battery Whitelist cards
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(18.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(
-              imageVector = Icons.Default.DoNotDisturbOn,
-              contentDescription = null,
-              tint = Color(0xFFA5B4FC),
-              modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text(
-                text = "Do Not Disturb (DND) Policy",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-              )
-              Text(
-                text = "Granted • Automation Active",
-                fontSize = 11.sp,
-                color = Color(0xFF10B981),
-                fontWeight = FontWeight.Medium
-              )
-            }
-          }
-
-          Icon(
-            imageVector = Icons.Default.CheckCircle,
-            contentDescription = "Granted",
-            tint = Color(0xFF10B981),
-            modifier = Modifier.size(22.dp)
-          )
-        }
-      } else {
-        // Permission not granted: show explanation and button to grant
-        Column(modifier = Modifier.padding(18.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Row(
-              modifier = Modifier.weight(1f),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Icon(
-                imageVector = Icons.Default.DoNotDisturbOn,
-                contentDescription = null,
-                tint = WarningAmber,
-                modifier = Modifier.size(24.dp)
-              )
-              Spacer(modifier = Modifier.width(12.dp))
-              Column {
-                Text(
-                  text = "Do Not Disturb (DND) Policy",
-                  fontSize = 15.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = TextPrimary
-                )
-                Text(
-                  text = "Permission Required",
-                  fontSize = 11.sp,
-                  color = WarningAmber,
-                  fontWeight = FontWeight.Medium
-                )
-              }
-            }
-
-            Icon(
-              imageVector = Icons.Default.Warning,
-              contentDescription = null,
-              tint = WarningAmber,
-              modifier = Modifier.size(22.dp)
-            )
-          }
-
-          Spacer(modifier = Modifier.height(10.dp))
-
-          Text(
-            text = "Chronos engages PRIORITY DND mode automatically when an enabled task starts, and restores normal interruption settings immediately when it concludes.",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
-          )
-
-          Spacer(modifier = Modifier.height(14.dp))
-
-          Button(
-            onClick = {
-              AutomationManager.openDndSettings(context)
-              onRefreshDndPermission()
-            },
-            modifier = Modifier.fillMaxWidth().testTag("open_dnd_settings_button"),
-            colors = ButtonDefaults.buttonColors(
-              containerColor = WarningAmber,
-              contentColor = Color.Black
-            ),
-            shape = RoundedCornerShape(14.dp)
-          ) {
-            Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "Grant Permission",
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp
-            )
-          }
-        }
-      }
-    }
-
-    // Exact Alarm Capabilities Card
-    Surface(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(22.dp))
-        .border(BorderStroke(1.dp, OneUiBorder), RoundedCornerShape(22.dp)),
-      color = OneUiSurfaceElevated
-    ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Row(
-          modifier = Modifier.weight(1f),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Icon(
-            imageVector = Icons.Default.Alarm,
-            contentDescription = null,
-            tint = WarningAmber,
-            modifier = Modifier.size(24.dp)
-          )
-          Spacer(modifier = Modifier.width(12.dp))
-          Column {
-            Text(
-              text = "Exact Alarm Scheduling",
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Bold,
-              color = TextPrimary
-            )
-            Text(
-              text = "SCHEDULE_EXACT_ALARM • RTC_WAKEUP",
-              fontSize = 11.sp,
-              color = TextSecondary
-            )
-          }
-        }
-
-        Icon(
-          imageVector = Icons.Default.CheckCircle,
-          contentDescription = "Active",
-          tint = Color(0xFF10B981),
-          modifier = Modifier.size(22.dp)
-        )
-      }
-    }
-
-    // Samsung One UI Background Optimization & Battery Whitelist Card
-    Surface(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(22.dp))
-        .border(
-          BorderStroke(
-            1.dp,
-            if (isBatteryOptimizationIgnored) Color(0xFF10B981).copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
-          ),
-          RoundedCornerShape(22.dp)
-        ),
-      color = OneUiSurfaceElevated
-    ) {
-      Column(modifier = Modifier.padding(18.dp)) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(
-              imageVector = Icons.Default.BatteryChargingFull,
-              contentDescription = null,
-              tint = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber,
-              modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text(
-                text = "Samsung One UI Deep Sleep Whitelist",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-              )
-              Text(
-                text = if (isBatteryOptimizationIgnored) {
-                  "Unrestricted • Immune to Deep Sleep suspension"
-                } else {
-                  "Optimized • May be throttled in background"
-                },
-                fontSize = 11.sp,
-                color = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber
-              )
-            }
-          }
-
-          Icon(
-            imageVector = if (isBatteryOptimizationIgnored) Icons.Default.CheckCircle else Icons.Default.Warning,
-            contentDescription = null,
-            tint = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber,
-            modifier = Modifier.size(22.dp)
-          )
-        }
-
-        if (!isBatteryOptimizationIgnored) {
-          Spacer(modifier = Modifier.height(10.dp))
-          Text(
-            text = "Samsung One UI and Android 14+ aggressively put routine apps to sleep. Whitelist Chronos to ensure lock-screen alarms and TTS reminders never get suppressed.",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 16.sp
-          )
-          Spacer(modifier = Modifier.height(12.dp))
-          Button(
-            onClick = onRequestBatteryOptimization,
-            colors = ButtonDefaults.buttonColors(
-              containerColor = WarningAmber,
-              contentColor = Color.Black
-            ),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().testTag("whitelist_battery_button")
-          ) {
-            Text("Whitelist for One UI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-          }
-        }
-      }
-    }
-
-    // Minimal 4-State One UI 8.5 Backup Vault Card
+    // 1. Minimal 4-State One UI 8.5 Backup Vault Card
     val vaultBorderColor = when {
       !hasBackupStoragePermission -> WarningAmber.copy(alpha = 0.4f)
       backupSyncState == BackupSyncState.IDENTICAL -> Color(0xFF10B981).copy(alpha = 0.4f)
@@ -555,6 +288,276 @@ fun AutomationCenterScreen(
             }
           }
         }
+      }
+    }
+
+    // 2. Streamlined DND Automation Card
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(22.dp))
+        .border(
+          BorderStroke(
+            1.dp,
+            if (isDndGranted) Color(0xFF10B981).copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
+          ),
+          RoundedCornerShape(22.dp)
+        )
+        .testTag("dnd_policy_card"),
+      color = OneUiSurfaceElevated
+    ) {
+      if (isDndGranted) {
+        // Compact single-row status card matching Alarm and Battery Whitelist cards
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.DoNotDisturbOn,
+              contentDescription = null,
+              tint = Color(0xFFA5B4FC),
+              modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "Do Not Disturb (DND) Policy",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+              )
+              Text(
+                text = "Granted • Automation Active",
+                fontSize = 11.sp,
+                color = Color(0xFF10B981),
+                fontWeight = FontWeight.Medium
+              )
+            }
+          }
+
+          Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = "Granted",
+            tint = Color(0xFF10B981),
+            modifier = Modifier.size(22.dp)
+          )
+        }
+      } else {
+        // Permission not granted: show explanation and button to grant
+        Column(modifier = Modifier.padding(18.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.DoNotDisturbOn,
+                contentDescription = null,
+                tint = WarningAmber,
+                modifier = Modifier.size(24.dp)
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = "Do Not Disturb (DND) Policy",
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = TextPrimary
+                )
+                Text(
+                  text = "Permission Required",
+                  fontSize = 11.sp,
+                  color = WarningAmber,
+                  fontWeight = FontWeight.Medium
+                )
+              }
+            }
+
+            Icon(
+              imageVector = Icons.Default.Warning,
+              contentDescription = null,
+              tint = WarningAmber,
+              modifier = Modifier.size(22.dp)
+            )
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Text(
+            text = "Chronos engages PRIORITY DND mode automatically when an enabled task starts, and restores normal interruption settings immediately when it concludes.",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+          )
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          Button(
+            onClick = {
+              AutomationManager.openDndSettings(context)
+              onRefreshDndPermission()
+            },
+            modifier = Modifier.fillMaxWidth().testTag("open_dnd_settings_button"),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(14.dp)
+          ) {
+            Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Grant Permission",
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp
+            )
+          }
+        }
+      }
+    }
+
+    // 3. Samsung One UI Background Optimization & Battery Whitelist Card
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(22.dp))
+        .border(
+          BorderStroke(
+            1.dp,
+            if (isBatteryOptimizationIgnored) Color(0xFF10B981).copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
+          ),
+          RoundedCornerShape(22.dp)
+        )
+        .testTag("battery_whitelist_card"),
+      color = OneUiSurfaceElevated
+    ) {
+      Column(modifier = Modifier.padding(18.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.BatteryChargingFull,
+              contentDescription = null,
+              tint = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber,
+              modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "Samsung One UI Deep Sleep Whitelist",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+              )
+              Text(
+                text = if (isBatteryOptimizationIgnored) {
+                  "Unrestricted • Immune to Deep Sleep suspension"
+                } else {
+                  "Optimized • May be throttled in background"
+                },
+                fontSize = 11.sp,
+                color = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber
+              )
+            }
+          }
+
+          Icon(
+            imageVector = if (isBatteryOptimizationIgnored) Icons.Default.CheckCircle else Icons.Default.Warning,
+            contentDescription = null,
+            tint = if (isBatteryOptimizationIgnored) Color(0xFF10B981) else WarningAmber,
+            modifier = Modifier.size(22.dp)
+          )
+        }
+
+        if (!isBatteryOptimizationIgnored) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = "Samsung One UI and Android 14+ aggressively put routine apps to sleep. Whitelist Chronos to ensure lock-screen alarms and TTS reminders never get suppressed.",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(
+            onClick = onRequestBatteryOptimization,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = WarningAmber,
+              contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("whitelist_battery_button")
+          ) {
+            Text("Whitelist for One UI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+      }
+    }
+
+    // 4. Exact Alarm Capabilities Card
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(22.dp))
+        .border(BorderStroke(1.dp, OneUiBorder), RoundedCornerShape(22.dp))
+        .testTag("exact_alarm_card"),
+      color = OneUiSurfaceElevated
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(18.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.Default.Alarm,
+            contentDescription = null,
+            tint = WarningAmber,
+            modifier = Modifier.size(24.dp)
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column {
+            Text(
+              text = "Exact Alarm Scheduling",
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Bold,
+              color = TextPrimary
+            )
+            Text(
+              text = "SCHEDULE_EXACT_ALARM • RTC_WAKEUP",
+              fontSize = 11.sp,
+              color = TextSecondary
+            )
+          }
+        }
+
+        Icon(
+          imageVector = Icons.Default.CheckCircle,
+          contentDescription = "Active",
+          tint = Color(0xFF10B981),
+          modifier = Modifier.size(22.dp)
+        )
       }
     }
 

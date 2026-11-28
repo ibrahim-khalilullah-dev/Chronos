@@ -157,7 +157,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XIV • OFFICIAL ARCHITECTURAL SPECIFICATION (v1.8)",
+              text = "VOL. XV • OFFICIAL ARCHITECTURAL SPECIFICATION (v1.9)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -325,7 +325,7 @@ fun ChronosArchitectureGuideSheet(
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "On Fridays, Slot 3 seamlessly switches into dedicated Jumu'ah mode without altering Saturday–Thursday schedules:\n" +
+                text = "On Fridays, the Timeline selector highlights Fri in Sacred Warm Gold (#D4A843 / #FDE68A) and Slot 3 seamlessly switches into dedicated Jumu'ah mode without altering Saturday–Thursday schedules:\n" +
                   "• Dedicated Time Window: Starts at 12:30 PM with an expanded duration of 2 hours (120m) and renders the accurate Friday duration on lock-screen notifications.\n" +
                   "• Autonomous Start & End Voice Annunciation: Decoupled Friday start ('জুমার সময় হয়েছে।') and optional Friday end-of-task voice prompt with audio ducking, while strictly honoring the user's configured DND delay (0–25m).\n" +
                   "• Dynamic Non-Encroachment: Friday dynamic tasks automatically conform around the extended Jumu'ah window with zero manual rescheduling.",
@@ -555,14 +555,14 @@ fun ChronosArchitectureGuideSheet(
           ) {
             Column(modifier = Modifier.padding(12.dp)) {
               Text(
-                text = "⭐ Two-Step Focus Completion & Permanent 5-Star Badges",
+                text = "⭐ 24h Editable + 7-Day Single-Rate Locked Focus Ratings & Catch-Up",
                 color = Color(0xFFFBBF24),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "Upon task completion, Chronos prompts a 2-step evaluation from [0%] to [100%] in 25% increments (Poor, Fair, Good, Great, Masterful). Completed tasks lock in an immutable 5-Star rating badge (★☆☆☆☆ through ★★★★★) displayed right on the timeline card.",
+                text = "Upon task completion, Chronos records an immutable completion snapshot and offers a 2-step focus rating from [0%] to [100%] in 25% increments. Within 24 hours of task completion you can freely edit your score (with 1-tap re-rate and safe cancel); between 24 hours and 7 days, missed sessions remain available in the 7-Day Focus Catch-Up Sheet for one final save that permanently locks with a 🔒 badge to preserve historical integrity.",
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
@@ -705,7 +705,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v1.8 • 100% PRIVATE • ZERO ANALYTICS",
+          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v1.9 • 100% PRIVATE • ZERO ANALYTICS",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),
