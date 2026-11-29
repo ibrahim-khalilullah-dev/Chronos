@@ -2997,17 +2997,30 @@ object SchedulerEngine {
    */
   fun computeScheduleImpactDiff(
     baseline: ScheduleResult,
-    draft: ScheduleResult
+    draft: ScheduleResult,
+    baselineAllTasks: List<RoutineTask> = emptyList(),
+    draftAllTasks: List<RoutineTask> = emptyList(),
+    activeDay: RoutineDay? = null
   ): List<ScheduleImpactItem> {
     val baseScheduled = baseline.scheduledTasks.associateBy { it.id }
     val baseOverflow = baseline.overflowTasks.associateBy { it.id }
     val draftScheduled = draft.scheduledTasks.associateBy { it.id }
     val draftOverflow = draft.overflowTasks.associateBy { it.id }
+    val hasFullDayContext = baselineAllTasks.isNotEmpty() && draftAllTasks.isNotEmpty() && activeDay != null
+    val baseAllById = if (baselineAllTasks.isNotEmpty()) baselineAllTasks.associateBy { it.id } else emptyMap()
+    val draftAllById = if (draftAllTasks.isNotEmpty()) draftAllTasks.associateBy { it.id } else emptyMap()
+
+    fun formatDays(days: Set<RoutineDay>): String {
+      if (days.size == RoutineDay.entries.size) return "Daily"
+      return days.sortedBy { it.ordinal }.joinToString(", ") { it.shortName }
+    }
 
     val allIds = (baseScheduled.keys + baseOverflow.keys + draftScheduled.keys + draftOverflow.keys).distinct()
+    val processedIds = HashSet<String>(allIds.size)
     val impacts = mutableListOf<ScheduleImpactItem>()
 
     for (id in allIds) {
+      processedIds.add(id)
       val bTask = baseScheduled[id] ?: baseOverflow[id]
       val dTask = draftScheduled[id] ?: draftOverflow[id]
       if (bTask == null && dTask == null) continue
@@ -3024,7 +3037,52 @@ object SchedulerEngine {
         continue
       }
 
-      val statusChange = when {
+      val bSource = baseAllById[id]
+      val dSource = draftAllById[id]
+
+      val deletedLabel: String? = if (dTask == null && bTask != null && dSource != null && dSource.isDeleted) {
+        val timeInfo = if (oldStart != null) "${RoutineTask.formatTime(oldStart)} • ${oldDur}m" else "Overflow • ${oldDur}m"
+        "Deleted / Moved to Trash ($timeInfo)"
+      } else {
+        null
+      }
+
+      val dayShiftLabel: String? = if (deletedLabel == null && hasFullDayContext && activeDay != null) {
+        when {
+          // Case A: Task left activeDay because its selectedDays changed
+          dTask == null && oldStart != null &&
+            dSource != null && !dSource.isDeleted &&
+            !dSource.selectedDays.contains(activeDay) && dSource.selectedDays.isNotEmpty() -> {
+            val bDays = bSource?.selectedDays ?: emptySet()
+            val removedDays = bDays - dSource.selectedDays
+            val addedDays = dSource.selectedDays - bDays
+            if (addedDays.isNotEmpty()) {
+              "Moved Day: ${formatDays(removedDays.ifEmpty { setOf(activeDay) })} → ${formatDays(addedDays)} (${RoutineTask.formatTime(dSource.startTimeMinute)})"
+            } else {
+              "Moved Day: ${activeDay.shortName} → ${formatDays(dSource.selectedDays)} (${RoutineTask.formatTime(dSource.startTimeMinute)})"
+            }
+          }
+          // Case B: Task entered activeDay because its selectedDays changed
+          bTask == null && !newInOverflow && newStart != null &&
+            bSource != null && !bSource.selectedDays.contains(activeDay) &&
+            dSource != null && dSource.selectedDays.contains(activeDay) -> {
+            val removedDays = bSource.selectedDays - dSource.selectedDays
+            val addedDays = dSource.selectedDays - bSource.selectedDays
+            if (removedDays.isNotEmpty()) {
+              "Moved Day: ${formatDays(removedDays)} → ${formatDays(addedDays.ifEmpty { setOf(activeDay) })} (${RoutineTask.formatTime(newStart)})"
+            } else {
+              null
+            }
+          }
+          else -> null
+        }
+      } else {
+        null
+      }
+
+      val baseStatus = when {
+        deletedLabel != null -> deletedLabel
+        dayShiftLabel != null -> dayShiftLabel
         !oldInOverflow && newInOverflow -> "Moved to Overflow"
         oldInOverflow && !newInOverflow && newStart != null && oldDur != newDur ->
           "Recovered at ${RoutineTask.formatTime(newStart)} (${oldDur}m → ${newDur}m)"
@@ -3043,6 +3101,11 @@ object SchedulerEngine {
         else -> "Repositioned"
       }
 
+      val isSurvivingAbsorbPartner = bSource?.isFluidTwin == true &&
+        dSource != null && !dSource.isDeleted && !dSource.isFluidTwin &&
+        (oldDur != newDur || oldStart != newStart)
+      val statusChange = if (isSurvivingAbsorbPartner) "Absorbed Twin • $baseStatus" else baseStatus
+
       impacts.add(
         ScheduleImpactItem(
           taskId = id,
@@ -3054,6 +3117,24 @@ object SchedulerEngine {
           statusChange = statusChange
         )
       )
+    }
+
+    if (baselineAllTasks.isNotEmpty() && draftAllTasks.isNotEmpty()) {
+      for (dSource in draftAllTasks) {
+        if (dSource.isDeleted && baseAllById[dSource.id]?.isDeleted == false && dSource.id !in processedIds) {
+          impacts.add(
+            ScheduleImpactItem(
+              taskId = dSource.id,
+              title = dSource.title,
+              oldStartMinute = null,
+              newStartMinute = null,
+              oldDurationMinutes = dSource.durationMinutes,
+              newDurationMinutes = 0,
+              statusChange = "Deleted / Moved to Trash (${formatDays(dSource.selectedDays)})"
+            )
+          )
+        }
+      }
     }
 
     return impacts.sortedBy { it.newStartMinute ?: it.oldStartMinute ?: Int.MAX_VALUE }

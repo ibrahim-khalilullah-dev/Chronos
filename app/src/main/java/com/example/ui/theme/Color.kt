@@ -39,7 +39,7 @@ val OverflowBrush = Brush.linearGradient(listOf(OverflowGradientStart, OverflowG
 fun gradientBrushWithAlpha(start: Color, end: Color, alpha: Float): Brush =
   Brush.linearGradient(listOf(start.copy(alpha = alpha), end.copy(alpha = alpha)))
 
-val DynamicSubtleBrush = gradientBrushWithAlpha(DynamicGradientStart, DynamicGradientEnd, 0.14f)
+val DynamicSubtleBrush = gradientBrushWithAlpha(DynamicGradientStart, DynamicGradientEnd, 0.20f)
 val OverflowSubtleBrush = gradientBrushWithAlpha(OverflowGradientStart, OverflowGradientEnd, 0.35f)
 
 // 5-Type Dynamic Card Gradients & Borders (Sky-Indigo, Violet-Cyan, Amber-Rose)
@@ -54,9 +54,18 @@ val FluidTwinSubtleBrush = gradientBrushWithAlpha(FluidTwinGradientStart, FluidT
 val FluidTwinBorderColor = Color(0xFFA78BFA).copy(alpha = 0.36f)
 
 val HighPriorityGradientStart = Color(0xFFF43F5E)
-val HighPriorityGradientEnd = Color(0xFFDB2777)
-val HighPrioritySubtleBrush = gradientBrushWithAlpha(HighPriorityGradientStart, HighPriorityGradientEnd, 0.085f)
-val HighPriorityBorderColor = Color(0xFFFB7185).copy(alpha = 0.27f)
+val HighPriorityGradientEnd = Color(0xFF10B981)
+val HighPrioritySubtleBrush = Brush.linearGradient(
+  0.0f to Color(0xFFF43F5E).copy(alpha = 0.14f),
+  0.48f to Color(0xFF06B6D4).copy(alpha = 0.08f),
+  1.0f to Color(0xFF10B981).copy(alpha = 0.18f)
+)
+val HighPriorityBorderColor = Color(0xFFFB7185).copy(alpha = 0.28f)
+val HighPriorityBorderBrush = Brush.linearGradient(
+  0.0f to Color(0xFFFB7185).copy(alpha = 0.34f),
+  0.50f to Color(0xFF334155).copy(alpha = 0.24f),
+  1.0f to Color(0xFF10B981).copy(alpha = 0.32f)
+)
 
 // Ultra-Soft AMOLED Global Background Gradients (fade cleanly into pure #0B0E14 by 0.28f)
 private val NoWorkBackgroundBrush = Brush.verticalGradient(
@@ -136,8 +145,20 @@ fun ratingScaleAccentColor(pct: Int): Color = when {
 fun ratingPillContainerColor(pct: Int, highlighted: Boolean): Color =
   lerp(Color(0xFF0B0E14), ratingScaleAccentColor(pct), if (highlighted) 0.38f else 0.22f)
 
+fun ratingPillBrush(pct: Int, highlighted: Boolean): Brush {
+  val accent = ratingScaleAccentColor(pct)
+  return if (highlighted) {
+    Brush.linearGradient(listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.10f)))
+  } else {
+    Brush.linearGradient(listOf(accent.copy(alpha = 0.12f), accent.copy(alpha = 0.04f)))
+  }
+}
+
+fun ratingPillBorderColor(pct: Int, highlighted: Boolean): Color =
+  ratingScaleAccentColor(pct).copy(alpha = if (highlighted) 0.72f else 0.28f)
+
 fun ratingPillTextColor(pct: Int, highlighted: Boolean): Color =
-  lerp(ratingScaleAccentColor(pct), Color.White, if (highlighted) 0.50f else 0.38f)
+  lerp(ratingScaleAccentColor(pct), Color.White, if (highlighted) 0.62f else 0.48f)
 
 object RoutineDomainPalette {
   val domains: List<DomainStyle> = listOf(

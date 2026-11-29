@@ -156,7 +156,6 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
   val hasBackupStoragePermission by viewModel.hasBackupStoragePermission.collectAsState()
   val backupVaultStatus by viewModel.backupVaultStatus.collectAsState()
   val backupSyncState by viewModel.backupSyncState.collectAsState()
-  val showBackupSyncCapsule by viewModel.showTopRightBackupSyncCapsule.collectAsState()
   val isHomeBackupSkipped by viewModel.isHomeBackupSkipped.collectAsState()
   val todayDateKey by viewModel.todayDateKey.collectAsState()
   val toastMessage by viewModel.toastMessage.collectAsState()
@@ -440,9 +439,6 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               viewModel.requestBatteryOptimizationExemption()
               viewModel.refreshPermissions()
             },
-            showBackupSyncCapsule = showBackupSyncCapsule,
-            onConfirmBackupSync = { viewModel.triggerManualBackupNow(redirectToTimeline = false) },
-            onDismissBackupSync = { viewModel.dismissBackupSyncCapsule() },
             taskRatingHistory = taskRatingHistory
           )
         }

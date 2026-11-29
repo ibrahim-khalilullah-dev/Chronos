@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -94,6 +95,7 @@ import com.example.ui.theme.ElasticGradientEnd
 import com.example.ui.theme.ElasticGradientStart
 import com.example.ui.theme.FluidTwinBorderColor
 import com.example.ui.theme.FluidTwinSubtleBrush
+import com.example.ui.theme.HighPriorityBorderBrush
 import com.example.ui.theme.HighPriorityBorderColor
 import com.example.ui.theme.HighPrioritySubtleBrush
 import com.example.ui.theme.OneUiBorder
@@ -112,9 +114,9 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.ZeroReminderBorderColor
 import com.example.ui.theme.ZeroReminderSubtleBrush
 import com.example.ui.theme.gradientBrushWithAlpha
-import com.example.ui.theme.ratingPillContainerColor
+import com.example.ui.theme.ratingPillBorderColor
+import com.example.ui.theme.ratingPillBrush
 import com.example.ui.theme.ratingPillTextColor
-import com.example.ui.theme.ratingScaleAccentColor
 
 fun isTaskActiveAt(task: RoutineTask, currentMinute: Int, isToday: Boolean = true): Boolean {
   if (!isToday || currentMinute < 0) return false
@@ -167,7 +169,7 @@ fun TaskCompletionRatingBar(
       .fillMaxWidth()
       .clip(RoundedCornerShape(14.dp))
       .border(BorderStroke(1.dp, OneUiBorder), RoundedCornerShape(14.dp)),
-    color = Color.Black.copy(alpha = 0.35f),
+    color = Color.Black.copy(alpha = 0.26f),
     shape = RoundedCornerShape(14.dp)
   ) {
     Column(
@@ -316,7 +318,6 @@ fun TaskCompletionRatingBar(
         ) {
           percentages.forEach { pct ->
             val isCurrent = activeRating == pct
-            val scaleAccent = ratingScaleAccentColor(pct)
             Surface(
               onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -326,10 +327,10 @@ fun TaskCompletionRatingBar(
                 pendingPct = null
               },
               shape = RoundedCornerShape(10.dp),
-              color = ratingPillContainerColor(pct, isCurrent),
+              color = Color.Transparent,
               border = BorderStroke(
                 width = if (isCurrent) 1.5.dp else 1.dp,
-                color = scaleAccent.copy(alpha = if (isCurrent) 0.95f else 0.50f)
+                color = ratingPillBorderColor(pct, isCurrent)
               ),
               modifier = Modifier
                 .weight(1f)
@@ -338,7 +339,9 @@ fun TaskCompletionRatingBar(
             ) {
               Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(ratingPillBrush(pct, isCurrent))
               ) {
                 Text(
                   text = "$pct%",
@@ -390,7 +393,6 @@ fun TaskCompletionRatingBar(
         ) {
           percentages.forEach { pct ->
             val isPending = pendingPct == pct
-            val scaleAccent = ratingScaleAccentColor(pct)
             Surface(
               onClick = {
                 if (isPending) {
@@ -405,10 +407,10 @@ fun TaskCompletionRatingBar(
                 }
               },
               shape = RoundedCornerShape(10.dp),
-              color = ratingPillContainerColor(pct, isPending),
+              color = Color.Transparent,
               border = BorderStroke(
                 width = if (isPending) 1.5.dp else 1.dp,
-                color = scaleAccent.copy(alpha = if (isPending) 0.95f else 0.50f)
+                color = ratingPillBorderColor(pct, isPending)
               ),
               modifier = Modifier
                 .weight(1f)
@@ -417,7 +419,9 @@ fun TaskCompletionRatingBar(
             ) {
               Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(ratingPillBrush(pct, isPending))
               ) {
                 Text(
                   text = if (isPending) "Save ✓" else "$pct%",
@@ -912,6 +916,13 @@ fun DynamicTaskCard(
     else -> OneUiBorder
   }
 
+  val cardBorderBrush: Brush = when {
+    isDragging -> SolidColor(CyanAccent)
+    isActive -> SolidColor(DynamicGradientEnd)
+    !isZeroReminder && !task.isFluidTwin && task.isHighPriority -> HighPriorityBorderBrush
+    else -> SolidColor(typeBorderColor)
+  }
+
   Box(modifier = modifier.fillMaxWidth()) {
     Surface(
       modifier = Modifier
@@ -927,11 +938,7 @@ fun DynamicTaskCard(
             Modifier.border(
               BorderStroke(
                 width = if (isDragging || isActive) 2.dp else 1.dp,
-                color = when {
-                  isDragging -> CyanAccent
-                  isActive -> DynamicGradientEnd
-                  else -> typeBorderColor
-                }
+                brush = cardBorderBrush
               ),
               RoundedCornerShape(24.dp)
             )

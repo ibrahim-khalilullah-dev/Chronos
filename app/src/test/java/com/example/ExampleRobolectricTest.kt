@@ -12,7 +12,9 @@ import com.example.service.AutomationManager
 import com.example.ui.components.isTaskActiveAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -2387,7 +2389,7 @@ class ExampleRobolectricTest {
 
   @Test
   @Config(sdk = [29])
-  fun `routineViewModel showTopRightBackupSyncCapsule dismisses per sha256 and reappears on new edits`() {
+  fun `routineViewModel recordTaskRating silently auto syncs public backup without toast`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     org.robolectric.Shadows.shadowOf(app).grantPermissions(
       android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
@@ -2409,55 +2411,274 @@ class ExampleRobolectricTest {
       }
       assertTrue(vm.hasBackupStoragePermission.value)
 
-      // Fresh install (IDENTICAL) -> capsule hidden
-      assertFalse(vm.showTopRightBackupSyncCapsule.value)
-
-      // Add a dynamic task -> LOCAL_DATA_NO_BACKUP -> capsule appears
       val task1 = RoutineTask(
-        id = "cap_task_1",
-        title = "Capsule Task 1",
+        id = "rate_sync_task_1",
+        title = "Rating Auto Sync Task",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 45,
+        selectedDays = RoutineDay.allDays()
+      )
+      vm.saveDynamicTask(task1)
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (repo.getPublicBackupFile().exists() && vm.backupSyncState.value == com.example.data.BackupSyncState.IDENTICAL) break
+      }
+      assertTrue(repo.getPublicBackupFile().exists())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, vm.backupSyncState.value)
+      vm.dismissToast()
+      val initialBackupJson = repo.getPublicBackupFile().readText()
+
+      // Record a rating -> should silently update public backup on disk without showing a toast
+      val endMillis = System.currentTimeMillis() - 5_000L
+      vm.recordTaskRating(task1, ratingPct = 90, taskEndMillisOverride = endMillis)
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.taskRatingHistory.value.any { it.taskId == task1.id && it.ratingPct == 90 }) break
+      }
+      for (i in 0..15) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (repo.getPublicBackupFile().readText() != initialBackupJson) break
+      }
+
+      assertTrue(vm.taskRatingHistory.value.any { it.taskId == task1.id && it.ratingPct == 90 })
+      val updatedBackupJson = repo.getPublicBackupFile().readText()
+      assertNotEquals(initialBackupJson, updatedBackupJson)
+      assertTrue(updatedBackupJson.contains("rate_sync_task_1"))
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, vm.backupSyncState.value)
+      assertNull(vm.toastMessage.value)
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  @Config(sdk = [29])
+  fun `routineViewModel staged delete flow stages trash, twin absorb, and delete both through pending edits`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(
+      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+      android.Manifest.permission.READ_EXTERNAL_STORAGE
+    )
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(app)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app)
+      vm.setActiveDay(RoutineDay.MONDAY)
+      vm.syncBackupStorageOnResume()
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasBackupStoragePermission.value) break
+      }
+
+      // 1) moveToTrash stages deletion in pending edits; discard keeps task active
+      val singleTask = RoutineTask(
+        id = "staged_single_1",
+        title = "Staged Single Task",
         type = TaskType.DYNAMIC,
         startTimeMinute = 480,
         durationMinutes = 30,
         selectedDays = RoutineDay.allDays()
       )
-      vm.saveDynamicTask(task1)
+      vm.saveDynamicTask(singleTask)
       for (i in 0..25) {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        if (vm.showTopRightBackupSyncCapsule.value) break
+        if (vm.dynamicTasks.value.any { it.id == singleTask.id }) break
       }
-      assertTrue(vm.showTopRightBackupSyncCapsule.value)
 
-      // Dismiss capsule -> hides for this exact SHA-256
-      vm.dismissBackupSyncCapsule()
-      for (i in 0..10) {
-        Thread.sleep(15)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        if (!vm.showTopRightBackupSyncCapsule.value) break
-      }
-      assertFalse(vm.showTopRightBackupSyncCapsule.value)
-
-      // Mutate data again -> new SHA-256 -> capsule reappears!
-      val task2 = task1.copy(id = "cap_task_2", title = "Capsule Task 2", startTimeMinute = 540)
-      vm.saveDynamicTask(task2)
+      vm.selectTab(com.example.ui.NavigationTab.CONSOLE)
+      vm.moveToTrash(singleTask.id)
       for (i in 0..25) {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        if (vm.showTopRightBackupSyncCapsule.value) break
+        if (vm.hasPendingEdits.value && vm.pendingImpactDiff.value.isNotEmpty()) break
       }
-      assertTrue(vm.showTopRightBackupSyncCapsule.value)
+      assertEquals(com.example.ui.NavigationTab.TIMELINE, vm.activeTab.value)
+      assertTrue(vm.hasPendingEdits.value)
+      assertTrue(vm.deletedTasks.value.none { it.id == singleTask.id })
+      assertTrue(vm.pendingImpactDiff.value.any { it.taskId == singleTask.id && it.statusChange.startsWith("Deleted / Moved to Trash") })
 
-      // Confirm sync without redirecting away from current tab -> IDENTICAL -> capsule disappears
-      vm.selectTab(com.example.ui.NavigationTab.AUTOMATION)
-      vm.triggerManualBackupNow(redirectToTimeline = false)
+      vm.discardPendingEdits()
+      for (i in 0..20) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value) break
+      }
+      assertTrue(vm.dynamicTasks.value.any { it.id == singleTask.id && !it.isDeleted })
+      assertTrue(vm.deletedTasks.value.isEmpty())
+
+      // 2) deleteTwinAndAbsorbTime stages deletion + absorbed partner duration, then commits
+      val twinIdA = "twin_group_a"
+      val p1 = RoutineTask(
+        id = "twin_a_p1",
+        title = "Twin A",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 540,
+        durationMinutes = 30,
+        originalDurationMinutes = 30,
+        isFluidTwin = true,
+        fluidTwinId = twinIdA,
+        fluidTwinPart = 1,
+        fluidTotalPoolMinutes = 90,
+        selectedDays = RoutineDay.allDays()
+      )
+      val p2 = RoutineTask(
+        id = "twin_a_p2",
+        title = "Twin A",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 660,
+        durationMinutes = 60,
+        originalDurationMinutes = 60,
+        isFluidTwin = true,
+        fluidTwinId = twinIdA,
+        fluidTwinPart = 2,
+        fluidTotalPoolMinutes = 90,
+        selectedDays = RoutineDay.allDays()
+      )
+      vm.saveDynamicTask(p1)
+      vm.saveDynamicTask(p2)
       for (i in 0..25) {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        if (!vm.showTopRightBackupSyncCapsule.value) break
+        if (vm.dynamicTasks.value.any { it.id == p2.id }) break
       }
-      assertFalse(vm.showTopRightBackupSyncCapsule.value)
-      assertEquals(com.example.ui.NavigationTab.AUTOMATION, vm.activeTab.value)
+
+      vm.deleteTwinAndAbsorbTime(p1.id, p2.id)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasPendingEdits.value && vm.pendingImpactDiff.value.any { it.taskId == p1.id }) break
+      }
+      assertTrue(vm.hasPendingEdits.value)
+      assertTrue(vm.deletedTasks.value.none { it.id == p1.id })
+      assertTrue(vm.pendingImpactDiff.value.any { it.taskId == p1.id && it.statusChange.startsWith("Deleted / Moved to Trash") })
+      assertTrue(vm.pendingImpactDiff.value.any { it.taskId == p2.id && it.statusChange.startsWith("Absorbed Twin") })
+
+      vm.commitPendingEdits()
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value && vm.deletedTasks.value.any { it.id == p1.id }) break
+      }
+      assertFalse(vm.hasPendingEdits.value)
+      assertTrue(vm.deletedTasks.value.any { it.id == p1.id })
+      val absorbedP2 = vm.dynamicTasks.value.firstOrNull { it.id == p2.id }
+      assertNotNull(absorbedP2)
+      assertFalse(absorbedP2!!.isFluidTwin)
+      assertEquals(90, absorbedP2.durationMinutes)
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, vm.backupSyncState.value)
+
+      // 3) deleteBothFluidTwinParts stages both twin parts and commits both to Trash
+      val twinIdB = "twin_group_b"
+      val b1 = RoutineTask(
+        id = "twin_b_p1",
+        title = "Twin B",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 780,
+        durationMinutes = 30,
+        isFluidTwin = true,
+        fluidTwinId = twinIdB,
+        fluidTwinPart = 1,
+        fluidTotalPoolMinutes = 60,
+        selectedDays = RoutineDay.allDays()
+      )
+      val b2 = b1.copy(id = "twin_b_p2", startTimeMinute = 840, fluidTwinPart = 2)
+      vm.saveDynamicTask(b1)
+      vm.saveDynamicTask(b2)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.dynamicTasks.value.any { it.id == b2.id }) break
+      }
+
+      vm.deleteBothFluidTwinParts(twinIdB)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasPendingEdits.value && vm.pendingImpactDiff.value.any { it.taskId == b1.id }) break
+      }
+      assertTrue(vm.hasPendingEdits.value)
+      assertTrue(vm.pendingImpactDiff.value.any { it.taskId == b1.id && it.statusChange.startsWith("Deleted / Moved to Trash") })
+      assertTrue(vm.pendingImpactDiff.value.any { it.taskId == b2.id && it.statusChange.startsWith("Deleted / Moved to Trash") })
+
+      vm.commitPendingEdits()
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value && vm.deletedTasks.value.any { it.id == b1.id } && vm.deletedTasks.value.any { it.id == b2.id }) break
+      }
+      assertTrue(vm.deletedTasks.value.any { it.id == b1.id })
+      assertTrue(vm.deletedTasks.value.any { it.id == b2.id })
+    } finally {
+      repo.getPublicBackupFile().delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  @Config(sdk = [29])
+  fun `routineViewModel commitPendingEdits auto syncs public backup when storage permission granted`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(
+      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+      android.Manifest.permission.READ_EXTERNAL_STORAGE
+    )
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val repo = RoutineRepository(app)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app)
+      vm.setActiveDay(RoutineDay.MONDAY)
+      vm.syncBackupStorageOnResume()
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasBackupStoragePermission.value) break
+      }
+      assertTrue(vm.hasBackupStoragePermission.value)
+
+      // Preview a new dynamic task (creates pending diff)
+      val draftTask = RoutineTask(
+        id = "commit_sync_1",
+        title = "Commit Auto Sync",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 45,
+        selectedDays = RoutineDay.allDays()
+      )
+      vm.previewSaveDynamicTask(draftTask)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasPendingEdits.value) break
+      }
+      assertTrue(vm.hasPendingEdits.value)
+
+      // Accept [History | ✓ | ✕] -> must save schedule AND write public backup synchronously before clearing pendingEdits
+      vm.commitPendingEdits()
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value && vm.toastMessage.value != null) break
+      }
+
+      assertFalse(vm.hasPendingEdits.value)
+      assertTrue("commitPendingEdits must write public backup when storage perm granted", repo.getPublicBackupFile().exists())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, vm.backupSyncState.value)
+      assertEquals("Schedule & backup saved", vm.toastMessage.value)
     } finally {
       repo.getPublicBackupFile().delete()
       repo.getPrivateMirrorFile().delete()

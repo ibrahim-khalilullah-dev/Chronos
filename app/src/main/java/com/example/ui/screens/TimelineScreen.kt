@@ -210,9 +210,6 @@ fun TimelineScreen(
   onTriggerBackupNow: () -> Unit = {},
   onSkipHomeBackup: () -> Unit = {},
   onRequestBatteryOptimization: () -> Unit = {},
-  showBackupSyncCapsule: Boolean = false,
-  onConfirmBackupSync: () -> Unit = {},
-  onDismissBackupSync: () -> Unit = {},
   taskRatingHistory: List<TaskRatingRecord> = emptyList(),
   modifier: Modifier = Modifier
 ) {
@@ -987,7 +984,6 @@ fun TimelineScreen(
           scheduledTasks = scheduleResult.scheduledTasks,
           hasPendingEdits = hasPendingEdits,
           hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate && onSmartAutoPlace != null,
-          showBackupSyncCapsule = showBackupSyncCapsule,
           hasCountdownPill = nextCountdownLabel != null,
           sortMode = sortMode,
           onSelectSortMode = {
@@ -1521,7 +1517,7 @@ fun TimelineScreen(
     // Top 48dp Vertical Fade Scrim behind pinned top-right glass capsule while scrolled
     val currentActiveDrag = draggedTask
     AnimatedVisibility(
-      visible = showTopScrim && (hasPendingEdits || showBackupSyncCapsule || nextCountdownLabel != null) && currentActiveDrag == null,
+      visible = showTopScrim && (hasPendingEdits || nextCountdownLabel != null) && currentActiveDrag == null,
       enter = fadeIn(tween(180)),
       exit = fadeOut(tween(180)),
       modifier = Modifier.align(Alignment.TopCenter)
@@ -1542,8 +1538,8 @@ fun TimelineScreen(
       )
     }
 
-    // Sticky Top-Right Obsidian Glass Capsule (Drag Confirmation > Backup Sync > Countdown)
-    if (currentActiveDrag == null && (hasPendingEdits || showBackupSyncCapsule || nextCountdownLabel != null)) {
+    // Sticky Top-Right Obsidian Glass Capsule (Drag Confirmation > Countdown)
+    if (currentActiveDrag == null && (hasPendingEdits || nextCountdownLabel != null)) {
       Box(
         modifier = Modifier
           .align(Alignment.TopEnd)
@@ -1613,67 +1609,6 @@ fun TimelineScreen(
                   imageVector = Icons.Default.Close,
                   contentDescription = "Discard Schedule Edits",
                   tint = DangerRed
-                )
-              }
-            }
-          }
-        } else if (showBackupSyncCapsule) {
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF0F172A).copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
-            shadowElevation = 8.dp,
-            modifier = Modifier.testTag("backup_sync_header_capsule")
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.CloudDone,
-                contentDescription = null,
-                tint = CyanAccent,
-                modifier = Modifier.size(15.dp)
-              )
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(
-                text = "Sync",
-                color = Color(0xFF67E8F9),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-              )
-              IconButton(
-                onClick = {
-                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  onConfirmBackupSync()
-                },
-                modifier = Modifier
-                  .size(36.dp)
-                  .testTag("backup_sync_confirm_button")
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Check,
-                  contentDescription = "Sync Backup Now",
-                  tint = SuccessGreen,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
-              IconButton(
-                onClick = {
-                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onDismissBackupSync()
-                },
-                modifier = Modifier
-                  .size(36.dp)
-                  .testTag("backup_sync_dismiss_button")
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Close,
-                  contentDescription = "Dismiss Backup Sync",
-                  tint = DangerRed,
-                  modifier = Modifier.size(18.dp)
                 )
               }
             }
@@ -1936,9 +1871,16 @@ fun TimelineScreen(
                     fontWeight = FontWeight.Bold
                   )
                   Spacer(modifier = Modifier.height(2.dp))
+                  val impactStatusColor = when {
+                    impact.statusChange.startsWith("Deleted") -> DangerRed
+                    impact.statusChange.startsWith("Moved Day:") ||
+                      impact.statusChange.startsWith("Absorbed Twin") -> Color(0xFF38BDF8)
+                    impact.newStartMinute == null -> WarningAmber
+                    else -> CyanAccent
+                  }
                   Text(
                     text = impact.statusChange,
-                    color = if (impact.newStartMinute == null) WarningAmber else CyanAccent,
+                    color = impactStatusColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                   )
@@ -2176,7 +2118,6 @@ fun OneUiHeader(
   scheduledTasks: List<RoutineTask>,
   hasPendingEdits: Boolean = false,
   hasSmartAutoPlaceCandidate: Boolean = false,
-  showBackupSyncCapsule: Boolean = false,
   hasCountdownPill: Boolean = false,
   sortMode: TimelineSortMode,
   onSelectSortMode: (TimelineSortMode) -> Unit,
@@ -2190,7 +2131,6 @@ fun OneUiHeader(
   val titleEndClearance = when {
     hasPendingEdits && hasSmartAutoPlaceCandidate -> 196.dp
     hasPendingEdits -> 152.dp
-    showBackupSyncCapsule -> 148.dp
     hasCountdownPill -> 92.dp
     else -> 0.dp
   }

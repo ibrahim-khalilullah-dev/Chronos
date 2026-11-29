@@ -1402,13 +1402,9 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `timeline header shows top-right backup sync capsule with confirm & dismiss and renders all 7 single-row day pills`() {
+  fun `timeline header omits top-right backup sync capsule and renders all 7 single-row day pills`() {
     val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
     val sched = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.MONDAY)
-
-    var showCapsule by mutableStateOf(true)
-    var confirmClicks = 0
-    var dismissClicks = 0
 
     composeTestRule.setContent {
       MaterialTheme {
@@ -1432,12 +1428,6 @@ class TaskModalBottomSheetUiTest {
           anchors = anchors,
           hasBackupStoragePermission = true,
           backupSyncState = com.example.data.BackupSyncState.DIFF_DETECTED,
-          showBackupSyncCapsule = showCapsule,
-          onConfirmBackupSync = { confirmClicks++ },
-          onDismissBackupSync = {
-            dismissClicks++
-            showCapsule = false
-          },
           isBatteryOptimizationIgnored = true
         )
       }
@@ -1448,14 +1438,7 @@ class TaskModalBottomSheetUiTest {
       composeTestRule.onNodeWithTag("day_pill_${day.name.lowercase()}").assertIsDisplayed()
     }
 
-    // Top-right Sync capsule appears with Check and Dismiss actions
-    composeTestRule.onNodeWithTag("backup_sync_header_capsule").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("backup_sync_confirm_button").assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithTag("backup_sync_dismiss_button").assertIsDisplayed().performClick()
-    composeTestRule.waitForIdle()
-
-    assertEquals(1, confirmClicks)
-    assertEquals(1, dismissClicks)
+    // Top-right Sync capsule has been removed even when DIFF_DETECTED
     composeTestRule.onNodeWithTag("backup_sync_header_capsule").assertDoesNotExist()
   }
 

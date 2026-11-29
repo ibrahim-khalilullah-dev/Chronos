@@ -2640,4 +2640,60 @@ class ExampleUnitTest {
     }
     assertEquals(expectedCal.timeInMillis, computed)
   }
+
+  @Test
+  fun testComputeScheduleImpactDiffDetectsDayShiftInsteadOfPausedRemoved() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val friTask = RoutineTask(
+      id = "day_shift_1",
+      title = "Weekly Review",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480, // 08:00 AM
+      originalStartTimeMinute = 480,
+      durationMinutes = 45,
+      originalDurationMinutes = 45,
+      selectedDays = setOf(RoutineDay.FRIDAY)
+    )
+    val movedTask = friTask.copy(selectedDays = setOf(RoutineDay.SATURDAY, RoutineDay.THURSDAY))
+
+    // Case A: Viewing FRIDAY -> task moved away from Fri to Sat, Thu
+    val friBase = com.example.engine.SchedulerEngine.scheduleDay(anchors, listOf(friTask), RoutineDay.FRIDAY)
+    val friDraft = com.example.engine.SchedulerEngine.scheduleDay(anchors, listOf(movedTask), RoutineDay.FRIDAY)
+    val friDiff = com.example.engine.SchedulerEngine.computeScheduleImpactDiff(
+      baseline = friBase,
+      draft = friDraft,
+      baselineAllTasks = anchors + friTask,
+      draftAllTasks = anchors + movedTask,
+      activeDay = RoutineDay.FRIDAY
+    )
+    assertEquals(1, friDiff.size)
+    assertTrue("Expected Moved Day label, got: ${friDiff.first().statusChange}", friDiff.first().statusChange.startsWith("Moved Day: Fri → Sat, Thu"))
+    assertFalse(friDiff.first().statusChange.contains("Paused / Removed"))
+
+    // Case B: Viewing THURSDAY -> task moved onto Thu from Fri
+    val thuBase = com.example.engine.SchedulerEngine.scheduleDay(anchors, listOf(friTask), RoutineDay.THURSDAY)
+    val thuDraft = com.example.engine.SchedulerEngine.scheduleDay(anchors, listOf(movedTask), RoutineDay.THURSDAY)
+    val thuDiff = com.example.engine.SchedulerEngine.computeScheduleImpactDiff(
+      baseline = thuBase,
+      draft = thuDraft,
+      baselineAllTasks = anchors + friTask,
+      draftAllTasks = anchors + movedTask,
+      activeDay = RoutineDay.THURSDAY
+    )
+    assertEquals(1, thuDiff.size)
+    assertTrue("Expected Moved Day label, got: ${thuDiff.first().statusChange}", thuDiff.first().statusChange.startsWith("Moved Day: Fri → Sat, Thu"))
+
+    // Case C: Actual pause on FRIDAY still reports Paused / Removed
+    val pausedTask = friTask.copy(isPausedIndefinitely = true)
+    val friPausedDraft = com.example.engine.SchedulerEngine.scheduleDay(anchors, listOf(pausedTask), RoutineDay.FRIDAY)
+    val pausedDiff = com.example.engine.SchedulerEngine.computeScheduleImpactDiff(
+      baseline = friBase,
+      draft = friPausedDraft,
+      baselineAllTasks = anchors + friTask,
+      draftAllTasks = anchors + pausedTask,
+      activeDay = RoutineDay.FRIDAY
+    )
+    assertEquals(1, pausedDiff.size)
+    assertEquals("Paused / Removed", pausedDiff.first().statusChange)
+  }
 }

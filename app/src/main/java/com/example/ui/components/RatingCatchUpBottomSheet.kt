@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -437,8 +438,15 @@ fun RatingCatchUpBottomSheet(
                         Box(
                           modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(lerp(Color(0xFF0B0E14), Color(0xFF38BDF8), 0.18f))
-                            .border(BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f)), RoundedCornerShape(6.dp))
+                            .background(
+                              Brush.linearGradient(
+                                listOf(
+                                  Color(0xFF38BDF8).copy(alpha = 0.14f),
+                                  Color(0xFF38BDF8).copy(alpha = 0.05f)
+                                )
+                              )
+                            )
+                            .border(BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.32f)), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                           Text(
@@ -467,15 +475,22 @@ fun RatingCatchUpBottomSheet(
                         Box(
                           modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(lerp(Color(0xFF0B0E14), statusAccent, 0.24f))
-                            .border(BorderStroke(1.dp, statusAccent.copy(alpha = 0.55f)), RoundedCornerShape(6.dp))
+                            .background(
+                              Brush.linearGradient(
+                                listOf(
+                                  statusAccent.copy(alpha = 0.14f),
+                                  statusAccent.copy(alpha = 0.05f)
+                                )
+                              )
+                            )
+                            .border(BorderStroke(1.dp, statusAccent.copy(alpha = 0.32f)), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                           Text(
                             text = statusLabel,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = lerp(statusAccent, Color.White, 0.38f)
+                            color = lerp(statusAccent, Color.White, 0.48f)
                           )
                         }
                       }
