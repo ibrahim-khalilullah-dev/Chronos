@@ -157,7 +157,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XV • OFFICIAL ARCHITECTURAL SPECIFICATION (v1.9)",
+              text = "VOL. XVI • OFFICIAL ARCHITECTURAL SPECIFICATION (v2.0)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -207,7 +207,7 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-          text = "An authoritative engineering specification on zero-encroachment anchors, 0m point-alert reminders, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, AutomaticZenRule system DND labeling, Alarm-stream TTS with hardware-button stop, and Android 7–16 4-state smart-diff SHA-256 backup vaults.",
+          text = "An authoritative engineering specification on zero-encroachment anchors, 0m point-alert reminders, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, Direct Swap & Non-Destructive Hold/Park Shelf drag choreography, AutomaticZenRule system DND labeling, Alarm-stream TTS with hardware-button stop, and Play-safe SAF 4-state smart-diff SHA-256 backup vaults.",
           fontSize = 12.sp,
           fontStyle = FontStyle.Italic,
           color = Color(0xFF94A3B8),
@@ -421,7 +421,7 @@ fun ChronosArchitectureGuideSheet(
           accentColor = Color(0xFFF59E0B)
         ) {
           Text(
-            text = "In the Engine tab (Routine Tasks Overview), Chronos defaults to All Days with a single streamlined filter bar (All, Anchors, Dynamic, Reminders, plus conditional Twins and Paused chips) and 2-line Samsung One UI 8.5 rows:\n\n" +
+            text = "In the Engine tab (Routine Tasks Overview), Chronos defaults to All Days with a single streamlined filter bar (All, Anchors, Dynamic, Reminders, plus conditional Twins and Paused chips), uniform 32.dp Edit/Pause controls, and in-place pending confirmation controls (keeping you in Engine during edits and committing deletions straight to Trash):\n\n" +
               "• Pause for Today Only / N Days / Indefinitely: Suspend any Anchor, Dynamic Task, or 0m Reminder without losing birth schedules; pausing liberates 100% of the scheduled interval.\n" +
               "• 0m Task Auto-Delete: 0m Fixed Reminders support an opt-in Auto-Delete countdown (1–365 days, default 7) that softly moves expired reminders into the Trash Bin on startup or foreground resume.",
             color = TextSecondary,
@@ -447,7 +447,7 @@ fun ChronosArchitectureGuideSheet(
               "• Single-Earliest setAlarmClock() Promotion + 7-Day Horizon: Only the single earliest upcoming alarm across Start, bounded Delayed DND (delay < duration), and DND-End uses AlarmManager.setAlarmClock() to pierce Deep Doze; remaining alarms across dayOffset -1..6 register cleanly via setExactAndAllowWhileIdle().\n" +
               "• Silent Notification Channel & USAGE_ALARM Playback: Foreground banners run on chronos_automation_silent_channel (setSound(null, null), enableVibration(false)) to eliminate double chimes, while custom user ringtones play via AudioAttributes.USAGE_ALARM with MediaPlayer fallback.\n" +
               "• Lazy Self-Releasing TTS & 25s WakeLock Cap: TextToSpeech(applicationContext) initializes strictly when isVoiceEnabled == true and stops/shuts down immediately on completion or 20s safety timeout.\n" +
-              "• Android 7–16 Uninstall-Proof Backup Vault: Atomically writes a versioned SHA-256 verified envelope to Documents/Chronos/chronos_backup.json alongside a private mirror, auto-restoring routines, settings, and 90-day ratings on fresh installs and resolving external conflicts safely.",
+              "• Play-Safe SAF Folder-Picker Backup Vault: Uses Android Storage Access Framework (OpenDocumentTree via 'Select Backup Folder') with persisted read/write URI permissions to atomically sync a versioned SHA-256 verified chronos_backup.json envelope alongside a private mirror—zero broad storage permissions required—auto-restoring on fresh installs and surfacing external conflict dialogs safely.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -619,8 +619,8 @@ fun ChronosArchitectureGuideSheet(
             text = "Dynamic tasks and Anchors support unified non-destructive previews while timeline items scrub at 60/120 FPS:\n\n" +
               "• Horizontal Speed-Sensitive Scrubbing & 0m Fixed Reminders: Drag left/right to glide start times minute-by-minute within open surrounding bounds; 0m Fixed Reminders float inside open gaps without blocking time blocks or inventing fake free gaps, and scrub cleanly across the 24-Hour Cycle Map.\n" +
               "• Vertical Reordering & Auto-Scroll: Outer-container PointerEventPass.Initial tracking drives an elevated overlay card and frame-rate-independent withFrameNanos edge auto-scroll, gliding neighbors cleanly via Modifier.animateItem with zero LazyColumn flicker.\n" +
-              "• Dual Shadow Choreography: Leaves a dimmed dashed Source Shadow (alpha = 0.28) at origin while opening a full-card-height Destination Drop Shadow with ±8dp anti-ping-pong hysteresis and live start/end preview times.\n" +
-              "• Anchor Fencing & Same-Gap Partner Exclusion: Non-twin High Priority tasks clamp safely at enclosing Anchor Walls; Fluid Twin sessions can drag freely across anchors into unoccupied windows while enforcing Same-Gap Partner Exclusion if their active twin partner already occupies that gap; Normal tasks swap, cross anchors, or cascade smoothly via manualPlacementOrder.\n" +
+              "• Dual Shadow Choreography, Direct Swap & Hold/Park Shelf: Leaves a dimmed dashed Source Shadow (alpha = 0.28) at origin while opening a Destination Drop Shadow with ±8dp anti-ping-pong hysteresis. Hovering the center 40% of another timed card triggers Smart Direct Swap (exchanging both positions, including High Priority cross-anchor swaps when capacity permits, while enforcing Twin Same-Gap Partner Exclusion). Dragging up to the top 'Drop here to Hold / Park' zone parks a task temporarily in the Holding Tray (Auto-Place, Pick Time, or Restore Original Position) with a Commit Guard before saving.\n" +
+              "• Anchor Fencing & Same-Gap Partner Exclusion: Non-twin High Priority tasks clamp safely at enclosing Anchor Walls for gap-insertion drags; Fluid Twin sessions can drag freely across anchors into unoccupied windows while enforcing Same-Gap Partner Exclusion if their active twin partner already occupies that gap; Normal tasks swap, cross anchors, or cascade smoothly via manualPlacementOrder.\n" +
               "• Unified Anchor & Dynamic Confirmation Bar: Anchor modal edits, Anchor quick adjustments, Compact, Auto-Fit, Smart Auto-Place, and drag edits all enter a single preview pipeline surfaced in the sticky top-right bar ([History] diffing both Anchors and Dynamic tasks, [Check] Apply, [Close] Discard).",
             color = TextSecondary,
             fontSize = 12.sp,
@@ -705,7 +705,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v1.9 • 100% PRIVATE • ZERO ANALYTICS",
+          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v2.0 • 100% PRIVATE • ZERO ANALYTICS",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),

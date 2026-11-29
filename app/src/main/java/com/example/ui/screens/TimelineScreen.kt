@@ -65,11 +65,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -168,6 +171,7 @@ private data class HoveredDropVisual(
   val splitIndex: Int
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimelineScreen(
   activeDay: RoutineDay,
@@ -211,6 +215,11 @@ fun TimelineScreen(
   onSkipHomeBackup: () -> Unit = {},
   onRequestBatteryOptimization: () -> Unit = {},
   taskRatingHistory: List<TaskRatingRecord> = emptyList(),
+  parkedTasks: List<RoutineTask> = emptyList(),
+  onParkTaskInHoldShelf: ((String) -> Unit)? = null,
+  onUnparkTaskAutoPlace: ((String) -> Unit)? = null,
+  onUnparkTaskAtMinute: ((String, Int) -> Unit)? = null,
+  onAutoPlaceAllParkedAndCommit: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -326,12 +335,29 @@ fun TimelineScreen(
   var optimalToastVisible by remember { mutableStateOf(false) }
   var optimalToastCounter by remember { mutableIntStateOf(0) }
   var showImpactDialog by remember { mutableStateOf(false) }
+  var showParkedCommitGuardDialog by remember { mutableStateOf(false) }
+  var selectedParkedTaskForDialog by remember { mutableStateOf<RoutineTask?>(null) }
+  var pickTimeForParkedTask by remember { mutableStateOf<RoutineTask?>(null) }
+  var holdZoneTopInBoxPx by remember { mutableFloatStateOf(-1f) }
+  var holdZoneBottomInBoxPx by remember { mutableFloatStateOf(-1f) }
+  val isHoveringHoldZone by remember {
+    derivedStateOf {
+      onParkTaskInHoldShelf != null &&
+        draggedTask != null &&
+        dragAxis == TimelineDragAxis.VERTICAL_REORDER &&
+        settlingPhase != 2 &&
+        holdZoneBottomInBoxPx > holdZoneTopInBoxPx &&
+        pointerViewportY in holdZoneTopInBoxPx..holdZoneBottomInBoxPx
+    }
+  }
 
   val latestScheduledTasks by rememberUpdatedState(scheduleResult.scheduledTasks)
   val latestAnchors by rememberUpdatedState(anchors)
   val latestActiveDay by rememberUpdatedState(activeDay)
   val latestHeaderOffset by rememberUpdatedState(headerItemsOffset)
   val latestSortMode by rememberUpdatedState(sortMode)
+  val latestOnParkTaskInHoldShelf by rememberUpdatedState(onParkTaskInHoldShelf)
+  val latestIsHoveringHoldZone by rememberUpdatedState(isHoveringHoldZone)
 
   val nextCountdownLabel = remember(scheduleResult.scheduledTasks, currentMinute, isToday) {
     computeNextCountdownLabel(scheduleResult.scheduledTasks, currentMinute, isToday)
@@ -453,12 +479,66 @@ fun TimelineScreen(
       val beforePad = layoutInfo.beforeContentPadding.toFloat()
       val floatingCenterY = dragOverlayY + draggedCardHeightPx / 2f
 
+      if (latestIsHoveringHoldZone) {
+        lockedHoveredDrop = null
+        openSlotSplitIndex = -1
+        openSlotTopPx = -1f
+        return@collect
+      }
+
       val visibleScheduled = layoutInfo.visibleItemsInfo.filter { info ->
         info.index in headerOff until (headerOff + scheduled.size)
       }
       if (visibleScheduled.isEmpty()) {
         lockedHoveredDrop = null
         return@collect
+      }
+
+      // Direct Swap Center 40% Band (works across anchor boundaries including HP tasks when capacity permits)
+      val rawHoveredForSwap = visibleScheduled.firstOrNull { info ->
+        val itemTask = scheduled[info.index - headerOff]
+        val cardTop = cardTopsById[itemTask.id] ?: (lazyColumnTopInBoxPx + beforePad + info.offset)
+        val cardH = (cardHeightsById[itemTask.id] ?: info.size).toFloat()
+        floatingCenterY >= cardTop && floatingCenterY <= cardTop + cardH
+      }
+      if (rawHoveredForSwap != null) {
+        val rawHoveredTask = scheduled[rawHoveredForSwap.index - headerOff]
+        val rawCardTop = cardTopsById[rawHoveredTask.id] ?: (lazyColumnTopInBoxPx + beforePad + rawHoveredForSwap.offset)
+        val rawCardH = (cardHeightsById[rawHoveredTask.id] ?: rawHoveredForSwap.size).toFloat()
+        val inSwapCenterBand = floatingCenterY in (rawCardTop + rawCardH * 0.30f)..(rawCardTop + rawCardH * 0.70f)
+        if (rawHoveredTask.id != task.id &&
+          rawHoveredTask.type == TaskType.DYNAMIC &&
+          rawHoveredTask.durationMinutes > 0 &&
+          task.durationMinutes > 0 &&
+          inSwapCenterBand &&
+          SchedulerEngine.canDirectSwapTasks(
+            allDynamicTasks = scheduled,
+            scheduledTasks = scheduled,
+            draggedTaskId = task.id,
+            targetTaskId = rawHoveredTask.id,
+            anchors = currAnchors,
+            day = day
+          )
+        ) {
+          val swapTarget = VerticalDropTarget.SwapWithTask(rawHoveredTask.id)
+          val swapPreview = SchedulerEngine.previewVerticalDrop(
+            allDynamicTasks = scheduled,
+            scheduledTasks = scheduled,
+            taskId = task.id,
+            dropTarget = swapTarget,
+            anchors = currAnchors,
+            day = day
+          )
+          lockedHoveredDrop = HoveredDropVisual(
+            target = swapTarget,
+            preview = swapPreview,
+            dropShadowCenterY = rawCardTop + rawCardH / 2f,
+            splitIndex = -1
+          )
+          openSlotSplitIndex = -1
+          openSlotTopPx = -1f
+          return@collect
+        }
       }
 
       val isHighPriorityLocked = task.isHighPriority && !task.isFluidTwin
@@ -910,6 +990,17 @@ fun TimelineScreen(
                 anchorWallHitCounter++
               }
             }
+          } else if (releasedAxis == TimelineDragAxis.VERTICAL_REORDER &&
+            latestIsHoveringHoldZone &&
+            latestOnParkTaskInHoldShelf != null
+          ) {
+            draggedTask = null
+            dragAxis = TimelineDragAxis.UNDECIDED
+            lockedHoveredDrop = null
+            openSlotSplitIndex = -1
+            openSlotTopPx = -1f
+            cardTopsById.clear()
+            latestOnParkTaskInHoldShelf?.invoke(hitTask.id)
           } else if (releasedAxis == TimelineDragAxis.VERTICAL_REORDER && releasedDrop != null) {
             if (releasedDrop.preview.hitAnchorWall) {
               lastWallHitWasTwin = hitTask.isFluidTwin
@@ -965,7 +1056,12 @@ fun TimelineScreen(
           lazyColumnTopInBoxPx = coords.positionInParent().y
         }
         .onSizeChanged { listViewportHeightPx = it.height },
-      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+      contentPadding = PaddingValues(
+        top = if (parkedTasks.isNotEmpty()) 68.dp else 14.dp,
+        start = 20.dp,
+        end = 20.dp,
+        bottom = 14.dp
+      ),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
       // One UI Reachability Header with 24h Ribbon & Sorting Controls
@@ -1178,23 +1274,52 @@ fun TimelineScreen(
             TaskType.DYNAMIC -> {
               val isGhostSource = isVerticalDropActive && activeDrag?.id == task.id
               val isSettlingHiddenCard = settlingPhase == 2 && activeDrag?.id == task.id
-              DynamicTaskCard(
-                task = liveCurrentTask,
-                currentMinute = cardCurrentMinute,
-                isToday = isToday,
-                todayDateKey = todayDateKey,
-                taskRatingHistory = taskRatingHistory,
-                isCompleted = isCardCompleted,
-                isDragging = isScrubbingThisCard,
-                isDragSourceGhost = isGhostSource,
-                onEditClick = { onEditTask(task) },
-                onDeleteClick = { taskToDeleteConfirm = task },
-                onRateTask = { _, rating -> onRateTask?.invoke(task, rating) },
-                modifier = trackCardPositionModifier.graphicsLayer {
-                  translationX = horizontalNudgePx
-                  alpha = if (isSettlingHiddenCard) 0f else 1f
+              val isSwapTarget = isVerticalDropActive &&
+                (hoveredDrop?.target as? VerticalDropTarget.SwapWithTask)?.targetTaskId == task.id
+              Box(modifier = Modifier.fillMaxWidth()) {
+                DynamicTaskCard(
+                  task = liveCurrentTask,
+                  currentMinute = cardCurrentMinute,
+                  isToday = isToday,
+                  todayDateKey = todayDateKey,
+                  taskRatingHistory = taskRatingHistory,
+                  isCompleted = isCardCompleted,
+                  isDragging = isScrubbingThisCard,
+                  isDragSourceGhost = isGhostSource,
+                  onEditClick = { onEditTask(task) },
+                  onDeleteClick = { taskToDeleteConfirm = task },
+                  onRateTask = { _, rating -> onRateTask?.invoke(task, rating) },
+                  modifier = trackCardPositionModifier.graphicsLayer {
+                    translationX = horizontalNudgePx
+                    alpha = if (isSettlingHiddenCard) 0f else 1f
+                  }.let { baseMod ->
+                    if (isSwapTarget) {
+                      baseMod.border(2.dp, CyanAccent, RoundedCornerShape(24.dp))
+                    } else {
+                      baseMod
+                    }
+                  }
+                )
+                if (isSwapTarget) {
+                  Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF0F172A).copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, CyanAccent),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                      .align(Alignment.Center)
+                      .testTag("swap_target_badge_${task.id}")
+                  ) {
+                    Text(
+                      text = "🔄 Swap with ${task.title}",
+                      color = CyanAccent,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                  }
                 }
-              )
+              }
             }
           }
 
@@ -1588,7 +1713,13 @@ fun TimelineScreen(
                 )
               }
               IconButton(
-                onClick = { onCommitPendingEdits?.invoke() },
+                onClick = {
+                  if (parkedTasks.isNotEmpty()) {
+                    showParkedCommitGuardDialog = true
+                  } else {
+                    onCommitPendingEdits?.invoke()
+                  }
+                },
                 modifier = Modifier
                   .size(48.dp)
                   .testTag("pending_commit_button")
@@ -1637,6 +1768,50 @@ fun TimelineScreen(
                 color = CyanAccent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Non-Destructive Hold / Park Shelf Bar pinned below top header when parkedTasks is non-empty
+    if (currentActiveDrag == null && parkedTasks.isNotEmpty()) {
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF0F172A).copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .fillMaxWidth()
+          .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+          .testTag("hold_park_shelf_bar")
+      ) {
+        LazyRow(
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          items(parkedTasks, key = { "parked_${it.id}" }) { pTask ->
+            Surface(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                selectedParkedTaskForDialog = pTask
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = CyanAccent.copy(alpha = 0.14f),
+              border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+              modifier = Modifier.testTag("parked_task_chip_${pTask.id}")
+            ) {
+              Text(
+                text = "📌 ${pTask.title} (${pTask.formattedDuration})",
+                color = TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
               )
             }
           }
@@ -1744,10 +1919,16 @@ fun TimelineScreen(
               fontSize = 12.sp,
               fontWeight = FontWeight.Bold
             )
-            val dragTimeText = if (activeDragSafe.durationMinutes <= 0) {
-              "${RoutineTask.formatTime(shownStart)} • Reminder"
+            val swapTargetId = (hoveredDropVisual?.target as? VerticalDropTarget.SwapWithTask)?.targetTaskId
+            val swapTargetTitle = if (swapTargetId != null) {
+              scheduleResult.scheduledTasks.firstOrNull { it.id == swapTargetId }?.title
             } else {
-              "${RoutineTask.formatTime(shownStart)} -> ${RoutineTask.formatTime(shownEnd)}"
+              null
+            }
+            val dragTimeText = when {
+              swapTargetTitle != null -> "🔄 Swap with $swapTargetTitle"
+              activeDragSafe.durationMinutes <= 0 -> "${RoutineTask.formatTime(shownStart)} • Reminder"
+              else -> "${RoutineTask.formatTime(shownStart)} -> ${RoutineTask.formatTime(shownEnd)}"
             }
             Text(
               text = dragTimeText,
@@ -1771,6 +1952,50 @@ fun TimelineScreen(
                 )
               }
             }
+          }
+        }
+      }
+
+      AnimatedVisibility(
+        visible = currentActiveDrag != null &&
+          dragAxis == TimelineDragAxis.VERTICAL_REORDER &&
+          settlingPhase != 2 &&
+          onParkTaskInHoldShelf != null,
+        enter = fadeIn() + slideInVertically { -it / 2 },
+        exit = fadeOut() + slideOutVertically { -it / 2 }
+      ) {
+        val activeHover = isHoveringHoldZone
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = if (activeHover) Color(0xFF0E7490).copy(alpha = 0.96f) else Color(0xFF0F172A).copy(alpha = 0.92f),
+          border = BorderStroke(
+            width = if (activeHover) 2.dp else 1.dp,
+            color = if (activeHover) Color(0xFF67E8F9) else CyanAccent.copy(alpha = 0.5f)
+          ),
+          shadowElevation = 10.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+              if (coords.isAttached && outerBoxTopInRootPx >= 0f) {
+                val topInBox = coords.positionInRoot().y - outerBoxTopInRootPx
+                holdZoneTopInBoxPx = topInBox
+                holdZoneBottomInBoxPx = topInBox + coords.size.height
+              }
+            }
+            .testTag("drag_to_hold_drop_zone")
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = if (activeHover) "📥 Release to Hold / Park" else "📥 Drop here to Hold / Park",
+              color = if (activeHover) Color.White else CyanAccent,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold
+            )
           }
         }
       }
@@ -1894,7 +2119,11 @@ fun TimelineScreen(
         Button(
           onClick = {
             showImpactDialog = false
-            onCommitPendingEdits?.invoke()
+            if (parkedTasks.isNotEmpty()) {
+              showParkedCommitGuardDialog = true
+            } else {
+              onCommitPendingEdits?.invoke()
+            }
           },
           colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.Black),
           shape = RoundedCornerShape(12.dp),
@@ -1914,6 +2143,185 @@ fun TimelineScreen(
       containerColor = OneUiSurfaceElevated,
       shape = RoundedCornerShape(24.dp),
       modifier = Modifier.testTag("schedule_impact_dialog")
+    )
+  }
+
+  // Parked Task Chip Quick-Action Dialog
+  selectedParkedTaskForDialog?.let { pTask ->
+    val origMin = pTask.originalStartTimeMinute ?: pTask.startTimeMinute
+    AlertDialog(
+      onDismissRequest = { selectedParkedTaskForDialog = null },
+      title = {
+        Text(
+          text = "📌 ${pTask.title}",
+          color = TextPrimary,
+          fontWeight = FontWeight.Bold,
+          fontSize = 17.sp
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Choose how to return this ${pTask.formattedDuration} task back into your day:",
+            color = TextSecondary,
+            fontSize = 13.sp
+          )
+          Button(
+            onClick = {
+              selectedParkedTaskForDialog = null
+              onUnparkTaskAutoPlace?.invoke(pTask.id)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color.Black),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("parked_auto_place_button")
+          ) {
+            Text("⚡ Auto-Place in Open Gap", fontWeight = FontWeight.Bold)
+          }
+          Button(
+            onClick = {
+              selectedParkedTaskForDialog = null
+              pickTimeForParkedTask = pTask
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = OneUiSurfaceElevated, contentColor = TextPrimary),
+            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("parked_pick_time_button")
+          ) {
+            Text("🕒 Pick Time", fontWeight = FontWeight.SemiBold)
+          }
+          Button(
+            onClick = {
+              selectedParkedTaskForDialog = null
+              onUnparkTaskAtMinute?.invoke(pTask.id, origMin)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = OneUiSurfaceElevated, contentColor = TextPrimary),
+            border = BorderStroke(1.dp, OneUiBorder),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("parked_restore_original_button")
+          ) {
+            Text("↩ Restore Original Position (${RoutineTask.formatTime(origMin)})", fontWeight = FontWeight.SemiBold)
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { selectedParkedTaskForDialog = null }) {
+          Text("Cancel", color = TextSecondary)
+        }
+      },
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.testTag("parked_task_action_dialog")
+    )
+  }
+
+  // TimePicker Dialog for Unparking at a chosen time
+  pickTimeForParkedTask?.let { pTask ->
+    val initMin = pTask.originalStartTimeMinute ?: pTask.startTimeMinute
+    val timePickerState = rememberTimePickerState(
+      initialHour = (initMin / 60).coerceIn(0, 23),
+      initialMinute = (initMin % 60).coerceIn(0, 59),
+      is24Hour = false
+    )
+    AlertDialog(
+      onDismissRequest = { pickTimeForParkedTask = null },
+      title = {
+        Text(
+          text = "🕒 Pick Time for ${pTask.title}",
+          color = TextPrimary,
+          fontWeight = FontWeight.Bold,
+          fontSize = 16.sp
+        )
+      },
+      text = {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+          TimePicker(state = timePickerState)
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val pickedMinute = timePickerState.hour * 60 + timePickerState.minute
+            pickTimeForParkedTask = null
+            onUnparkTaskAtMinute?.invoke(pTask.id, pickedMinute)
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color.Black),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("parked_time_picker_confirm_button")
+        ) {
+          Text("Place Task", fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pickTimeForParkedTask = null }) {
+          Text("Cancel", color = TextSecondary)
+        }
+      },
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.testTag("parked_time_picker_dialog")
+    )
+  }
+
+  // Commit Guard Dialog when tasks remain parked in the Hold Shelf
+  if (showParkedCommitGuardDialog && parkedTasks.isNotEmpty()) {
+    AlertDialog(
+      onDismissRequest = { showParkedCommitGuardDialog = false },
+      title = {
+        Text(
+          text = "Parked Tasks Pending (${parkedTasks.size})",
+          color = WarningAmber,
+          fontWeight = FontWeight.Bold,
+          fontSize = 17.sp
+        )
+      },
+      text = {
+        Text(
+          text = "You still have ${parkedTasks.joinToString { it.title }} parked in the Hold Shelf. Auto-place them into open gaps before saving?",
+          color = TextSecondary,
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showParkedCommitGuardDialog = false
+            onAutoPlaceAllParkedAndCommit?.invoke()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.Black),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("parked_guard_auto_place_commit_button")
+        ) {
+          Text("Auto-Place All & Save", fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          TextButton(
+            onClick = {
+              showParkedCommitGuardDialog = false
+              onDiscardPendingEdits?.invoke()
+            },
+            modifier = Modifier.testTag("parked_guard_discard_all_button")
+          ) {
+            Text("Discard All", color = DangerRed)
+          }
+          TextButton(
+            onClick = { showParkedCommitGuardDialog = false },
+            modifier = Modifier.testTag("parked_guard_keep_editing_button")
+          ) {
+            Text("Keep Editing", color = TextSecondary)
+          }
+        }
+      },
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.testTag("parked_commit_guard_dialog")
     )
   }
 
@@ -2630,17 +3038,17 @@ fun HomeOnboardingCard(
       val isRestoreMode = hasBackupStoragePermission && backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
       val accentColor = if (isRestoreMode) Color(0xFF38BDF8) else WarningAmber
       val titleText = when {
-        !hasBackupStoragePermission -> "Backup Storage Access"
+        !hasBackupStoragePermission -> "Select Backup Folder"
         isRestoreMode -> "Previous Backup Found"
         else -> "Sync Backup Vault"
       }
       val subtitleText = when {
-        !hasBackupStoragePermission -> "Allow storage access to sync Documents/Chronos backup"
-        isRestoreMode -> "Restore your saved routine & ratings from Documents"
-        else -> "Save your latest changes to the Documents backup"
+        !hasBackupStoragePermission -> "Select Documents or Chronos folder for Play-safe backup"
+        isRestoreMode -> "Restore your saved routine & ratings from your backup folder"
+        else -> "Save your latest changes to your selected backup folder"
       }
       val primaryLabel = when {
-        !hasBackupStoragePermission -> "Grant Access"
+        !hasBackupStoragePermission -> "Select Backup Folder"
         isRestoreMode -> "Restore"
         else -> "Backup Now"
       }

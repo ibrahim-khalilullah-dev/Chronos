@@ -43,8 +43,8 @@ android {
     applicationId = "com.aistudio.chronosroutine.mzyqpa"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "1.9"
+    versionCode = 10
+    versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -56,6 +56,9 @@ android {
         storePassword = releaseStorePassword
         keyAlias = releaseKeyAlias
         keyPassword = releaseKeyPassword
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
       }
     }
     create("debugConfig") {
@@ -63,6 +66,9 @@ android {
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
+      enableV1Signing = true
+      enableV2Signing = true
+      enableV3Signing = true
     }
   }
 

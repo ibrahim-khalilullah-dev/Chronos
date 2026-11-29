@@ -137,7 +137,7 @@ fun isTaskCompletedAt(task: RoutineTask, currentMinute: Int, isToday: Boolean = 
     return currentMinute > start
   }
   val end = task.startTimeMinute + task.durationMinutes
-  return if (end <= 1440) {
+  return if (end < 1440) {
     currentMinute >= end && currentMinute >= start
   } else {
     currentMinute >= (end % 1440) && currentMinute < start

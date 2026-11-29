@@ -377,12 +377,12 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
       triggerLazyTtsSpeech(next.text)
     } else {
       activeSpeechItem = null
-      _serviceState.value = _serviceState.value.copy(isSpeaking = false)
+      _serviceState.value = _serviceState.value.copy(isSpeaking = ttsDelayRunnable != null)
       releaseTtsEngine()
       if (pendingStopAfterSpeech && activeTaskId == null) {
         pendingStopAfterSpeech = false
         stopAutomation()
-      } else if (transientForegroundActive && activeTaskId == null) {
+      } else if (transientForegroundActive && activeTaskId == null && ttsDelayRunnable == null) {
         finishTransientReminder()
       }
     }
@@ -421,7 +421,9 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
     } catch (_: Exception) {}
     tts = null
     abandonTransientAudioFocus()
-    releaseWakeLock()
+    if (activeRingtone == null && activeMediaPlayer == null) {
+      releaseWakeLock()
+    }
   }
 
   private fun cancelRingtoneTimeout() {
@@ -455,6 +457,9 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
       }
     } catch (_: Exception) {}
     activeMediaPlayer = null
+    if (tts == null && !hasActiveVoiceSession()) {
+      releaseWakeLock()
+    }
   }
 
   private fun requestTransientAudioFocus(): Boolean {
@@ -936,7 +941,14 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
             }
           }
 
+          @Deprecated("Deprecated in Java")
           override fun onError(utteranceId: String?) {
+            mainHandler.post {
+              onSpeechItemFinished()
+            }
+          }
+
+          override fun onError(utteranceId: String?, errorCode: Int) {
             mainHandler.post {
               onSpeechItemFinished()
             }

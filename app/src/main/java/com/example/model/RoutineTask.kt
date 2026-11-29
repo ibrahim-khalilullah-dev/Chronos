@@ -324,6 +324,10 @@ fun computeCompletedTaskEndMillis(
   val todayMidnightMillis = cal.timeInMillis
   val dur = task.durationMinutes.coerceAtLeast(0)
   val rawEndMin = task.startTimeMinute + dur
-  val endMinToday = if (rawEndMin > 1440) rawEndMin % 1440 else rawEndMin
-  return todayMidnightMillis + endMinToday * 60_000L
+  val endMinToday = rawEndMin % 1440
+  var candidateEndMillis = todayMidnightMillis + endMinToday * 60_000L
+  if (rawEndMin >= 1440 && candidateEndMillis > nowMillis) {
+    candidateEndMillis -= 24L * 60L * 60L * 1000L
+  }
+  return candidateEndMillis
 }

@@ -383,7 +383,7 @@ fun ConsoleTerminalScreen(
               lineHeight = 14.sp
             )
             Text(
-              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound] | [P1EndMessage=... | P2EndMessage=...]",
+              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound | DndDelay] | [P1EndMessage=... | P2EndMessage=...]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,

@@ -30,6 +30,7 @@ sealed interface VerticalDropTarget {
   data class InsertBeforeTask(val targetTaskId: String) : VerticalDropTarget
   data class InsertAfterTask(val targetTaskId: String) : VerticalDropTarget
   data class IntoGap(val targetStartMinute: Int) : VerticalDropTarget
+  data class SwapWithTask(val targetTaskId: String) : VerticalDropTarget
 }
 
 @Immutable
@@ -3000,7 +3001,8 @@ object SchedulerEngine {
     draft: ScheduleResult,
     baselineAllTasks: List<RoutineTask> = emptyList(),
     draftAllTasks: List<RoutineTask> = emptyList(),
-    activeDay: RoutineDay? = null
+    activeDay: RoutineDay? = null,
+    parkedTaskIds: Set<String> = emptySet()
   ): List<ScheduleImpactItem> {
     val baseScheduled = baseline.scheduledTasks.associateBy { it.id }
     val baseOverflow = baseline.overflowTasks.associateBy { it.id }
@@ -3017,6 +3019,37 @@ object SchedulerEngine {
 
     val allIds = (baseScheduled.keys + baseOverflow.keys + draftScheduled.keys + draftOverflow.keys).distinct()
     val processedIds = HashSet<String>(allIds.size)
+    val swappedIds = HashSet<String>()
+    val movedDynamicPairs = allIds.mapNotNull { id ->
+      val bTask = baseScheduled[id]
+      val dTask = draftScheduled[id]
+      if (bTask != null && dTask != null && bTask.type == TaskType.DYNAMIC && dTask.type == TaskType.DYNAMIC &&
+        bTask.startTimeMinute != dTask.startTimeMinute
+      ) {
+        val bOrd = baseAllById[id]?.manualPlacementOrder
+        val dOrd = draftAllById[id]?.manualPlacementOrder
+        if (bOrd != dOrd) {
+          Triple(id, bTask.startTimeMinute, dTask.startTimeMinute)
+        } else {
+          null
+        }
+      } else {
+        null
+      }
+    }
+    for (i in movedDynamicPairs.indices) {
+      val (idA, oldA, newA) = movedDynamicPairs[i]
+      for (j in (i + 1) until movedDynamicPairs.size) {
+        val (idB, oldB, newB) = movedDynamicPairs[j]
+        if (kotlin.math.abs(newA - oldB) <= 30 && kotlin.math.abs(newB - oldA) <= 30 &&
+          ((oldA < oldB && newA > newB) || (oldA > oldB && newA < newB))
+        ) {
+          swappedIds.add(idA)
+          swappedIds.add(idB)
+        }
+      }
+    }
+
     val impacts = mutableListOf<ScheduleImpactItem>()
 
     for (id in allIds) {
@@ -3032,8 +3065,9 @@ object SchedulerEngine {
       val oldDur = bTask?.durationMinutes ?: 0
       val newDur = dTask?.durationMinutes ?: 0
       val title = dTask?.title ?: bTask?.title ?: continue
+      val isParked = id in parkedTaskIds
 
-      if (oldStart == newStart && oldDur == newDur && oldInOverflow == newInOverflow) {
+      if (!isParked && oldStart == newStart && oldDur == newDur && oldInOverflow == newInOverflow) {
         continue
       }
 
@@ -3047,7 +3081,7 @@ object SchedulerEngine {
         null
       }
 
-      val dayShiftLabel: String? = if (deletedLabel == null && hasFullDayContext && activeDay != null) {
+      val dayShiftLabel: String? = if (!isParked && deletedLabel == null && hasFullDayContext && activeDay != null) {
         when {
           // Case A: Task left activeDay because its selectedDays changed
           dTask == null && oldStart != null &&
@@ -3081,6 +3115,7 @@ object SchedulerEngine {
       }
 
       val baseStatus = when {
+        isParked -> "Parked in Hold Shelf"
         deletedLabel != null -> deletedLabel
         dayShiftLabel != null -> dayShiftLabel
         !oldInOverflow && newInOverflow -> "Moved to Overflow"
@@ -3092,6 +3127,8 @@ object SchedulerEngine {
           "Scheduled at ${RoutineTask.formatTime(newStart)}"
         dTask == null && oldStart != null ->
           "Paused / Removed"
+        oldStart != null && newStart != null && oldStart != newStart && id in swappedIds ->
+          "Swapped (${RoutineTask.formatTime(oldStart)} → ${RoutineTask.formatTime(newStart)})"
         oldStart != null && newStart != null && oldStart != newStart && oldDur != newDur ->
           "Shifted ${RoutineTask.formatTime(oldStart)} → ${RoutineTask.formatTime(newStart)} (${oldDur}m → ${newDur}m)"
         oldStart != null && newStart != null && oldStart != newStart ->
@@ -3336,6 +3373,179 @@ object SchedulerEngine {
     )
   }
 
+  fun canDirectSwapTasks(
+    allDynamicTasks: List<RoutineTask>,
+    scheduledTasks: List<RoutineTask>,
+    draggedTaskId: String,
+    targetTaskId: String,
+    anchors: List<RoutineTask>,
+    day: RoutineDay = RoutineDay.today(),
+    evaluationMillis: Long = System.currentTimeMillis()
+  ): Boolean {
+    if (draggedTaskId == targetTaskId) return false
+    val draggedSource = allDynamicTasks.firstOrNull { it.id == draggedTaskId }
+      ?: scheduledTasks.firstOrNull { it.id == draggedTaskId }
+      ?: return false
+    val targetSource = allDynamicTasks.firstOrNull { it.id == targetTaskId }
+      ?: scheduledTasks.firstOrNull { it.id == targetTaskId }
+      ?: return false
+    if (draggedSource.type != TaskType.DYNAMIC || targetSource.type != TaskType.DYNAMIC) return false
+
+    val draggedScheduled = scheduledTasks.firstOrNull { it.id == draggedTaskId }
+    val targetScheduled = scheduledTasks.firstOrNull { it.id == targetTaskId }
+    val draggedDur = draggedScheduled?.durationMinutes ?: birthDurationOf(draggedSource)
+    val targetDur = targetScheduled?.durationMinutes ?: birthDurationOf(targetSource)
+    if (draggedDur <= 0 || targetDur <= 0) return false
+
+    val draggedCurrStart = draggedScheduled?.startTimeMinute
+      ?: draggedSource.originalStartTimeMinute
+      ?: draggedSource.startTimeMinute
+    val targetCurrStart = targetScheduled?.startTimeMinute
+      ?: targetSource.originalStartTimeMinute
+      ?: targetSource.startTimeMinute
+
+    val draggedWinKey = getInterAnchorWindowKey(anchors, draggedCurrStart, day, evaluationMillis)
+    val targetWinKey = getInterAnchorWindowKey(anchors, targetCurrStart, day, evaluationMillis)
+
+    // Fluid Twin Same-Gap Partner Exclusion (allow swapping the two twin parts of the same pair)
+    val sameTwinPair = draggedSource.isFluidTwin &&
+      targetSource.isFluidTwin &&
+      !draggedSource.fluidTwinId.isNullOrEmpty() &&
+      draggedSource.fluidTwinId == targetSource.fluidTwinId
+    if (!sameTwinPair) {
+      if (draggedSource.isFluidTwin) {
+        val draggedPartnerWin = findActiveTwinPartnerWindow(anchors, allDynamicTasks, scheduledTasks, draggedSource, day, evaluationMillis)
+        if (draggedPartnerWin != null && targetWinKey == draggedPartnerWin && draggedWinKey != draggedPartnerWin) {
+          return false
+        }
+      }
+      if (targetSource.isFluidTwin) {
+        val targetPartnerWin = findActiveTwinPartnerWindow(anchors, allDynamicTasks, scheduledTasks, targetSource, day, evaluationMillis)
+        if (targetPartnerWin != null && draggedWinKey == targetPartnerWin && targetWinKey != targetPartnerWin) {
+          return false
+        }
+      }
+    }
+
+    val draggedGap = findEnclosingAnchorBounds(anchors, draggedCurrStart, day, evaluationMillis)
+    val targetGap = findEnclosingAnchorBounds(anchors, targetCurrStart, day, evaluationMillis)
+    val draggedMinBlock = minAllowedDurationOf(draggedSource) + draggedSource.interTaskBufferMinutes.coerceIn(0, 30)
+    val targetMinBlock = minAllowedDurationOf(targetSource) + targetSource.interTaskBufferMinutes.coerceIn(0, 30)
+
+    val otherUsedInTarget = scheduledTasks
+      .filter {
+        it.type == TaskType.DYNAMIC &&
+          it.durationMinutes > 0 &&
+          it.id != draggedTaskId &&
+          it.id != targetTaskId &&
+          it.startTimeMinute >= targetGap.first &&
+          it.startTimeMinute < targetGap.second
+      }
+      .sumOf { minAllowedDurationOf(it) + it.interTaskBufferMinutes.coerceIn(0, 30) }
+    val otherUsedInDragged = scheduledTasks
+      .filter {
+        it.type == TaskType.DYNAMIC &&
+          it.durationMinutes > 0 &&
+          it.id != draggedTaskId &&
+          it.id != targetTaskId &&
+          it.startTimeMinute >= draggedGap.first &&
+          it.startTimeMinute < draggedGap.second
+      }
+      .sumOf { minAllowedDurationOf(it) + it.interTaskBufferMinutes.coerceIn(0, 30) }
+
+    return if (draggedGap == targetGap) {
+      val availableSameGap = (targetGap.second - targetGap.first) - otherUsedInTarget
+      availableSameGap >= draggedMinBlock + targetMinBlock
+    } else {
+      val roomInTarget = (targetGap.second - targetGap.first) - otherUsedInTarget
+      val roomInDragged = (draggedGap.second - draggedGap.first) - otherUsedInDragged
+      roomInTarget >= draggedMinBlock && roomInDragged >= targetMinBlock
+    }
+  }
+
+  fun applyDirectSwapReposition(
+    allDynamicTasks: List<RoutineTask>,
+    scheduledTasks: List<RoutineTask>,
+    draggedTaskId: String,
+    targetTaskId: String,
+    baseManualOrder: Long,
+    anchors: List<RoutineTask>,
+    day: RoutineDay = RoutineDay.today(),
+    evaluationMillis: Long = System.currentTimeMillis()
+  ): Pair<List<RoutineTask>, Boolean> {
+    if (!canDirectSwapTasks(allDynamicTasks, scheduledTasks, draggedTaskId, targetTaskId, anchors, day, evaluationMillis)) {
+      return allDynamicTasks to true
+    }
+    val draggedSource = allDynamicTasks.firstOrNull { it.id == draggedTaskId } ?: return allDynamicTasks to false
+    val targetSource = allDynamicTasks.firstOrNull { it.id == targetTaskId } ?: return allDynamicTasks to false
+    val draggedScheduled = scheduledTasks.firstOrNull { it.id == draggedTaskId }
+    val targetScheduled = scheduledTasks.firstOrNull { it.id == targetTaskId }
+
+    val draggedCurrStart = draggedScheduled?.startTimeMinute
+      ?: draggedSource.originalStartTimeMinute
+      ?: draggedSource.startTimeMinute
+    val targetCurrStart = targetScheduled?.startTimeMinute
+      ?: targetSource.originalStartTimeMinute
+      ?: targetSource.startTimeMinute
+
+    val draggedGap = findEnclosingAnchorBounds(anchors, draggedCurrStart, day, evaluationMillis)
+    val targetGap = findEnclosingAnchorBounds(anchors, targetCurrStart, day, evaluationMillis)
+
+    val draggedBirthDur = birthDurationOf(draggedSource)
+    val targetBirthDur = birthDurationOf(targetSource)
+    val draggedBuf = draggedSource.interTaskBufferMinutes.coerceIn(0, 30)
+    val targetBuf = targetSource.interTaskBufferMinutes.coerceIn(0, 30)
+    val draggedMinBlock = minAllowedDurationOf(draggedSource) + draggedBuf
+    val targetMinBlock = minAllowedDurationOf(targetSource) + targetBuf
+
+    val draggedFullBlock = draggedBirthDur + draggedBuf
+    val targetFullBlock = targetBirthDur + targetBuf
+    val effDraggedBlock = if ((draggedSource.isFluidTwin || effectiveFlexOf(draggedSource) > 0) &&
+      (targetGap.second - targetGap.first) < draggedFullBlock
+    ) {
+      draggedMinBlock
+    } else {
+      draggedFullBlock
+    }
+    val effTargetBlock = if ((targetSource.isFluidTwin || effectiveFlexOf(targetSource) > 0) &&
+      (draggedGap.second - draggedGap.first) < targetFullBlock
+    ) {
+      targetMinBlock
+    } else {
+      targetFullBlock
+    }
+
+    val newDraggedStart = targetCurrStart.coerceIn(
+      targetGap.first,
+      (targetGap.second - effDraggedBlock).coerceAtLeast(targetGap.first)
+    )
+    val newTargetStart = draggedCurrStart.coerceIn(
+      draggedGap.first,
+      (draggedGap.second - effTargetBlock).coerceAtLeast(draggedGap.first)
+    )
+
+    val updated = allDynamicTasks.map { task ->
+      when (task.id) {
+        draggedTaskId -> task.copy(
+          startTimeMinute = newDraggedStart,
+          originalStartTimeMinute = newDraggedStart,
+          durationMinutes = draggedBirthDur,
+          originalDurationMinutes = task.originalDurationMinutes ?: draggedBirthDur,
+          manualPlacementOrder = baseManualOrder + 200L
+        )
+        targetTaskId -> task.copy(
+          startTimeMinute = newTargetStart,
+          originalStartTimeMinute = newTargetStart,
+          durationMinutes = targetBirthDur,
+          originalDurationMinutes = task.originalDurationMinutes ?: targetBirthDur,
+          manualPlacementOrder = baseManualOrder + 100L
+        )
+        else -> task
+      }
+    }
+    return updated to false
+  }
+
   /**
    * Smart task swapping and cascading reposition for launcher-style vertical drops.
    * Returns Pair(updatedDynamicTasks, hitAnchorWall).
@@ -3366,6 +3576,19 @@ object SchedulerEngine {
     val draggedFullBlock = draggedBirthDur + draggedBuf
 
     when (dropTarget) {
+      is VerticalDropTarget.SwapWithTask -> {
+        return applyDirectSwapReposition(
+          allDynamicTasks = allDynamicTasks,
+          scheduledTasks = scheduledTasks,
+          draggedTaskId = taskId,
+          targetTaskId = dropTarget.targetTaskId,
+          baseManualOrder = baseManualOrder,
+          anchors = anchors,
+          day = day,
+          evaluationMillis = evaluationMillis
+        )
+      }
+
       is VerticalDropTarget.IntoGap -> {
         return applyDragReposition(
           allDynamicTasks = allDynamicTasks,
@@ -3383,7 +3606,8 @@ object SchedulerEngine {
         val targetTaskId = when (dropTarget) {
           is VerticalDropTarget.InsertBeforeTask -> dropTarget.targetTaskId
           is VerticalDropTarget.InsertAfterTask -> dropTarget.targetTaskId
-          is VerticalDropTarget.IntoGap -> return allDynamicTasks to false
+          is VerticalDropTarget.IntoGap,
+          is VerticalDropTarget.SwapWithTask -> return allDynamicTasks to false
         }
         if (targetTaskId == taskId) return allDynamicTasks to false
         val targetScheduled = scheduledTasks.firstOrNull { it.id == targetTaskId }
@@ -3713,10 +3937,12 @@ object SchedulerEngine {
     } else if (birthDur > dragged.durationMinutes && !hitWall) {
       val minDur = minAllowedDurationOf(dragged)
       val (wStart, wEnd) = findEnclosingAnchorBounds(anchors, startMin, day, evaluationMillis)
+      val swapTargetId = (dropTarget as? VerticalDropTarget.SwapWithTask)?.targetTaskId
       val otherUsedInWin = scheduledTasks
         .filter {
           it.type == TaskType.DYNAMIC &&
             it.id != taskId &&
+            it.id != swapTargetId &&
             it.durationMinutes > 0 &&
             it.startTimeMinute in wStart until wEnd
         }

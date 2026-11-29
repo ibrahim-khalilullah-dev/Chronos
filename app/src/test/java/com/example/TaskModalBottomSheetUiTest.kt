@@ -1117,9 +1117,11 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // 1. Storage permission missing -> shows ONLY Grant Storage Access button
+    // 1. Storage permission missing -> shows ONLY Select Backup Folder button
     composeTestRule.onNodeWithTag("backup_vault_card").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("grant_backup_storage_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("grant_backup_storage_button").performScrollTo()
+    composeTestRule.onNodeWithText("Select Backup Folder").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("grant_backup_storage_button").performClick()
     composeTestRule.onNodeWithTag("backup_vault_now_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
     assertEquals(1, requestStorageClicked)
@@ -1370,7 +1372,7 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // Step 1a: Backup Storage Access FIRST
+    // Step 1a: Select Backup Folder FIRST
     composeTestRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("skip_home_backup_button"))
     composeTestRule.onNodeWithTag("home_onboarding_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("grant_home_backup_storage_button").assertIsDisplayed()

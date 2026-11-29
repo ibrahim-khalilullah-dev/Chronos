@@ -1,9 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -47,6 +49,9 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -55,6 +60,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,8 +99,10 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TimelineScreen
 import com.example.ui.screens.TrashBinScreen
 import com.example.ui.theme.AnchorGradientStart
+import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.OneUiSurface
+import com.example.ui.theme.OneUiSurfaceElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.workloadBackgroundBrush
@@ -156,7 +164,9 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
   val hasBackupStoragePermission by viewModel.hasBackupStoragePermission.collectAsState()
   val backupVaultStatus by viewModel.backupVaultStatus.collectAsState()
   val backupSyncState by viewModel.backupSyncState.collectAsState()
+  val backupConflict by viewModel.backupConflict.collectAsState()
   val isHomeBackupSkipped by viewModel.isHomeBackupSkipped.collectAsState()
+  val parkedTasks by viewModel.parkedTasks.collectAsState()
   val todayDateKey by viewModel.todayDateKey.collectAsState()
   val toastMessage by viewModel.toastMessage.collectAsState()
   val weeklyWorkloads by viewModel.weeklyWorkloads.collectAsState()
@@ -176,26 +186,34 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
     onResult = { /* Permission handled */ }
   )
 
-  // Runtime Storage Permission for Android 7-10 (Android 11+ uses All Files Access Settings)
-  val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestMultiplePermissions(),
-    onResult = {
-      viewModel.refreshPermissions()
-      viewModel.syncBackupStorageOnResume()
+  // Storage Access Framework (SAF) Folder Picker for Play-Safe Backup (Android 7-16)
+  val backupFolderPickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocumentTree(),
+    onResult = { uri ->
+      if (uri != null) {
+        try {
+          val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+          context.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: SecurityException) {
+        }
+        viewModel.onBackupFolderGranted(uri)
+      } else {
+        viewModel.refreshPermissions()
+        viewModel.syncBackupStorageOnResume()
+      }
     }
   )
 
   val requestBackupStorageAccess: () -> Unit = {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      AutomationManager.openBackupStorageSettings(context)
-    } else {
-      legacyStoragePermissionLauncher.launch(
-        arrayOf(
-          Manifest.permission.READ_EXTERNAL_STORAGE,
-          Manifest.permission.WRITE_EXTERNAL_STORAGE
-        )
+    val initialUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents",
+        "primary:Documents"
       )
+    } else {
+      null
     }
+    backupFolderPickerLauncher.launch(initialUri)
   }
 
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -439,7 +457,12 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               viewModel.requestBatteryOptimizationExemption()
               viewModel.refreshPermissions()
             },
-            taskRatingHistory = taskRatingHistory
+            taskRatingHistory = taskRatingHistory,
+            parkedTasks = parkedTasks,
+            onParkTaskInHoldShelf = { viewModel.parkTaskInHoldShelf(it) },
+            onUnparkTaskAutoPlace = { viewModel.unparkTaskAutoPlace(it) },
+            onUnparkTaskAtMinute = { taskId, minute -> viewModel.unparkTaskAtMinute(taskId, minute) },
+            onAutoPlaceAllParkedAndCommit = { viewModel.autoPlaceAllParkedAndCommit() }
           )
         }
 
@@ -541,7 +564,15 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             pendingCatchUpCount = pendingCatchUpCount,
             onRateOccurrence = { occ, pct ->
               viewModel.recordOccurrenceRating(occ, pct)
-            }
+            },
+            hasPendingEdits = hasPendingEdits,
+            pendingImpactDiff = pendingImpactDiff,
+            hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate,
+            onSmartAutoPlace = { onNoChanges ->
+              viewModel.previewSmartAutoPlace(onNoChanges)
+            },
+            onCommitPendingEdits = { viewModel.commitPendingEdits() },
+            onDiscardPendingEdits = { viewModel.discardPendingEdits() }
           )
         }
 
@@ -800,17 +831,61 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             viewModel.previewUpdateAnchorTask(updatedAnchor, fromEngineTab = editingFromEngineTab)
           },
           onMoveToTrash = { taskId ->
-            viewModel.moveToTrash(taskId)
+            viewModel.moveToTrash(taskId, commitImmediately = editingFromEngineTab)
           },
           slot2StartMinute = slot2Start,
           allDynamicTasks = effectiveDynamics.filter { !it.isDeleted },
           onAbsorbTwin = { toDelete, partner ->
-            viewModel.deleteTwinAndAbsorbTime(toDelete, partner)
+            viewModel.deleteTwinAndAbsorbTime(toDelete, partner, commitImmediately = editingFromEngineTab)
           },
           onDeleteTwinBoth = { twinId ->
-            viewModel.deleteBothFluidTwinParts(twinId)
+            viewModel.deleteBothFluidTwinParts(twinId, commitImmediately = editingFromEngineTab)
           },
           activeVoicePresetId = voicePresetId
+        )
+      }
+
+      // Backup Conflict Dialog (when both local routine and external SAF backup contain differing data)
+      backupConflict?.let { conflict ->
+        AlertDialog(
+          onDismissRequest = { viewModel.resolveBackupConflictKeepLocal() },
+          title = {
+            Text(
+              text = "Backup Conflict Detected",
+              color = TextPrimary,
+              fontWeight = FontWeight.Bold,
+              fontSize = 17.sp
+            )
+          },
+          text = {
+            val localDynamicCount = dynamicTasks.count { !it.isDeleted }
+            Text(
+              text = "The selected backup file (${conflict.dynamicTaskCount} tasks, ${conflict.anchorCount} anchors) differs from your current routine ($localDynamicCount tasks). Choose whether to restore the backup or keep and sync your current schedule.",
+              color = TextSecondary,
+              fontSize = 13.sp
+            )
+          },
+          confirmButton = {
+            Button(
+              onClick = { viewModel.resolveBackupConflictRestore() },
+              colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color.Black),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("backup_conflict_restore_button")
+            ) {
+              Text("Restore Backup", fontWeight = FontWeight.Bold)
+            }
+          },
+          dismissButton = {
+            TextButton(
+              onClick = { viewModel.resolveBackupConflictKeepLocal() },
+              modifier = Modifier.testTag("backup_conflict_keep_local_button")
+            ) {
+              Text("Keep Current & Update", color = TextSecondary)
+            }
+          },
+          containerColor = OneUiSurfaceElevated,
+          shape = RoundedCornerShape(24.dp),
+          modifier = Modifier.testTag("backup_conflict_dialog")
         )
       }
 

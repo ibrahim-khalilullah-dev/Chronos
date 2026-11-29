@@ -1,12 +1,13 @@
-# Chronos v1.9 R8 / ProGuard Production Rules
+# Chronos v2.0 R8 / ProGuard Production Rules
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
-# Domain Models, Repository, Engine, Receivers & Services
+# Entry Points, Domain Models, Repository, Engine, Receivers & Services
+-keep class com.example.MainActivity { *; }
 -keep class com.example.model.** { *; }
 -keep class com.example.data.** { *; }
 -keep class com.example.engine.** { *; }
--keep class com.example.service.* { *; }
--keep class com.example.receiver.* { *; }
+-keep class com.example.service.** { *; }
+-keep class com.example.receiver.** { *; }
 
 # ViewModel & Top-Level Navigation/Sort Enums
 -keep class com.example.ui.RoutineViewModel { *; }
@@ -25,8 +26,9 @@
     <init>(android.app.Application);
 }
 
-# JSON & Coroutines Safety
+# JSON, Kotlin Metadata & Coroutines Safety
 -keep class org.json.** { *; }
+-keep class kotlin.Metadata { *; }
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -keepclassmembers class kotlinx.coroutines.** {

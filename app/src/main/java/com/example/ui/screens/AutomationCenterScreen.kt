@@ -133,7 +133,7 @@ fun AutomationCenterScreen(
       }
     }
     val vaultStatusText = when {
-      !hasBackupStoragePermission -> "Storage access required for public backup"
+      !hasBackupStoragePermission -> "Select Documents or Chronos folder for Play-safe backup"
       backupSyncState == BackupSyncState.IDENTICAL ->
         if (formattedBackupTime != null) "Synced • $formattedBackupTime" else "Synced • Up to date"
       backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS ->
@@ -216,7 +216,7 @@ fun AutomationCenterScreen(
               .fillMaxWidth()
               .testTag("grant_backup_storage_button")
           ) {
-            Text("Grant Storage Access", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Select Backup Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         } else if (backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS) {
           Spacer(modifier = Modifier.height(12.dp))

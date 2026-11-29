@@ -25,6 +25,27 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class ExampleRobolectricTest {
 
+  private fun grantTestSafBackupTree(context: Context): android.net.Uri {
+    val treeUri = android.provider.DocumentsContract.buildTreeDocumentUri(
+      "com.android.externalstorage.documents",
+      "primary:Documents/Chronos"
+    )
+    context.contentResolver.takePersistableUriPermission(
+      treeUri,
+      android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    )
+    context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+      .edit()
+      .putString("key_backup_tree_uri", treeUri.toString())
+      .commit()
+    return treeUri
+  }
+
+  private fun newTempPublicBackupFile(prefix: String): java.io.File {
+    return java.io.File.createTempFile(prefix, ".json").apply { delete() }
+  }
+
   @Test
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -717,7 +738,8 @@ class ExampleRobolectricTest {
     val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
 
-    val repo = RoutineRepository(context)
+    val tempPubBackup = newTempPublicBackupFile("voice_preset_")
+    val repo = RoutineRepository(context, tempPubBackup)
     assertEquals("natural_female", repo.getVoicePresetId())
 
     repo.setVoicePresetId("deep_male")
@@ -1840,7 +1862,8 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(context)
+    val tempPubBackup = newTempPublicBackupFile("vault_v2_")
+    val repo = RoutineRepository(context, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
@@ -1939,17 +1962,28 @@ class ExampleRobolectricTest {
     vm.selectTab(com.example.ui.NavigationTab.SETTINGS)
     vm.setActiveDay(RoutineDay.MONDAY)
 
-    // Engine tab edit on Slot 3 shifting into activeTask routes cleanly to TIMELINE when pending diff exists
+    // Engine tab edit on Slot 3 keeps user on SETTINGS tab when pending diff exists
     val shiftedSlot3 = anchors.first { it.slotNumber == 3 }.copy(startTimeMinute = 770)
     vm.previewUpdateAnchorTask(shiftedSlot3, fromEngineTab = true)
     for (i in 0..25) {
       Thread.sleep(20)
       org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-      if (vm.hasPendingEdits.value && vm.activeTab.value == com.example.ui.NavigationTab.TIMELINE) break
+      if (vm.hasPendingEdits.value) break
     }
     assertTrue(vm.hasPendingEdits.value)
-    assertEquals(com.example.ui.NavigationTab.TIMELINE, vm.activeTab.value)
+    assertEquals(com.example.ui.NavigationTab.SETTINGS, vm.activeTab.value)
     vm.discardPendingEdits()
+
+    // Deleting immediately from Engine tab commits directly to Trash without staging pending edits or leaving SETTINGS
+    vm.moveToTrash(activeTask.id, commitImmediately = true)
+    for (i in 0..25) {
+      Thread.sleep(20)
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (vm.deletedTasks.value.any { it.id == activeTask.id }) break
+    }
+    assertFalse(vm.hasPendingEdits.value)
+    assertEquals(com.example.ui.NavigationTab.SETTINGS, vm.activeTab.value)
+    assertTrue(vm.deletedTasks.value.any { it.id == activeTask.id })
 
     // Bulk console Replace All must preserve Trash items
     val replacement = RoutineTask(
@@ -2064,7 +2098,8 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(context)
+    val tempPubBackup = newTempPublicBackupFile("sync_state_")
+    val repo = RoutineRepository(context, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
@@ -2235,7 +2270,8 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(context)
+    val tempPubBackup = newTempPublicBackupFile("rating_24h_")
+    val repo = RoutineRepository(context, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
@@ -2388,21 +2424,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  @Config(sdk = [29])
   fun `routineViewModel recordTaskRating silently auto syncs public backup without toast`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    org.robolectric.Shadows.shadowOf(app).grantPermissions(
-      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-      android.Manifest.permission.READ_EXTERNAL_STORAGE
-    )
     val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(app)
+    grantTestSafBackupTree(app)
+    val tempPubBackup = newTempPublicBackupFile("vm_rate_sync_")
+    val repo = RoutineRepository(app, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
     try {
-      val vm = com.example.ui.RoutineViewModel(app)
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
       vm.syncBackupStorageOnResume()
       for (i in 0..25) {
         Thread.sleep(20)
@@ -2457,21 +2490,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  @Config(sdk = [29])
   fun `routineViewModel staged delete flow stages trash, twin absorb, and delete both through pending edits`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    org.robolectric.Shadows.shadowOf(app).grantPermissions(
-      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-      android.Manifest.permission.READ_EXTERNAL_STORAGE
-    )
     val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(app)
+    grantTestSafBackupTree(app)
+    val tempPubBackup = newTempPublicBackupFile("vm_staged_del_")
+    val repo = RoutineRepository(app, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
     try {
-      val vm = com.example.ui.RoutineViewModel(app)
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
       vm.setActiveDay(RoutineDay.MONDAY)
       vm.syncBackupStorageOnResume()
       for (i in 0..25) {
@@ -2626,21 +2656,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  @Config(sdk = [29])
   fun `routineViewModel commitPendingEdits auto syncs public backup when storage permission granted`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    org.robolectric.Shadows.shadowOf(app).grantPermissions(
-      android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-      android.Manifest.permission.READ_EXTERNAL_STORAGE
-    )
     val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val repo = RoutineRepository(app)
+    grantTestSafBackupTree(app)
+    val tempPubBackup = newTempPublicBackupFile("vm_commit_sync_")
+    val repo = RoutineRepository(app, tempPubBackup)
     repo.getPublicBackupFile().delete()
     repo.getPrivateMirrorFile().delete()
 
     try {
-      val vm = com.example.ui.RoutineViewModel(app)
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
       vm.setActiveDay(RoutineDay.MONDAY)
       vm.syncBackupStorageOnResume()
       for (i in 0..25) {
@@ -2682,6 +2709,331 @@ class ExampleRobolectricTest {
     } finally {
       repo.getPublicBackupFile().delete()
       repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `slot 5 0m point alert stays 0m on updateSlot5Protected and previewUpdateAnchorTask`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("slot5_point_")
+    val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+
+    try {
+      vm.updateSlot5Protected(
+        title = "Slot 5 Point",
+        voiceMessage = "Point chime",
+        selectedDays = RoutineDay.allDays(),
+        enableDnd = false,
+        dndDelayMinutes = 0,
+        isPointAlert = true
+      )
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
+        if (s5?.title == "Slot 5 Point") break
+      }
+      val afterProtected = vm.anchors.value.first { it.slotNumber == 5 }
+      assertEquals(0, afterProtected.durationMinutes)
+      assertEquals(0, afterProtected.originalDurationMinutes)
+
+      // Subsequent updateSlot5Protected without explicit isPointAlert preserves 0m Point Alert mode
+      vm.updateSlot5Protected(
+        title = "Slot 5 Point Preserved",
+        voiceMessage = "Point chime 2",
+        selectedDays = RoutineDay.allDays(),
+        enableDnd = true,
+        dndDelayMinutes = 5
+      )
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
+        if (s5?.title == "Slot 5 Point Preserved") break
+      }
+      val afterPreserved = vm.anchors.value.first { it.slotNumber == 5 }
+      assertEquals(0, afterPreserved.durationMinutes)
+      assertEquals(0, afterPreserved.originalDurationMinutes)
+
+      vm.previewUpdateAnchorTask(
+        afterPreserved.copy(title = "Slot 5 Still Point", durationMinutes = 0, originalDurationMinutes = 0),
+        fromEngineTab = true
+      )
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
+        if (s5?.title == "Slot 5 Still Point") break
+      }
+      val afterAnchorPreview = vm.anchors.value.first { it.slotNumber == 5 }
+      assertEquals(0, afterAnchorPreview.durationMinutes)
+    } finally {
+      tempPubBackup.delete()
+    }
+  }
+
+  @Test
+  fun `evaluateBackupSyncState stays IDENTICAL after purging all dynamic tasks from trash`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("purge_identical_")
+    val repo = RoutineRepository(context, tempPubBackup)
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val dyn = RoutineTask(
+        id = "purge_all_dyn_1",
+        title = "Temporary Task",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 30,
+        selectedDays = RoutineDay.allDays()
+      )
+      repo.saveDynamicTasks(listOf(dyn))
+      assertTrue(repo.writePublicBackupNow())
+      assertEquals(com.example.data.BackupSyncState.IDENTICAL, repo.evaluateBackupSyncState())
+
+      repo.softDeleteTask(dyn.id)
+      repo.purgeTaskPermanently(dyn.id)
+      assertTrue(repo.getDynamicTasks().isEmpty())
+      assertTrue(repo.hasLocalUserState())
+      assertTrue(repo.writePublicBackupNow())
+      assertEquals(
+        "After purging all dynamic tasks and syncing, state must be IDENTICAL (not NO_LOCAL_DATA_BACKUP_EXISTS)",
+        com.example.data.BackupSyncState.IDENTICAL,
+        repo.evaluateBackupSyncState()
+      )
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `purgePermanently and emptyTrash clear pending drafts and update private mirror`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("purge_draft_")
+    val repo = RoutineRepository(app, tempPubBackup)
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val t1 = RoutineTask(
+        id = "purge_draft_t1",
+        title = "Trashed One",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480,
+        durationMinutes = 30,
+        isDeleted = true,
+        deletedTimestamp = System.currentTimeMillis(),
+        selectedDays = RoutineDay.allDays()
+      )
+      val t2 = RoutineTask(
+        id = "purge_draft_t2",
+        title = "Active Two",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 540,
+        durationMinutes = 30,
+        selectedDays = RoutineDay.allDays()
+      )
+      repo.saveDynamicTasks(listOf(t1, t2))
+
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      vm.setActiveDay(RoutineDay.MONDAY)
+      vm.previewSaveDynamicTask(t2.copy(title = "Active Two Draft", startTimeMinute = 600, originalStartTimeMinute = 600))
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.hasPendingEdits.value) break
+      }
+      assertTrue(vm.hasPendingEdits.value)
+
+      vm.purgePermanently(t1.id)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value && vm.deletedTasks.value.none { it.id == t1.id }) break
+      }
+      assertFalse(vm.hasPendingEdits.value)
+      assertTrue(vm.deletedTasks.value.none { it.id == t1.id })
+      assertFalse("Purged task must not remain in private mirror", repo.getPrivateMirrorFile().readText().contains(t1.id))
+
+      // Also verify emptyTrash() clears pending drafts and updates private mirror
+      val t3 = t1.copy(id = "purge_draft_t3", title = "Trashed Three")
+      repo.saveDynamicTasks(listOf(t2, t3))
+      val vm2 = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      vm2.setActiveDay(RoutineDay.MONDAY)
+      vm2.previewSaveDynamicTask(t2.copy(startTimeMinute = 630, originalStartTimeMinute = 630))
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm2.hasPendingEdits.value) break
+      }
+      assertTrue(vm2.hasPendingEdits.value)
+      vm2.emptyTrash()
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm2.hasPendingEdits.value && vm2.deletedTasks.value.isEmpty()) break
+      }
+      assertFalse(vm2.hasPendingEdits.value)
+      assertTrue(vm2.deletedTasks.value.isEmpty())
+      assertFalse("Emptied trash task must not remain in private mirror", repo.getPrivateMirrorFile().readText().contains(t3.id))
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `midnight 24_00 task computes yesterday midnight endMillis and isTaskCompletedAt after midnight`() {
+    val midnightTask = RoutineTask(
+      id = "midnight_24_task",
+      title = "Late Night Wind Down",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 1380, // 23:00
+      durationMinutes = 60,    // ends at 1440 (24:00 / 00:00)
+      selectedDays = RoutineDay.allDays()
+    )
+    val cal = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.NOVEMBER, 28, 0, 30, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val nowAt0030 = cal.timeInMillis
+    val computedEnd = com.example.model.computeCompletedTaskEndMillis(midnightTask, nowAt0030)
+    val expectedMidnight = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.NOVEMBER, 28, 0, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    assertEquals(expectedMidnight, computedEnd)
+    assertTrue("Computed end must be within 24h window", (nowAt0030 - computedEnd) in 1L..3_600_000L)
+    assertTrue(
+      "24:00 task must evaluate as completed at 00:30 AM",
+      com.example.ui.components.isTaskCompletedAt(midnightTask, currentMinute = 30, isToday = true)
+    )
+  }
+
+  @Test
+  fun `direct swap reposition and hold park shelf stage unpark and discard cleanly`() {
+    val anchors = SchedulerEngine.createDefaultAnchors(360)
+    val hpTask = RoutineTask(
+      id = "swap_hp_1",
+      title = "HP Morning",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 420, // Gap 2-3 (300..780)
+      durationMinutes = 45,
+      isHighPriority = true,
+      selectedDays = RoutineDay.allDays()
+    )
+    val normalTask = RoutineTask(
+      id = "swap_norm_2",
+      title = "Afternoon Block",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 840, // Gap 3-4 (810..960)
+      durationMinutes = 45,
+      selectedDays = RoutineDay.allDays()
+    )
+    val twinP1 = RoutineTask(
+      id = "swap_twin_p1",
+      title = "Twin Work",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 30,
+      isFluidTwin = true,
+      fluidTwinId = "twin_swap_pair",
+      fluidTwinPart = 1,
+      fluidTotalPoolMinutes = 60,
+      selectedDays = RoutineDay.allDays()
+    )
+    val twinP2 = twinP1.copy(
+      id = "swap_twin_p2",
+      startTimeMinute = 900, // Gap 3-4
+      fluidTwinPart = 2
+    )
+    val allTasks = listOf(hpTask, normalTask, twinP1, twinP2)
+    val sched = SchedulerEngine.scheduleDay(anchors, allTasks, RoutineDay.MONDAY)
+
+    // Twin Same-Gap Partner Exclusion blocks swapping normalTask (840, Gap 3-4) with twinP1 (480, Gap 2-3) if twinP2 is in Gap 3-4
+    assertFalse(
+      "Swapping normalTask in Gap 3-4 with twinP1 would put twinP1 into twinP2's Gap 3-4",
+      SchedulerEngine.canDirectSwapTasks(allTasks, sched.scheduledTasks, normalTask.id, twinP1.id, anchors, RoutineDay.MONDAY)
+    )
+    // Swapping the two twin parts of the same pair IS allowed
+    assertTrue(
+      SchedulerEngine.canDirectSwapTasks(allTasks, sched.scheduledTasks, twinP1.id, twinP2.id, anchors, RoutineDay.MONDAY)
+    )
+    // HP task direct swap across anchor gaps IS allowed when capacity permits
+    assertTrue(
+      SchedulerEngine.canDirectSwapTasks(allTasks, sched.scheduledTasks, hpTask.id, normalTask.id, anchors, RoutineDay.MONDAY)
+    )
+    val (swapped, hitWall) = SchedulerEngine.applyDirectSwapReposition(
+      allDynamicTasks = allTasks,
+      scheduledTasks = sched.scheduledTasks,
+      draggedTaskId = hpTask.id,
+      targetTaskId = normalTask.id,
+      baseManualOrder = 5000L,
+      anchors = anchors,
+      day = RoutineDay.MONDAY
+    )
+    assertFalse(hitWall)
+    assertEquals(840, swapped.first { it.id == hpTask.id }.startTimeMinute)
+    assertEquals(420, swapped.first { it.id == normalTask.id }.startTimeMinute)
+
+    // Hold / Park Shelf ViewModel flow: park -> unparkAutoPlace / unparkAtMinute -> discard
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("hold_shelf_")
+    val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+    try {
+      vm.setActiveDay(RoutineDay.MONDAY)
+      vm.saveDynamicTask(hpTask)
+      vm.saveDynamicTask(normalTask)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.dynamicTasks.value.size >= 2) break
+      }
+
+      vm.parkTaskInHoldShelf(normalTask.id)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.parkedTasks.value.any { it.id == normalTask.id }) break
+      }
+      assertTrue(vm.hasPendingEdits.value)
+      assertTrue(vm.parkedTasks.value.any { it.id == normalTask.id })
+      assertTrue(vm.scheduleResult.value.scheduledTasks.none { it.id == normalTask.id })
+
+      vm.unparkTaskAutoPlace(normalTask.id)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.parkedTasks.value.isEmpty() && vm.scheduleResult.value.scheduledTasks.any { it.id == normalTask.id }) break
+      }
+      assertTrue(vm.parkedTasks.value.isEmpty())
+      assertTrue(vm.scheduleResult.value.scheduledTasks.any { it.id == normalTask.id })
+
+      vm.parkTaskInHoldShelf(hpTask.id)
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.parkedTasks.value.any { it.id == hpTask.id }) break
+      }
+      vm.discardPendingEdits()
+      for (i in 0..20) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (!vm.hasPendingEdits.value && vm.parkedTasks.value.isEmpty()) break
+      }
+      assertFalse(vm.hasPendingEdits.value)
+      assertTrue(vm.parkedTasks.value.isEmpty())
+      assertTrue(vm.scheduleResult.value.scheduledTasks.any { it.id == hpTask.id })
+    } finally {
+      tempPubBackup.delete()
     }
   }
 }

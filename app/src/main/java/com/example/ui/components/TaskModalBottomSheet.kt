@@ -922,7 +922,7 @@ fun TaskModalBottomSheet(
             val safeEndVoice = if (isSlot5PointAlert) "" else endVoiceMessage
             initialTask.copy(
               title = safeTitle,
-              durationMinutes = if (isSlot5PointAlert) 0 else initialTask.durationMinutes,
+              durationMinutes = if (isSlot5PointAlert) 0 else initialTask.durationMinutes.takeIf { it > 0 } ?: 1,
               originalDurationMinutes = if (isSlot5PointAlert) 0 else null,
               voiceMessage = voiceMessage,
               endVoiceMessage = safeEndVoice,

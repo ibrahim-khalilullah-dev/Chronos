@@ -2,7 +2,8 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Environment
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.example.engine.SchedulerEngine
 import com.example.model.CompletedTaskOccurrence
 import com.example.model.RATING_CATCHUP_WINDOW_MILLIS
@@ -48,7 +49,12 @@ data class BackupVaultStatus(
   val isPublicIntegrityValid: Boolean
 )
 
-class RoutineRepository(context: Context) {
+class RoutineRepository internal constructor(
+  context: Context,
+  private val testPublicBackupFileOverride: File? = null
+) {
+
+  constructor(context: Context) : this(context, null)
 
   private val appContext: Context = context.applicationContext
   private val prefs: SharedPreferences =
@@ -98,6 +104,7 @@ class RoutineRepository(context: Context) {
     private const val KEY_HOME_BACKUP_SKIPPED = "key_home_backup_skipped"
     private const val KEY_DISMISSED_CONFLICT_TS = "key_dismissed_conflict_ts"
     private const val KEY_LAST_BACKUP_TS = "key_last_backup_ts"
+    private const val KEY_BACKUP_TREE_URI = "key_backup_tree_uri"
 
     private const val BACKUP_MAGIC = "CHRONOS_VAULT"
     private const val BACKUP_SCHEMA_VERSION = 2
@@ -134,12 +141,201 @@ class RoutineRepository(context: Context) {
     prefs.edit().putBoolean(KEY_HOME_BACKUP_SKIPPED, skipped).apply()
   }
 
-  fun getPublicBackupFile(): File {
-    val dir = File(
-      Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-      CANONICAL_BACKUP_DIR
+  fun setBackupTreeUri(uri: Uri?) {
+    prefs.edit().apply {
+      if (uri == null) remove(KEY_BACKUP_TREE_URI)
+      else putString(KEY_BACKUP_TREE_URI, uri.toString())
+    }.apply()
+  }
+
+  fun getBackupTreeUri(): Uri? {
+    val raw = prefs.getString(KEY_BACKUP_TREE_URI, null)?.takeIf { it.isNotBlank() } ?: return null
+    return try {
+      Uri.parse(raw)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun hasPersistedBackupTreeAccess(): Boolean {
+    if (testPublicBackupFileOverride != null) return true
+    val treeUri = getBackupTreeUri() ?: return false
+    return try {
+      val hasGrant = appContext.contentResolver.persistedUriPermissions.any {
+        it.uri == treeUri && it.isReadPermission && it.isWritePermission
+      }
+      if (!hasGrant) return false
+      val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+      val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+      val cursor = appContext.contentResolver.query(
+        docUri,
+        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+        null,
+        null,
+        null
+      )
+      if (cursor != null) {
+        cursor.use {
+          if (!it.moveToFirst()) return false
+        }
+      }
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun queryChildDocument(
+    treeUri: Uri,
+    parentDocId: String,
+    displayName: String,
+    wantDir: Boolean
+  ): Pair<String, Uri>? {
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+    val projection = arrayOf(
+      DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+      DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+      DocumentsContract.Document.COLUMN_MIME_TYPE
     )
-    return File(dir, CANONICAL_BACKUP_FILE)
+    appContext.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+      val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+      val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+      val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+      while (cursor.moveToNext()) {
+        val docId = if (idCol >= 0) cursor.getString(idCol) else null
+        val name = if (nameCol >= 0) cursor.getString(nameCol) else null
+        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+        if (docId != null && name != null && name.equals(displayName, ignoreCase = true)) {
+          val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+          if (isDir == wantDir) {
+            return docId to DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  private fun resolveOrCreateBackupDocumentUri(treeUri: Uri, createIfMissing: Boolean): Uri? {
+    return try {
+      val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+      val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+      var rootName: String? = null
+      appContext.contentResolver.query(
+        rootDocUri,
+        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+        null,
+        null,
+        null
+      )?.use { c ->
+        if (c.moveToFirst()) {
+          val idx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+          if (idx >= 0) rootName = c.getString(idx)
+        }
+      }
+
+      val targetParentDocId: String
+      val targetParentUri: Uri
+      if (rootName?.equals(CANONICAL_BACKUP_DIR, ignoreCase = true) == true) {
+        targetParentDocId = rootDocId
+        targetParentUri = rootDocUri
+      } else {
+        val existingDir = queryChildDocument(treeUri, rootDocId, CANONICAL_BACKUP_DIR, wantDir = true)
+        if (existingDir != null) {
+          targetParentDocId = existingDir.first
+          targetParentUri = existingDir.second
+        } else if (createIfMissing) {
+          val createdDirUri = DocumentsContract.createDocument(
+            appContext.contentResolver,
+            rootDocUri,
+            DocumentsContract.Document.MIME_TYPE_DIR,
+            CANONICAL_BACKUP_DIR
+          ) ?: return null
+          targetParentUri = createdDirUri
+          targetParentDocId = DocumentsContract.getDocumentId(createdDirUri)
+        } else {
+          return null
+        }
+      }
+
+      val existingFile = queryChildDocument(treeUri, targetParentDocId, CANONICAL_BACKUP_FILE, wantDir = false)
+      if (existingFile != null) {
+        return existingFile.second
+      }
+      if (!createIfMissing) return null
+      DocumentsContract.createDocument(
+        appContext.contentResolver,
+        targetParentUri,
+        "application/json",
+        CANONICAL_BACKUP_FILE
+      )
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun readSafDocumentTextAndTimestamp(docUri: Uri): Pair<String, Long>? {
+    return try {
+      val raw = appContext.contentResolver.openInputStream(docUri)?.use { input ->
+        input.bufferedReader(Charsets.UTF_8).readText()
+      } ?: return null
+      var lastMod = System.currentTimeMillis()
+      try {
+        appContext.contentResolver.query(
+          docUri,
+          arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+          null,
+          null,
+          null
+        )?.use { c ->
+          if (c.moveToFirst()) {
+            val idx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            if (idx >= 0 && !c.isNull(idx)) {
+              lastMod = c.getLong(idx).coerceAtLeast(0L)
+            }
+          }
+        }
+      } catch (_: Exception) {}
+      raw to lastMod
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun writeSafDocumentText(docUri: Uri, content: String): Boolean {
+    return try {
+      val out = try {
+        appContext.contentResolver.openOutputStream(docUri, "wt")
+      } catch (_: Exception) {
+        appContext.contentResolver.openOutputStream(docUri, "w")
+      } ?: return false
+      out.use { stream ->
+        stream.write(content.toByteArray(Charsets.UTF_8))
+        stream.flush()
+      }
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  fun hasPublicBackup(): Boolean {
+    val overrideFile = testPublicBackupFileOverride
+    if (overrideFile != null) {
+      return try {
+        overrideFile.exists() && overrideFile.length() > 0L
+      } catch (_: Exception) {
+        false
+      }
+    }
+    val treeUri = getBackupTreeUri() ?: return false
+    if (!hasPersistedBackupTreeAccess()) return false
+    return resolveOrCreateBackupDocumentUri(treeUri, createIfMissing = false) != null
+  }
+
+  fun getPublicBackupFile(): File {
+    testPublicBackupFileOverride?.let { return it }
+    return File(File(appContext.filesDir, CANONICAL_BACKUP_DIR), "saf_public_placeholder.json")
   }
 
   fun getPrivateMirrorFile(): File {
@@ -151,25 +347,6 @@ class RoutineRepository(context: Context) {
     val candidates = listOfNotNull(
       try {
         File(File(appContext.getExternalFilesDir(null), LEGACY_VAULT_DIR), LEGACY_VAULT_FILE)
-      } catch (_: Exception) {
-        null
-      },
-      try {
-        File(
-          File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-            LEGACY_VAULT_DIR
-          ),
-          LEGACY_VAULT_FILE
-        )
-      } catch (_: Exception) {
-        null
-      },
-      try {
-        File(
-          File(appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), LEGACY_VAULT_DIR),
-          LEGACY_VAULT_FILE
-        )
       } catch (_: Exception) {
         null
       },
@@ -424,6 +601,17 @@ class RoutineRepository(context: Context) {
     return try {
       if (!file.exists() || !file.canRead() || file.length() <= 0L) return null
       val raw = file.readText(Charsets.UTF_8)
+      parseBackupEnvelopeFromString(raw, file.lastModified())
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun parseBackupEnvelopeFromString(
+    raw: String,
+    fallbackTimestamp: Long
+  ): ParsedBackupEnvelope? {
+    return try {
       if (raw.isBlank()) return null
       val root = JSONObject(raw)
 
@@ -445,12 +633,12 @@ class RoutineRepository(context: Context) {
           return null
         }
         rawPayload = sanitizeParsedPayload(payloadObj)
-        timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
+        timestamp = root.optLong("timestamp", fallbackTimestamp).coerceAtLeast(0L)
         verifiedSha = computeSha256(canonicalJsonString(rawPayload))
         syncDiffSha = computeSyncDiffPayloadSha256(rawPayload)
       } else if (root.has("anchors") || root.has("dynamicTasks")) {
         rawPayload = sanitizeParsedPayload(root)
-        timestamp = root.optLong("timestamp", file.lastModified()).coerceAtLeast(0L)
+        timestamp = root.optLong("timestamp", fallbackTimestamp).coerceAtLeast(0L)
         verifiedSha = computeSha256(canonicalJsonString(rawPayload))
         syncDiffSha = computeSyncDiffPayloadSha256(rawPayload)
       } else {
@@ -472,6 +660,18 @@ class RoutineRepository(context: Context) {
     } catch (_: Exception) {
       null
     }
+  }
+
+  private fun readPublicBackupEnvelope(): ParsedBackupEnvelope? {
+    val overrideFile = testPublicBackupFileOverride
+    if (overrideFile != null) {
+      return parseBackupEnvelope(overrideFile)
+    }
+    val treeUri = getBackupTreeUri() ?: return null
+    if (!hasPersistedBackupTreeAccess()) return null
+    val docUri = resolveOrCreateBackupDocumentUri(treeUri, createIfMissing = false) ?: return null
+    val (raw, ts) = readSafDocumentTextAndTimestamp(docUri) ?: return null
+    return parseBackupEnvelopeFromString(raw, ts)
   }
 
   private fun applyParsedBackupToPrefs(parsed: ParsedBackupEnvelope): Boolean {
@@ -549,35 +749,31 @@ class RoutineRepository(context: Context) {
   }
 
   fun evaluateBackupSyncState(): BackupSyncState {
+    val publicParsed = readPublicBackupEnvelope()
+    val localSyncSha = computeSyncDiffPayloadSha256(buildCurrentPayloadObject())
+    if (publicParsed != null && localSyncSha.equals(publicParsed.syncDiffSha256, ignoreCase = true)) {
+      return BackupSyncState.IDENTICAL
+    }
     val hasLocalData = hasMeaningfulLocalUserData()
-    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
     if (!hasLocalData) {
-      return if (publicParsed != null) {
-        BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
-      } else {
-        BackupSyncState.IDENTICAL
+      return when {
+        publicParsed != null && !hasLocalUserState() -> BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
+        publicParsed != null && hasLocalUserState() -> BackupSyncState.DIFF_DETECTED
+        else -> BackupSyncState.IDENTICAL
       }
     }
     if (publicParsed == null) {
       return BackupSyncState.LOCAL_DATA_NO_BACKUP
     }
-    val localSyncSha = computeSyncDiffPayloadSha256(buildCurrentPayloadObject())
-    return if (localSyncSha.equals(publicParsed.syncDiffSha256, ignoreCase = true)) {
-      BackupSyncState.IDENTICAL
-    } else {
-      BackupSyncState.DIFF_DETECTED
-    }
+    return BackupSyncState.DIFF_DETECTED
   }
 
   fun checkAndAutoRestoreVault(): Boolean {
-    val hasStoredAnchors = !prefs.getString(KEY_ANCHORS, null).isNullOrEmpty()
-    val hasStoredDynamic = !prefs.getString(KEY_DYNAMIC_TASKS, null).isNullOrEmpty()
-
-    if (hasLocalUserState() || hasStoredAnchors || hasStoredDynamic) {
+    if (hasLocalUserState() || hasMeaningfulLocalUserData()) {
       return false
     }
 
-    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
+    val publicParsed = readPublicBackupEnvelope()
     val privateParsed = parseBackupEnvelope(getPrivateMirrorFile())
 
     val chosen = when {
@@ -597,12 +793,12 @@ class RoutineRepository(context: Context) {
   }
 
   fun tryAutoRestoreWhenPermissionGranted(): Boolean {
-    if (hasMeaningfulLocalUserData()) return false
+    if (hasMeaningfulLocalUserData() || hasLocalUserState()) return false
     return restoreFromPublicBackupNow()
   }
 
   fun checkBackupConflict(): BackupConflictState? {
-    val publicParsed = parseBackupEnvelope(getPublicBackupFile()) ?: return null
+    val publicParsed = readPublicBackupEnvelope() ?: return null
     val dismissedTs = prefs.getLong(KEY_DISMISSED_CONFLICT_TS, -1L)
     if (publicParsed.timestamp == dismissedTs) return null
 
@@ -625,7 +821,7 @@ class RoutineRepository(context: Context) {
   }
 
   fun restoreFromPublicBackupNow(): Boolean {
-    val publicParsed = parseBackupEnvelope(getPublicBackupFile())
+    val publicParsed = readPublicBackupEnvelope()
       ?: findLegacyVaultFile()?.let { parseBackupEnvelope(it) }
       ?: return false
     val restored = applyParsedBackupToPrefs(publicParsed)
@@ -646,19 +842,14 @@ class RoutineRepository(context: Context) {
   }
 
   fun getBackupVaultStatus(): BackupVaultStatus {
-    val publicFile = getPublicBackupFile()
     val privateFile = getPrivateMirrorFile()
-    val publicExists = try {
-      publicFile.exists() && publicFile.length() > 0L
-    } catch (_: Exception) {
-      false
-    }
+    val publicExists = hasPublicBackup()
     val privateExists = try {
       privateFile.exists() && privateFile.length() > 0L
     } catch (_: Exception) {
       false
     }
-    val publicParsed = if (publicExists) parseBackupEnvelope(publicFile) else null
+    val publicParsed = if (publicExists) readPublicBackupEnvelope() else null
     val privateParsed = if (privateExists) parseBackupEnvelope(privateFile) else null
     val lastTs = prefs.getLong(KEY_LAST_BACKUP_TS, 0L).takeIf { it > 0L }
       ?: publicParsed?.timestamp
@@ -667,7 +858,8 @@ class RoutineRepository(context: Context) {
       publicBackupExists = publicExists,
       privateMirrorExists = privateExists,
       lastBackupTimestamp = lastTs,
-      publicBackupPath = "Documents/$CANONICAL_BACKUP_DIR/$CANONICAL_BACKUP_FILE",
+      publicBackupPath = testPublicBackupFileOverride?.absolutePath
+        ?: "Documents/$CANONICAL_BACKUP_DIR/$CANONICAL_BACKUP_FILE",
       isPublicIntegrityValid = publicParsed != null
     )
   }
@@ -759,7 +951,8 @@ class RoutineRepository(context: Context) {
     }
   }
 
-  private fun persistPrivateMirrorNow(forceWrite: Boolean = true): Boolean {
+  internal fun persistPrivateMirrorNow(forceWrite: Boolean = true): Boolean {
+    vaultPersistJob?.cancel()
     val payloadObj = buildCurrentPayloadObject()
     val payloadHash = computeSha256(canonicalJsonString(payloadObj))
     val privateFile = getPrivateMirrorFile()
@@ -788,6 +981,7 @@ class RoutineRepository(context: Context) {
   }
 
   fun writePublicBackupNow(): Boolean {
+    vaultPersistJob?.cancel()
     lastPersistedPrivatePayloadHash = null
     val payloadObj = buildCurrentPayloadObject()
     val payloadHash = computeSha256(canonicalJsonString(payloadObj))
@@ -802,7 +996,18 @@ class RoutineRepository(context: Context) {
     val content = envelope.toString()
 
     val privateOk = writeFileAtomically(getPrivateMirrorFile(), content)
-    val publicOk = writeFileAtomically(getPublicBackupFile(), content)
+    val overrideFile = testPublicBackupFileOverride
+    val publicOk = if (overrideFile != null) {
+      writeFileAtomically(overrideFile, content)
+    } else {
+      val treeUri = getBackupTreeUri()
+      if (treeUri != null && hasPersistedBackupTreeAccess()) {
+        val docUri = resolveOrCreateBackupDocumentUri(treeUri, createIfMissing = true)
+        if (docUri != null) writeSafDocumentText(docUri, content) else false
+      } else {
+        false
+      }
+    }
     if (privateOk) {
       lastPersistedPrivatePayloadHash = payloadHash
     }
@@ -1315,6 +1520,7 @@ class RoutineRepository(context: Context) {
     val current = getDynamicTasks()
     val updated = current.filter { it.id != taskId && it.parentTaskId != taskId }
     saveDynamicTasks(updated)
+    persistPrivateMirrorNow(forceWrite = true)
     return updated
   }
 
@@ -1322,6 +1528,7 @@ class RoutineRepository(context: Context) {
     val current = getDynamicTasks()
     val updated = current.filter { !it.isDeleted }
     saveDynamicTasks(updated)
+    persistPrivateMirrorNow(forceWrite = true)
     return updated
   }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,13 +45,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
@@ -105,6 +109,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.ScheduleImpactItem
 import com.example.engine.SchedulerEngine
 import com.example.model.CompletedTaskOccurrence
 import com.example.model.RoutineDay
@@ -116,6 +121,7 @@ import com.example.service.AutomationManager
 import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.taskRatingCache
 import com.example.ui.components.taskRatingCacheKey
+import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DomainStyle
 import com.example.ui.theme.OneUiBackground
@@ -123,6 +129,7 @@ import com.example.ui.theme.OneUiBorder
 import com.example.ui.theme.OneUiSurfaceElevated
 import com.example.ui.theme.OneUiSurfaceHigh
 import com.example.ui.theme.RoutineDomainPalette
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
@@ -281,11 +288,18 @@ fun SettingsScreen(
   completedOccurrences7d: List<CompletedTaskOccurrence> = emptyList(),
   pendingCatchUpCount: Int = 0,
   onRateOccurrence: ((CompletedTaskOccurrence, Int) -> Unit)? = null,
+  hasPendingEdits: Boolean = false,
+  pendingImpactDiff: List<ScheduleImpactItem> = emptyList(),
+  hasSmartAutoPlaceCandidate: Boolean = false,
+  onSmartAutoPlace: ((onNoChanges: () -> Unit) -> Unit)? = null,
+  onCommitPendingEdits: (() -> Unit)? = null,
+  onDiscardPendingEdits: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   // Expanded category in PROGRESS_BARS view
   var expandedCategoryId by remember { mutableStateOf<String?>(null) }
   var showRatingCatchUpSheet by remember { mutableStateOf(false) }
+  var showImpactDialog by remember { mutableStateOf(false) }
 
   // Analytics State
   var selectedRange by remember { mutableStateOf(AnalyticsTimeRange.DAY) }
@@ -487,11 +501,15 @@ fun SettingsScreen(
     effectiveTasks.firstOrNull { it.id == inspectedTaskId }
   }
 
-  Column(
+  Box(
     modifier = modifier
       .fillMaxSize()
       .background(Color.Transparent)
       .statusBarsPadding()
+  ) {
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
       .verticalScroll(rememberScrollState())
       .padding(horizontal = 20.dp, vertical = 16.dp)
       .padding(bottom = 36.dp),
@@ -2320,22 +2338,23 @@ fun SettingsScreen(
                     if (onEditTask != null) {
                       Spacer(modifier = Modifier.width(8.dp))
                       Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = Color(0xFF1E293B).copy(alpha = 0.7f),
                         border = BorderStroke(1.dp, Color(0xFF334155)),
                         modifier = Modifier
+                          .size(32.dp)
                           .clickable { onEditTask(task) }
                           .testTag("overview_task_edit_${task.id}")
                       ) {
                         Box(
-                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                          modifier = Modifier.fillMaxSize(),
                           contentAlignment = Alignment.Center
                         ) {
                           Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Edit ${task.title}",
                             tint = Color(0xFF7DD3FC),
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(16.dp)
                           )
                         }
                       }
@@ -2345,20 +2364,26 @@ fun SettingsScreen(
                       Spacer(modifier = Modifier.width(6.dp))
                       if (isPaused) {
                         Surface(
-                          shape = RoundedCornerShape(8.dp),
+                          shape = RoundedCornerShape(10.dp),
                           color = Color(0xFFF59E0B).copy(alpha = 0.18f),
                           border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
                           modifier = Modifier
+                            .height(32.dp)
                             .testTag("overview_task_resume_${task.id}")
                             .clickable {
                               onResumeTask(task.id, isAnchorTask, task.slotNumber)
                             }
                         ) {
                           Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                           ) {
-                            Text("⏸️", fontSize = 10.sp)
+                            Icon(
+                              imageVector = Icons.Default.Pause,
+                              contentDescription = null,
+                              tint = Color(0xFFFBBF24),
+                              modifier = Modifier.size(14.dp)
+                            )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
                               text = "Resume",
@@ -2370,10 +2395,11 @@ fun SettingsScreen(
                         }
                       } else {
                         Surface(
-                          shape = RoundedCornerShape(8.dp),
+                          shape = RoundedCornerShape(10.dp),
                           color = Color(0xFF1E293B).copy(alpha = 0.7f),
                           border = BorderStroke(1.dp, Color(0xFF334155)),
                           modifier = Modifier
+                            .size(32.dp)
                             .testTag("overview_task_pause_${task.id}")
                             .clickable {
                               taskToPause = task
@@ -2382,12 +2408,14 @@ fun SettingsScreen(
                             }
                         ) {
                           Box(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                           ) {
-                            Text(
-                              text = "⏸️",
-                              fontSize = 11.sp
+                            Icon(
+                              imageVector = Icons.Default.Pause,
+                              contentDescription = "Pause ${task.title}",
+                              tint = Color(0xFFFBBF24),
+                              modifier = Modifier.size(16.dp)
                             )
                           }
                         }
@@ -2770,6 +2798,175 @@ fun SettingsScreen(
         onRateOccurrence?.invoke(occ, pct)
       },
       onDismiss = { showRatingCatchUpSheet = false }
+    )
+  }
+
+  if (hasPendingEdits) {
+    Box(
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .padding(top = 10.dp, end = 20.dp)
+    ) {
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFF0F172A).copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+        shadowElevation = 8.dp,
+        modifier = Modifier.testTag("pending_edits_header_controls")
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(0.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+        ) {
+          if (hasSmartAutoPlaceCandidate && onSmartAutoPlace != null) {
+            IconButton(
+              onClick = { onSmartAutoPlace {} },
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("pending_smart_auto_place_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = "Smart Auto-Place Alternative",
+                tint = WarningAmber
+              )
+            }
+          }
+          IconButton(
+            onClick = { showImpactDialog = true },
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("pending_impact_history_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.History,
+              contentDescription = "Review Schedule Impact",
+              tint = CyanAccent
+            )
+          }
+          IconButton(
+            onClick = { onCommitPendingEdits?.invoke() },
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("pending_commit_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.Check,
+              contentDescription = "Commit Schedule Edits",
+              tint = SuccessGreen
+            )
+          }
+          IconButton(
+            onClick = { onDiscardPendingEdits?.invoke() },
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("pending_discard_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.Close,
+              contentDescription = "Discard Schedule Edits",
+              tint = DangerRed
+            )
+          }
+        }
+      }
+    }
+  }
+  } // End root Box
+
+  if (showImpactDialog) {
+    AlertDialog(
+      onDismissRequest = { showImpactDialog = false },
+      title = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Default.History,
+            contentDescription = null,
+            tint = CyanAccent,
+            modifier = Modifier.size(22.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Schedule Impact Preview",
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            fontSize = 18.sp
+          )
+        }
+      },
+      text = {
+        if (pendingImpactDiff.isEmpty()) {
+          Text(
+            text = "No cascading timeline shifts detected.",
+            color = TextSecondary,
+            fontSize = 13.sp
+          )
+        } else {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(max = 320.dp)
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            for (impact in pendingImpactDiff) {
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF0F172A),
+                border = BorderStroke(1.dp, OneUiBorder)
+              ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                  Text(
+                    text = impact.title,
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                  Spacer(modifier = Modifier.height(2.dp))
+                  val impactStatusColor = when {
+                    impact.statusChange.startsWith("Deleted") -> DangerRed
+                    impact.statusChange.startsWith("Moved Day:") ||
+                      impact.statusChange.startsWith("Absorbed Twin") -> Color(0xFF38BDF8)
+                    impact.newStartMinute == null -> WarningAmber
+                    else -> CyanAccent
+                  }
+                  Text(
+                    text = impact.statusChange,
+                    color = impactStatusColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                  )
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showImpactDialog = false
+            onCommitPendingEdits?.invoke()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.Black),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("impact_dialog_apply_button")
+        ) {
+          Text("Apply", fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showImpactDialog = false },
+          modifier = Modifier.testTag("impact_dialog_close_button")
+        ) {
+          Text("Close", color = TextSecondary)
+        }
+      },
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.testTag("schedule_impact_dialog")
     )
   }
 }

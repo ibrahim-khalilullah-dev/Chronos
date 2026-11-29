@@ -1,11 +1,11 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 1.9 (`versionCode = 9`)  
+**Version:** 2.0 (`versionCode = 10`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
 **Architecture Pattern:** Clean Architecture + MVVM (Unidirectional Data Flow) + Reactive StateFlow + Mutex Concurrency  
-**Data Persistence:** SharedPreferences (Fast JSON serialization) + Android 7–16 4-State Smart-Diff SHA-256 Backup Vault (`Documents/Chronos/chronos_backup.json`) + Private Mirror + 24h/7d Locked Date-Scoped Ratings & Rolling 7d Snapshots + Auto-Delete Expiry Sweep  
+**Data Persistence:** SharedPreferences (Fast JSON serialization) + Play-Safe SAF (`OpenDocumentTree`) 4-State Smart-Diff SHA-256 Backup Vault (`chronos_backup.json` in user-selected `Documents/Chronos`) + Private Mirror + 24h/7d Locked Date-Scoped Ratings & Rolling 7d Snapshots + Auto-Delete Expiry Sweep  
 **Hardware & System APIs:** AlarmManager (Single-Earliest `setAlarmClock()` Promotion + `setExactAndAllowWhileIdle()` 7-day horizon), `goAsync()` BroadcastReceivers, NotificationManager (Silent Channel `chronos_automation_silent_channel`, Priority DND Filter & single-reused `AutomaticZenRule` labeling), Lazy Self-Releasing `TextToSpeech` + `RingtoneManager` (`AudioAttributes.USAGE_ALARM` / `AudioManager.STREAM_ALARM` + `MediaPlayer` fallback), Power/Volume-Key Voice Stop, PowerManager (`25s` Partial WakeLock cap), VibratorManager  
 **Privacy & Network:** 100% Offline, Zero Cloud Dependencies, Zero Analytics, No Hardcoded Secrets  
 
@@ -69,12 +69,12 @@
 |    - 4-state BackupSyncState + weeklyWorkloads + 2s toast + dateKey    |
 |                                                                        |
 |  Screens:                                                              |
-|    ├── TimelineScreen.kt        (Direct schedule rendering, Backup-first|
-|    │                             HomeOnboardingCard, Sacred Gold Fri    |
-|    │                             pill, 7d Ratings pill, Two-Phase Drop) |
-|    ├── AutomationCenterScreen.kt(Backup Vault -> DND -> Battery -> Alarm)|
+|    ├── TimelineScreen.kt        (Direct schedule rendering, SAF folder |
+|    │                             HomeOnboardingCard, Direct Swap, Hold |
+|    │                             & Park Shelf, Sacred Gold Fri, 7d)    |
+|    ├── AutomationCenterScreen.kt(SAF Backup Vault -> DND -> Battery)    |
 |    ├── SettingsScreen.kt        (24h Donut dial, 7d Ratings catch-up,   |
-|    │                             Voice Persona, All-Days Default chips) |
+|    │                             In-place pending bar, 32dp Edit/Pause)|
 |    ├── ConsoleTerminalScreen.kt (540dp Studio, collapsible v2 grammar, |
 |    │                             BasicTextField + task-based gutter)   |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
@@ -83,7 +83,7 @@
 |    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 DomainPalette cats)|
 |    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, 0m Anchor mode) |
 |    ├── RatingCatchUpBottomSheet.kt (7d All/Unrated snapshot catch-up)  |
-|    ├── ChronosArchitectureGuideSheet.kt (VOL. XV v1.9 Dispatches)      |
+|    ├── ChronosArchitectureGuideSheet.kt (VOL. XVI v2.0 Dispatches)     |
 |    └── OneUiCards.kt            (5-type card gradients, 24h/7d rating) |
 +-----------------------------------+------------------------------------+
                                     |
@@ -93,11 +93,11 @@
 |                                                                        |
 |  [ SchedulerEngine.kt ]                                                |
 |    - 7 Immutable Anchors + Slot 1 Reverse Sleep + Friday Jumu'ah       |
-|    - Slot 5 Elastic Buffer (15m floor, full alerts & 0-25m DND delay)  |
+|    - Slot 5 Elastic Buffer / 0m Point Alert (full alerts & DND delay)  |
 |    - O(N log N) Interval-Merging findAvailableGaps()                   |
 |    - Two-Tier Human-Level Solver & Largest-Remainder Water-Filling     |
 |    - Birth-Time & Birth-Duration Auto-Return (originalDurationMinutes) |
-|    - Fluid Twin Same-Gap Partner Exclusion + compactAndRescueSchedule()|
+|    - Smart Direct Swap + Fluid Twin Same-Gap Partner Exclusion         |
 |                                                                        |
 |  [ ConsoleParser.kt ]                                                  |
 |    - Pipe parser for ANCHOR, TWIN, and DYNAMIC (v2) directives         |
@@ -131,8 +131,8 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled R8-minified v1.9 release APK placed directly at the repository root (`versionCode = 9`, `versionName = "1.9"`).
-- **Key Specifications:** Distributed via GitHub Releases (`releases/latest/download/chronos.apk`) and raw GitHub CDN (`chronos.apk`), exempted from gitignore (`!chronos.apk`), enabling seamless in-place upgrades over v1.8.
+- **Purpose:** Compiled R8-minified v2.0 release APK placed directly at the repository root (`versionCode = 10`, `versionName = "2.0"`).
+- **Key Specifications:** Distributed via GitHub Releases (`releases/latest/download/chronos.apk`) and raw GitHub CDN (`chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
 
 #### `/build.gradle.kts`
 - **Purpose:** Top-level project Gradle build script.
@@ -181,9 +181,9 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 9 / `versionName`: `"1.9"`
+  - `versionCode`: 10 / `versionName`: `"2.0"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
-  - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`) for CI & in-place v1.8 upgrades.
+  - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`), with `enableV1Signing = true`, `enableV2Signing = true`, and `enableV3Signing = true` explicitly enabled.
   - `buildTypes.release`: Enables `isDebuggable = false`, `isMinifyEnabled = true`, and `isShrinkResources = true`.
   - **Dependency Pruning:** Unused plugins/SDKs (`firebase-*`, `room`, `retrofit`, `moshi`, `okhttp`, `accompanist`, `camera`, `datastore`, `navigation`, `play-services-location`, `ksp`, `google-services`) are disabled/commented out so zero unnecessary `ContentProvider` instances initialize at cold start or alarm wakeups on 4GB RAM devices.
 
@@ -225,8 +225,8 @@
 - **Purpose:** Central data repository managing active routines, persistence in `SharedPreferences`, 0m Task Auto-Delete expiry sweeps, and the Android 7–16 Uninstall-Proof SHA-256 Backup Vault.
 - **Key Responsibilities:**
   - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), 7d completed snapshots (`key_completed_occurrences_json`, excluded from SHA-256 sync-diff & `key_has_local_user_state`), rating baseline timestamp (`key_rating_system_baseline_millis`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`).
-  - Uninstall-Proof v2 SHA-256 Vault (`chronos_backup.json`): Atomically writes (temp write + `fsync` + rename) versioned v2 JSON envelopes with SHA-256 integrity checksums to public `Documents/Chronos/chronos_backup.json` and private `<filesDir>/Chronos/chronos_backup.json`, with legacy `chronos_vault.json` read fallback.
-  - Auto-Restore & Conflict Resolution: `checkAndAutoRestoreVault()` restores fresh installs automatically, and `checkBackupConflict()` surfaces external backup timestamps when local data diverges (`resolveBackupConflictRestore` / `resolveBackupConflictKeepLocal`).
+  - Play-Safe SAF v2 SHA-256 Vault (`chronos_backup.json`): Uses Android Storage Access Framework (`OpenDocumentTree`, persisted `key_backup_tree_uri`) to atomically sync versioned v2 JSON envelopes with SHA-256 integrity checksums to the user-selected folder (`Documents/Chronos/chronos_backup.json`) and private `<filesDir>/Chronos/chronos_backup.json`, with zero broad storage permissions (`READ_EXTERNAL_STORAGE`/`WRITE_EXTERNAL_STORAGE`/`MANAGE_EXTERNAL_STORAGE` removed).
+  - Auto-Restore, Trash Purge Parity & Conflict Resolution: `checkAndAutoRestoreVault()` restores fresh installs automatically without clobbering `KEY_HAS_LOCAL_USER_STATE` (even when all dynamic tasks are purged), `purgeTaskPermanently()` / `purgeAllDeletedTasks()` immediately flush private mirror state, and `checkBackupConflict()` surfaces external backup timestamps when local data diverges.
   - Auto-Delete, Trash & 24h/7d Locked Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`); `recordTaskRating()` enforces unlimited edits within 24h, single-rate locked writes in 24h–7d (`isLocked = true`), and 90-day analytics rollover; `backfillCompletedOccurrences()` + `recordTaskOccurrenceCompleted()` maintain rolling 7d snapshots gated by `createdAtMillis` and `KEY_RATING_SYSTEM_BASELINE_MILLIS`.
 
 ---
@@ -250,8 +250,8 @@
        - `tryCollectiveFairShareCompression()`: Pools window donors via Largest-Remainder Water-Filling (non-priority Tier-1 exhausted before High Priority Tier-2 donors).
        - `tryFlexToShrinkAndRelocate()`: Self-shrinks flexible tasks or shrinks-and-relocates movable neighbors within flex limits.
   - `compactAndRescueSchedule()`: Non-destructive timeline compaction + overflow rescue helper powering 1-tap `Compact` and `Auto-Fit` impact previews.
-  - `getInterAnchorWindowKey()` & `findActiveTwinPartnerWindow()`: Enforces **Fluid Twin Same-Gap Partner Exclusion** across scheduling, compaction, and cross-anchor vertical drags.
-  - `computeNetFreeGapMinutes(task, nextTask)`, `findEnclosingAnchorBounds()`, `computeHorizontalScrubBounds()`, `applyDragReposition()`, `applyVerticalDropReposition()`, `previewVerticalDrop()`, `computeScheduleImpactDiff()` (`ScheduleImpactItem`).
+  - `canDirectSwapTasks()`, `applyDirectSwapReposition()`, `VerticalDropTarget.SwapWithTask`: Smart Direct Swap exchanging two timed tasks cleanly (including High Priority cross-anchor swaps when capacity permits, while enforcing Twin Same-Gap Partner Exclusion).
+  - `computeNetFreeGapMinutes(task, nextTask)`, `findEnclosingAnchorBounds()`, `computeHorizontalScrubBounds()`, `applyDragReposition()`, `applyVerticalDropReposition()`, `previewVerticalDrop()`, `computeScheduleImpactDiff()` (`ScheduleImpactItem` with Hold/Park Shelf and Swap labeling).
 
 #### `ConsoleParser.kt`
 - **Purpose:** Grammatical bulk CLI interpreter converting plaintext monospace pipe scripts into strongly typed `RoutineTask` collections.
@@ -294,33 +294,33 @@
 ### UI Layer (`app/src/main/java/com/example/ui/`)
 
 #### `MainActivity.kt`
-- **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, drag preview wiring, and hardware Volume Up/Down voice stop (`dispatchKeyEvent` checks `AutomationManager.stopActivePreviewVoiceIfPlaying()` and active `RoutineAutomationService.ACTION_STOP_VOICE_ONLY`).
+- **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, SAF `OpenDocumentTree` backup folder picker + Backup Conflict AlertDialog, One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, Hold/Park Shelf & Engine pending controls wiring, and hardware Volume Up/Down voice stop.
 
 #### `RoutineViewModel.kt`
-- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & `Compact`/`Auto-Fit` preview state (`_pendingDraftTasks`, `pendingImpactDiff`), Fluid Twin absorption, and full Slot 5 hardware persistence.
+- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), in-place Engine edits & immediate Trash commits (`commitImmediately`), hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
 
 #### `OneUiCards.kt` (`ui/components/`)
 - **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`).
-- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), and avoids `animateContentSize()` on card roots for glitch-free drag animations.
+- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), midnight `24:00` (`end < 1440`) wrap-aware completion evaluation, and glitch-free drag animations.
 
 #### `TaskModalBottomSheet.kt` & `AnchorEditBottomSheet.kt` (`ui/components/`)
 - **Purpose:** Unified Obsidian Studio sheets for creating and editing Single Dynamic Tasks, Fluid Twin pairs, and all 7 Circadian Anchors (including Slot 3 Friday Jumu'ah Dual Mode).
-- **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true` (`test_voice_button_volume_slider`, `session_1_test_voice_button_volume_slider`, `session_2_test_voice_button_volume_slider`, `test_friday_voice_button_volume_slider`), strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext` (`com.google.android.tts` fallback + active modal Volume-key interception), `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
+- **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
 
 #### `ChronosArchitectureGuideSheet.kt` (`ui/components/`)
-- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XV (`v1.9`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches (including Sacred Friday highlight, Backup-first setup, and 24h/7d Locked Focus Ratings).
+- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVI (`v2.0`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches.
 
 #### `RatingCatchUpBottomSheet.kt` (`ui/components/`)
 - **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with `All`/`Unrated` filter chips and embedded `TaskCompletionRatingBar` (`resolveRatingWindowState`).
 
 #### `TimelineScreen.kt` (`ui/screens/`)
-- **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Backup → DND → Battery `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, corner stopwatch net free-gap pills (`free_gap_indicator_${task.id}`), Single `Canvas` quick-jump / time cursor visuals, and outer-container `PointerEventPass.Initial` drag scheduling.
+- **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Play-safe SAF `"Select Backup Folder"` `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, Direct Swap center 40% card hover target, Top Drag-to-Hold drop zone + Holding Tray + Parked Commit Guard dialog, corner stopwatch net free-gap pills, and outer-container `PointerEventPass.Initial` drag scheduling.
 
 #### `SettingsScreen.kt` (`ui/screens/`)
-- **Features:** 24-Hour Circadian Donut Dial (`Canvas`), `⭐ 7d Ratings` catch-up pill inside `Circadian Distribution`, collapsible **Voice Persona Studio** (`12` offline BN/EN profiles with `STREAM_ALARM` previews & custom BN/EN test field), **3-Mode Task Pause & Vacation Engine**, and **Quantified Self 90-day Analytics**.
+- **Features:** 24-Hour Circadian Donut Dial (`Canvas`), `⭐ 7d Ratings` catch-up pill inside `Circadian Distribution`, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine** with uniform `32.dp` Edit/Pause/Resume controls, in-place floating `pending_edits_header_controls` + `ScheduleImpactDialog`, and **Quantified Self 90-day Analytics**.
 
 #### `ConsoleTerminalScreen.kt`, `AutomationCenterScreen.kt`, `TrashBinScreen.kt` (`ui/screens/`)
-- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, ghost autocomplete & clean headerless backup; Backup-first Automation Center (`Backup Vault → DND Policy → Deep Sleep Whitelist → Exact Alarm`); 30-day soft-delete Trash Bin.
+- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, `DndDelay` TWIN syntax hint, ghost autocomplete & clean headerless backup; Play-safe SAF Backup-first Automation Center (`Select Backup Folder → DND Policy → Deep Sleep Whitelist → Exact Alarm`); 30-day soft-delete Trash Bin.
 
 #### `Color.kt`, `Theme.kt`, `Type.kt` (`ui/theme/`)
 - **Purpose:** Centralized Material Design 3 and Samsung One UI 8.5 theme definition with AMOLED Obsidian palette (`#0B0E14`).
@@ -370,7 +370,7 @@ Manual drag confirmation updates `startTimeMinute` and `originalStartTimeMinute`
 ## 4. PERSISTENCE & OFFLINE VAULT PROTOCOL
 
 1. **Active Storage:** Android `SharedPreferences` (`chronos_routine_prefs`) stores serialized JSON arrays (`originalStartTimeMinute`, `originalDurationMinutes`, `isAutoDeleteEnabled`, `autoDeleteDays`, `autoDeleteExpiresAtMillis`).
-2. **Uninstall-Proof SHA-256 Backup Vault:** Mutations atomically update `Documents/Chronos/chronos_backup.json` and private `<filesDir>/Chronos/chronos_backup.json` using v2 SHA-256 verified envelopes (with legacy `chronos_vault.json` fallback).
+2. **Play-Safe SAF SHA-256 Backup Vault:** Mutations sync cleanly to private `<filesDir>/Chronos/chronos_backup.json` and, upon user folder selection via `OpenDocumentTree` (`key_backup_tree_uri`), atomically update `chronos_backup.json` in the chosen folder using v2 SHA-256 verified envelopes.
 3. **Zero-Click Reinstallation Recovery & Conflict Check:** `checkAndAutoRestoreVault()` restores fresh installs automatically, while `checkBackupConflict()` detects newer external backups when local state already exists.
 4. **Data Retention Policies:** 0m reminders with Task Auto-Delete softly move to Trash upon expiry; Trash items auto-purge after 30 days; rating history rolls over at 90 days.
 

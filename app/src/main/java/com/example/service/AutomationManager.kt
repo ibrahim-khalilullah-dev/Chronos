@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.service.notification.Condition
 import android.speech.tts.TextToSpeech
@@ -564,48 +565,37 @@ object AutomationManager {
   }
 
   fun hasBackupStoragePermission(context: Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      try {
-        Environment.isExternalStorageManager()
-      } catch (_: Throwable) {
-        false
+    return try {
+      val prefs = context.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+      val rawUri = prefs.getString("key_backup_tree_uri", null)?.takeIf { it.isNotBlank() }
+        ?: return false
+      val treeUri = Uri.parse(rawUri)
+      val hasPersistedGrant = context.contentResolver.persistedUriPermissions.any {
+        it.uri == treeUri && it.isReadPermission && it.isWritePermission
       }
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      val readGranted = context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
-        PackageManager.PERMISSION_GRANTED
-      val writeGranted = context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-        PackageManager.PERMISSION_GRANTED
-      readGranted && writeGranted
-    } else {
+      if (!hasPersistedGrant) return false
+      val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+      val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+      val cursor = context.contentResolver.query(
+        docUri,
+        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+        null,
+        null,
+        null
+      )
+      if (cursor != null) {
+        cursor.use {
+          if (!it.moveToFirst()) return false
+        }
+      }
       true
+    } catch (_: Throwable) {
+      false
     }
   }
 
   fun openBackupStorageSettings(context: Context) {
-    try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-          data = Uri.parse("package:${context.packageName}")
-          flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        context.startActivity(intent)
-      } else {
-        openAppDetailsSettings(context)
-      }
-    } catch (_: Exception) {
-      try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-          }
-          context.startActivity(fallback)
-        } else {
-          openAppDetailsSettings(context)
-        }
-      } catch (_: Exception) {
-        openAppDetailsSettings(context)
-      }
-    }
+    openAppDetailsSettings(context)
   }
 
   private fun openAppDetailsSettings(context: Context) {
@@ -746,7 +736,7 @@ object AutomationManager {
         editor.commit()
         val ruleLabel = buildDndRuleDescription(taskTitle, startTimeLabel, endTimeLabel)
         val zenApplied = applyOrUpdateChronosZenRule(context, nm, prefs, enabled = true, ruleLabel = ruleLabel)
-        if (!zenApplied) {
+        if (!zenApplied || nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
           nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         }
       } else {
