@@ -3265,4 +3265,100 @@ class ExampleRobolectricTest {
       repo.getPrivateMirrorFile().delete()
     }
   }
+
+  @Test
+  fun `fresh install backfillCompletedOccurrences returns empty history without dummy data`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("fresh_no_dummy_")
+    val repo = RoutineRepository(app, tempPubBackup)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val now = System.currentTimeMillis()
+      val backfilled = repo.backfillCompletedOccurrences(nowMillis = now)
+      assertTrue("Fresh install must produce zero backfilled occurrences", backfilled.isEmpty())
+      assertTrue(repo.getCompletedOccurrences7d(now).isEmpty())
+      assertTrue(repo.getCompletedOccurrences90d(now).isEmpty())
+
+      val baseline = repo.getOrInitRatingSystemBaselineMillis(now)
+      val summaries = com.example.ui.computeAnalyticsSummaries(
+        ratingHistory = repo.getTaskRatingHistory(),
+        occurrences90d = repo.getCompletedOccurrences90d(now),
+        baselineMillis = baseline,
+        nowMillis = now
+      )
+      for (range in listOf(
+        com.example.ui.screens.AnalyticsTimeRange.WEEK,
+        com.example.ui.screens.AnalyticsTimeRange.MONTH,
+        com.example.ui.screens.AnalyticsTimeRange.THREE_MONTHS
+      )) {
+        val summary = summaries[range]!!
+        assertEquals(0, summary.totalLoggedMinutes)
+        assertEquals(0, summary.totalSessionsCount)
+      }
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `deleteBackupDataOnly removes backup files without auto rebackup and optionally clears local cache`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
+    val dndPrefs = app.getSharedPreferences("chronos_dnd_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    dndPrefs.edit().clear().commit()
+    grantTestSafBackupTree(app)
+    val tempPubBackup = newTempPublicBackupFile("del_bkp_")
+    val repo = RoutineRepository(app, tempPubBackup)
+    val cacheDummy = java.io.File(app.cacheDir, "chronos_test_cache.tmp").apply { writeText("cached") }
+
+    try {
+      val task = RoutineTask(
+        id = "keep_dyn_1",
+        title = "Preserved Focus",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 540,
+        durationMinutes = 45,
+        selectedDays = RoutineDay.allDays()
+      )
+      repo.saveDynamicTasks(listOf(task))
+      assertTrue(repo.writePublicBackupNow())
+      assertTrue(repo.persistPrivateMirrorNow())
+      assertTrue(tempPubBackup.exists())
+      assertTrue(repo.getPrivateMirrorFile().exists())
+
+      // Mode 1: Backup-only delete preserves active dynamic tasks & cache, removes backup & SAF link
+      assertTrue(repo.deleteBackupDataOnly(clearCacheAndLocalData = false))
+      assertFalse(tempPubBackup.exists())
+      assertFalse(repo.getPrivateMirrorFile().exists())
+      assertFalse(repo.hasPublicBackup())
+      assertNull(repo.getBackupTreeUri())
+      assertTrue(repo.isHomeBackupSkipped())
+      assertTrue(cacheDummy.exists())
+      assertEquals(1, repo.getDynamicTasks().size)
+
+      // Mode 2: Force delete clears cache, chronos_dnd_prefs, and local routine prefs too
+      grantTestSafBackupTree(app)
+      assertTrue(repo.writePublicBackupNow())
+      assertTrue(repo.persistPrivateMirrorNow())
+      dndPrefs.edit().putString("active_owner_task_id", "keep_dyn_1").commit()
+
+      assertTrue(repo.deleteBackupDataOnly(clearCacheAndLocalData = true))
+      assertFalse(tempPubBackup.exists())
+      assertFalse(repo.getPrivateMirrorFile().exists())
+      assertFalse(cacheDummy.exists())
+      assertTrue(dndPrefs.all.isEmpty())
+      assertTrue(repo.getDynamicTasks().isEmpty())
+      assertTrue(repo.isHomeBackupSkipped())
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+      cacheDummy.delete()
+    }
+  }
 }

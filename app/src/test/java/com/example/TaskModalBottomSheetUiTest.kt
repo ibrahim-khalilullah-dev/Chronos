@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -27,6 +28,7 @@ import com.example.service.AutomationManager
 import com.example.ui.components.TaskModalBottomSheet
 import com.example.ui.screens.SettingsScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,7 +151,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `settings screen renders collapsible voice dropdown with filters, test input, and confirmation dialog`() {
+  fun `settings screen renders redesigned voice persona studio without category filter pills`() {
     var selectedPreset = "natural_female"
 
     composeTestRule.setContent {
@@ -169,22 +171,21 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("voice_dropdown_trigger").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    // Scroll outer vertical Column past the horizontalScroll category Row
-    composeTestRule.onNodeWithTag("voice_preset_natural_female").performScrollTo().assertIsDisplayed()
+    // No category filter pills exist in v2.3 Voice Persona Studio
+    composeTestRule.onNodeWithTag("voice_category_all").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("voice_category_female").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("voice_category_youth").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("voice_category_male").assertDoesNotExist()
+
+    // Test input + Install Natural Voices pill are displayed
     composeTestRule.onNodeWithTag("voice_persona_test_input").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_category_all").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_category_female").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_category_youth").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_category_male").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("install_natural_voices_pill").performScrollTo().assertIsDisplayed()
+    // Bring the entire 310dp NestedScrollListBox inside the 470dp outer viewport before scrolling inside it
+    composeTestRule.onNodeWithTag("settings_trash_bin_card").performScrollTo()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("voice_preset_natural_female").performScrollTo().assertIsDisplayed()
 
-    // Filter by Youth 10-15y and verify youth voices appear while male voices filter out
-    composeTestRule.onNodeWithTag("voice_category_youth").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("voice_preset_teen_girl").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_preset_teen_boy").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("voice_preset_deep_male").assertDoesNotExist()
-
-    // Switch back to Male & Studio and verify clicking deep_male opens confirmation dialog
-    composeTestRule.onNodeWithTag("voice_category_male").performScrollTo().performClick()
+    // Scroll inside bounded NestedScrollListBox to deep_male and open confirmation dialog
     composeTestRule.onNodeWithTag("voice_preset_deep_male").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("voice_confirm_dialog").assertIsDisplayed()
 
@@ -1278,11 +1279,13 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("overview_type_paused").assertDoesNotExist()
-    // Anchors and the resumed task are visible again because filter auto-reset to "all"
-    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performScrollTo().performClick()
+    // Anchors and the resumed task are visible again because filter auto-reset to "all" (Expand All removed in v2.3)
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").assertDoesNotExist()
+    // Ensure the expanded 600dp overview card top rows sit inside the 470dp Robolectric viewport
+    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_1").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_3").performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -1761,16 +1764,13 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // Overview box (>6 tasks) exposes toggle_overview_box_expand
-    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Collapse").assertIsDisplayed()
+    // Expand All buttons are removed in v2.3 even when >6 tasks & >5 categories exist
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").assertDoesNotExist()
 
-    // Switch to PROGRESS_BARS (>5 categories) -> shows toggle_category_box_expand & Free Inter-Task Buffer in DAY mode
+    // Switch to PROGRESS_BARS -> Free Inter-Task Buffer shown in DAY mode, no toggle_category_box_expand
     composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("toggle_category_box_expand").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("toggle_category_box_expand").assertDoesNotExist()
     composeTestRule.onNodeWithText("Free Inter-Task Buffer").performScrollTo().assertIsDisplayed()
 
     // Switch to THREE_MONTHS -> hides Free Inter-Task Buffer and shows Pro 2x2 grid + trajectory + highlights
@@ -1903,6 +1903,83 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("toggle_category_box_expand").assertDoesNotExist()
+  }
+
+  @Test
+  fun `settingsScreen bottom delete backup button enforces 5 second countdown and passes cache flag`() {
+    var deletedCalled = false
+    var capturedClearCache = false
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          onDeleteBackup = { clearCache ->
+            deletedCalled = true
+            capturedClearCache = clearCache
+          }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("delete_backup_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Removes stored backup only • Keeps routines").assertIsDisplayed()
+    // Outer card is intentionally non-clickable so scrolling never accidentally opens delete confirmation
+    composeTestRule.onNodeWithTag("delete_backup_card").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("delete_backup_confirm_dialog").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("delete_backup_button").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("delete_backup_confirm_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("delete_backup_confirm_button").assertIsNotEnabled()
+    composeTestRule.onNodeWithText("Delete (5s)").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("delete_backup_clear_cache_checkbox").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.mainClock.advanceTimeBy(5_500L)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Confirm Delete").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("delete_backup_confirm_button").assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(deletedCalled)
+    assertTrue(capturedClearCache)
+    composeTestRule.onNodeWithTag("delete_backup_confirm_dialog").assertDoesNotExist()
+  }
+
+  @Test
+  fun `forceDeleteShortcutDialog enforces 5 second countdown and passes force clear flag`() {
+    var confirmedForceClear: Boolean? = null
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ForceDeleteShortcutDialog(
+          onConfirmUninstall = { confirmedForceClear = it },
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("force_delete_shortcut_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("force_delete_confirm_button").assertIsNotEnabled()
+    composeTestRule.onNodeWithText("Uninstall (5s)").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("force_delete_checkbox").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.mainClock.advanceTimeBy(5_500L)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Uninstall").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("force_delete_confirm_button").assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(true, confirmedForceClear)
   }
 }
 

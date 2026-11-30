@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
@@ -49,27 +50,41 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -92,6 +107,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -358,20 +374,20 @@ fun SettingsScreen(
   onCommitPendingEdits: (() -> Unit)? = null,
   onDiscardPendingEdits: (() -> Unit)? = null,
   analyticsSummaries: Map<AnalyticsTimeRange, RangeAnalyticsSummary> = emptyMap(),
+  onDeleteBackup: (clearCacheAndLocalData: Boolean) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   // Expanded category in PROGRESS_BARS view
   var expandedCategoryId by remember { mutableStateOf<String?>(null) }
   var showRatingCatchUpSheet by remember { mutableStateOf(false) }
   var showImpactDialog by remember { mutableStateOf(false) }
+  var showDeleteBackupDialog by remember { mutableStateOf(false) }
 
   // Analytics State
   var selectedRange by remember { mutableStateOf(AnalyticsTimeRange.DAY) }
   var viewMode by remember { mutableStateOf(AnalyticsViewMode.DONUT_CHART) }
   var inspectedTaskId by remember { mutableStateOf<String?>(null) }
   var inspectedCategoryId by remember { mutableStateOf<String?>(null) }
-  var isCategoryBoxExpanded by remember { mutableStateOf(false) }
-  var isOverviewBoxExpanded by remember { mutableStateOf(false) }
   val categoryListScrollState = rememberScrollState()
   val overviewListScrollState = rememberScrollState()
 
@@ -613,8 +629,7 @@ fun SettingsScreen(
     modifier = Modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = 20.dp, vertical = 16.dp)
-      .padding(bottom = 36.dp),
+      .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     // ==============================================================
@@ -1478,34 +1493,10 @@ fun SettingsScreen(
                 )
               }
             } else {
-              if (categoryAggregates.size > 5) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.End
-                ) {
-                  Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF161B26),
-                    border = BorderStroke(1.dp, Color(0xFF283548)),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(10.dp))
-                      .clickable { isCategoryBoxExpanded = !isCategoryBoxExpanded }
-                      .testTag("toggle_category_box_expand")
-                  ) {
-                    Text(
-                      text = if (isCategoryBoxExpanded) "Collapse Categories" else "Show All (${categoryAggregates.size})",
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = Color(0xFF67E8F9),
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                  }
-                }
-              }
               NestedScrollListBox(
                 scrollState = categoryListScrollState,
                 maxHeight = 460.dp,
-                isExpanded = isCategoryBoxExpanded,
+                isExpanded = false,
                 scrimColor = Color(0xFF121620),
                 modifier = Modifier.fillMaxWidth()
               ) {
@@ -2160,8 +2151,8 @@ fun SettingsScreen(
     var isVoiceDropdownExpanded by remember { mutableStateOf(false) }
     var personaTtsRequested by remember { mutableStateOf(false) }
     var customTestText by remember { mutableStateOf("") }
-    var selectedVoiceCategory by remember { mutableStateOf("all") }
     var pendingConfirmPreset by remember { mutableStateOf<AutomationManager.VoicePreset?>(null) }
+    val voiceListScrollState = rememberScrollState()
 
     val activePreset = remember(selectedVoicePresetId) {
       AutomationManager.getVoicePreset(selectedVoicePresetId)
@@ -2366,7 +2357,7 @@ fun SettingsScreen(
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = "${activePreset.emoji} ${activePreset.label} • Active",
+                text = "${activePreset.label} • Active",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFF38BDF8),
@@ -2397,8 +2388,8 @@ fun SettingsScreen(
 
         AnimatedVisibility(visible = isVoiceDropdownExpanded) {
           Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 1. Custom Test Input Field
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            // 1. Custom Test Input Field + Install Natural Voices Pill
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -2456,206 +2447,230 @@ fun SettingsScreen(
                 color = TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp)
               )
-            }
-
-            // 2. Category Filter Pills
-            val categoryOptions = listOf(
-              "all" to "All (${AutomationManager.VOICE_PRESETS.size})",
-              "female" to "Female (${AutomationManager.VOICE_PRESETS.count { it.category == "female" }})",
-              "youth" to "Youth 10–15y (${AutomationManager.VOICE_PRESETS.count { it.category == "youth" }})",
-              "male" to "Male & Studio (${AutomationManager.VOICE_PRESETS.count { it.category == "male" }})"
-            )
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              categoryOptions.forEach { (catId, catLabel) ->
-                val isCatSelected = selectedVoiceCategory == catId
-                Box(
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start
+              ) {
+                Surface(
+                  shape = CircleShape,
+                  color = Color(0xFF0E1B2E),
+                  border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f)),
                   modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isCatSelected) Color(0xFF1E3A5F) else Color(0xFF070B13))
-                    .border(
-                      width = 1.dp,
-                      color = if (isCatSelected) Color(0xFF38BDF8).copy(alpha = 0.7f) else Color(0xFF1E2B42),
-                      shape = RoundedCornerShape(10.dp)
-                    )
-                    .clickable { selectedVoiceCategory = catId }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("voice_category_$catId")
+                    .clip(CircleShape)
+                    .clickable {
+                      try {
+                        appContext.startActivity(
+                          Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                          }
+                        )
+                      } catch (_: Exception) {
+                        try {
+                          appContext.startActivity(
+                            Intent("com.android.settings.TTS_SETTINGS").apply {
+                              flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                          )
+                        } catch (_: Exception) {}
+                      }
+                    }
+                    .testTag("install_natural_voices_pill")
                 ) {
-                  Text(
-                    text = catLabel,
-                    fontSize = 11.sp,
-                    fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isCatSelected) Color(0xFF38BDF8) else TextSecondary,
-                    maxLines = 1
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Download,
+                      contentDescription = null,
+                      tint = Color(0xFF38BDF8),
+                      modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                      text = "Install Natural Voices",
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = Color(0xFF7DD3FC)
+                    )
+                  }
                 }
               }
             }
 
-            // 3. Filtered Voice Preset Rows
-            val filteredPresets = remember(selectedVoiceCategory) {
-              if (selectedVoiceCategory == "all") AutomationManager.VOICE_PRESETS
-              else AutomationManager.VOICE_PRESETS.filter { it.category == selectedVoiceCategory }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              filteredPresets.forEach { preset ->
-                val isSelected = selectedVoicePresetId == preset.id
-                val isPlaying = playingPresetId == preset.id
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (isSelected) Color(0xFF132035) else Color(0xFF070B13))
-                    .border(
-                      width = 1.dp,
-                      color = if (isSelected) Color(0xFF38BDF8).copy(alpha = 0.7f) else Color(0xFF1A2538),
-                      shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable {
-                      if (preset.id != selectedVoicePresetId) {
-                        pendingConfirmPreset = preset
-                      }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("voice_preset_${preset.id}"),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            // 2. Bounded Scrollable Voice Preset List (No Filter Pills, No Expand All)
+            NestedScrollListBox(
+              scrollState = voiceListScrollState,
+              maxHeight = 310.dp,
+              isExpanded = false,
+              scrimColor = Color(0xFF0A0E18),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AutomationManager.VOICE_PRESETS.forEach { preset ->
+                  val isSelected = selectedVoicePresetId == preset.id
+                  val isPlaying = playingPresetId == preset.id
+                  val (presetIcon, presetAccent) = voicePresetVectorMeta(preset.id)
                   Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Box(
-                      modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(
-                          if (isSelected) Color(0xFF38BDF8).copy(alpha = 0.16f) else Color(0xFF111827)
-                        ),
-                      contentAlignment = Alignment.Center
-                    ) {
-                      Text(text = preset.emoji, fontSize = 16.sp)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                      ) {
-                        Text(
-                          text = preset.label,
-                          fontSize = 13.5.sp,
-                          fontWeight = FontWeight.Bold,
-                          color = if (isSelected) Color(0xFFF8FAFC) else TextPrimary,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isSelected) {
-                          Row(
-                            modifier = Modifier
-                              .clip(RoundedCornerShape(6.dp))
-                              .background(Color(0xFF38BDF8).copy(alpha = 0.18f))
-                              .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                          ) {
-                            Icon(
-                              imageVector = Icons.Default.Check,
-                              contentDescription = "Selected",
-                              tint = Color(0xFF38BDF8),
-                              modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                              text = "ACTIVE",
-                              fontSize = 9.sp,
-                              fontWeight = FontWeight.ExtraBold,
-                              color = Color(0xFF38BDF8)
-                            )
-                          }
-                        }
-                      }
-                      Text(
-                        text = preset.description,
-                        fontSize = 11.sp,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                    }
-                  }
-
-                  Spacer(modifier = Modifier.width(8.dp))
-
-                  Box(
                     modifier = Modifier
-                      .size(36.dp)
-                      .clip(CircleShape)
-                      .background(
-                        if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.2f)
-                        else Color(0xFF162236)
-                      )
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(16.dp))
+                      .background(if (isSelected) Color(0xFF132035) else Color(0xFF070B13))
                       .border(
-                        1.dp,
-                        if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.7f) else Color(0xFF283A57),
-                        CircleShape
+                        width = 1.dp,
+                        color = if (isSelected) Color(0xFF38BDF8).copy(alpha = 0.7f) else Color(0xFF1A2538),
+                        shape = RoundedCornerShape(16.dp)
                       )
                       .clickable {
-                        if (isPlaying) {
-                          stopPersonaPreview()
-                        } else if (!personaTtsRequested || personaTts == null || !isPersonaTtsReady) {
-                          pendingPreviewPresetId = preset.id
-                          personaTtsRequested = true
-                        } else {
-                          val textToSpeak = customTestText.trim().ifBlank { preset.defaultSampleText }
-                          val needsBengali = AutomationManager.containsBengali(textToSpeak)
-                          if (needsBengali &&
-                            !AutomationManager.isBengaliTtsAvailable(personaTts) &&
-                            !triedPersonaGoogleFallback &&
-                            AutomationManager.hasGoogleTtsEngine(appContext)
-                          ) {
-                            triedPersonaGoogleFallback = true
-                            pendingPreviewPresetId = preset.id
-                            try {
-                              personaTts?.shutdown()
-                            } catch (_: Exception) {}
-                            try {
-                              var googleEngine: TextToSpeech? = null
-                              googleEngine = TextToSpeech(appContext, { gStatus ->
-                                if (gStatus == TextToSpeech.SUCCESS) {
-                                  isPersonaTtsReady = true
-                                  personaTts = googleEngine
-                                  AutomationManager.configureAlarmTtsAttributes(googleEngine)
-                                  attachPersonaTtsListener(googleEngine)
-                                  val queued = pendingPreviewPresetId
-                                  if (queued != null) {
-                                    pendingPreviewPresetId = null
-                                    speakVoicePresetSample(googleEngine, AutomationManager.getVoicePreset(queued))
-                                  }
-                                }
-                              }, "com.google.android.tts")
-                              personaTts = googleEngine
-                            } catch (_: Exception) {}
-                          } else {
-                            speakVoicePresetSample(personaTts, preset)
-                          }
+                        if (preset.id != selectedVoicePresetId) {
+                          pendingConfirmPreset = preset
                         }
                       }
-                      .testTag("voice_preset_preview_${preset.id}"),
-                    contentAlignment = Alignment.Center
+                      .padding(horizontal = 12.dp, vertical = 10.dp)
+                      .testTag("voice_preset_${preset.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                   ) {
-                    Icon(
-                      imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                      contentDescription = if (isPlaying) "Stop preview" else "Preview ${preset.label}",
-                      tint = if (isPlaying) Color(0xFFFCA5A5) else Color(0xFF38BDF8),
-                      modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                      modifier = Modifier.weight(1f),
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(36.dp)
+                          .clip(CircleShape)
+                          .background(
+                            presetAccent.copy(alpha = if (isSelected) 0.22f else 0.12f)
+                          )
+                          .border(
+                            width = 1.dp,
+                            color = presetAccent.copy(alpha = if (isSelected) 0.55f else 0.28f),
+                            shape = CircleShape
+                          ),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = presetIcon,
+                          contentDescription = null,
+                          tint = presetAccent,
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                          Text(
+                            text = preset.label,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) Color(0xFFF8FAFC) else TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                          )
+                          if (isSelected) {
+                            Row(
+                              modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF38BDF8).copy(alpha = 0.18f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                              Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(11.dp)
+                              )
+                              Text(
+                                text = "ACTIVE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF38BDF8)
+                              )
+                            }
+                          }
+                        }
+                        Text(
+                          text = preset.description,
+                          fontSize = 11.sp,
+                          color = TextSecondary,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                      }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                      modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                          if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.2f)
+                          else Color(0xFF162236)
+                        )
+                        .border(
+                          1.dp,
+                          if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.7f) else Color(0xFF283A57),
+                          CircleShape
+                        )
+                        .clickable {
+                          if (isPlaying) {
+                            stopPersonaPreview()
+                          } else if (!personaTtsRequested || personaTts == null || !isPersonaTtsReady) {
+                            pendingPreviewPresetId = preset.id
+                            personaTtsRequested = true
+                          } else {
+                            val textToSpeak = customTestText.trim().ifBlank { preset.defaultSampleText }
+                            val needsBengali = AutomationManager.containsBengali(textToSpeak)
+                            if (needsBengali &&
+                              !AutomationManager.isBengaliTtsAvailable(personaTts) &&
+                              !triedPersonaGoogleFallback &&
+                              AutomationManager.hasGoogleTtsEngine(appContext)
+                            ) {
+                              triedPersonaGoogleFallback = true
+                              pendingPreviewPresetId = preset.id
+                              try {
+                                personaTts?.shutdown()
+                              } catch (_: Exception) {}
+                              try {
+                                var googleEngine: TextToSpeech? = null
+                                googleEngine = TextToSpeech(appContext, { gStatus ->
+                                  if (gStatus == TextToSpeech.SUCCESS) {
+                                    isPersonaTtsReady = true
+                                    personaTts = googleEngine
+                                    AutomationManager.configureAlarmTtsAttributes(googleEngine)
+                                    attachPersonaTtsListener(googleEngine)
+                                    val queued = pendingPreviewPresetId
+                                    if (queued != null) {
+                                      pendingPreviewPresetId = null
+                                      speakVoicePresetSample(googleEngine, AutomationManager.getVoicePreset(queued))
+                                    }
+                                  }
+                                }, "com.google.android.tts")
+                                personaTts = googleEngine
+                              } catch (_: Exception) {}
+                            } else {
+                              speakVoicePresetSample(personaTts, preset)
+                            }
+                          }
+                        }
+                        .testTag("voice_preset_preview_${preset.id}"),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Stop preview" else "Preview ${preset.label}",
+                        tint = if (isPlaying) Color(0xFFFCA5A5) else Color(0xFF38BDF8),
+                        modifier = Modifier.size(18.dp)
+                      )
+                    }
                   }
                 }
               }
@@ -2681,7 +2696,7 @@ fun SettingsScreen(
         },
         text = {
           Text(
-            text = "Set “${presetToConfirm.emoji} ${presetToConfirm.label}” as the active voice for all routine alerts and previews (Bengali & English)?",
+            text = "Set “${presetToConfirm.label}” as the active voice for all routine alerts and previews (Bengali & English)?",
             fontSize = 13.5.sp,
             lineHeight = 19.sp
           )
@@ -2819,26 +2834,6 @@ fun SettingsScreen(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          if (filteredOverviewTasks.size > 6) {
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = Color(0xFF161B26),
-              border = BorderStroke(1.dp, Color(0xFF283548)),
-              modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { isOverviewBoxExpanded = !isOverviewBoxExpanded }
-                .testTag("toggle_overview_box_expand")
-            ) {
-              Text(
-                text = if (isOverviewBoxExpanded) "Collapse" else "Expand All (${filteredOverviewTasks.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF67E8F9),
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-              )
-            }
-          }
-
         Box {
           Surface(
             shape = RoundedCornerShape(10.dp),
@@ -2994,7 +2989,7 @@ fun SettingsScreen(
           NestedScrollListBox(
             scrollState = overviewListScrollState,
             maxHeight = 600.dp,
-            isExpanded = isOverviewBoxExpanded,
+            isExpanded = false,
             scrimColor = Color(0xFF121620),
             modifier = Modifier.fillMaxWidth()
           ) {
@@ -3242,7 +3237,75 @@ fun SettingsScreen(
       }
     }
 
-    Spacer(modifier = Modifier.height(24.dp))
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(22.dp))
+        .border(BorderStroke(1.dp, DangerRed.copy(alpha = 0.24f)), RoundedCornerShape(22.dp))
+        .testTag("delete_backup_card"),
+      color = Color(0xFF121620),
+      shape = RoundedCornerShape(22.dp)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Box(
+          modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(DangerRed.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Filled.DeleteOutline,
+            contentDescription = null,
+            tint = DangerRed,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Delete Backup",
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
+          )
+          Text(
+            text = "Removes stored backup only • Keeps routines",
+            fontSize = 11.sp,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Surface(
+          onClick = { showDeleteBackupDialog = true },
+          shape = CircleShape,
+          color = DangerRed.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
+          modifier = Modifier
+            .heightIn(min = 36.dp)
+            .testTag("delete_backup_button")
+        ) {
+          Text(
+            text = "Delete",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFCA5A5),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+          )
+        }
+      }
+    }
   }
 
   // Task Pause Configuration Bottom Sheet
@@ -3688,6 +3751,125 @@ fun SettingsScreen(
       modifier = Modifier.testTag("schedule_impact_dialog")
     )
   }
+
+  if (showDeleteBackupDialog) {
+    var remainingSeconds by remember { mutableIntStateOf(5) }
+    var clearCacheAndData by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+      while (remainingSeconds > 0) {
+        kotlinx.coroutines.delay(1000L)
+        remainingSeconds -= 1
+      }
+    }
+
+    AlertDialog(
+      onDismissRequest = { showDeleteBackupDialog = false },
+      modifier = Modifier.testTag("delete_backup_confirm_dialog"),
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      title = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Filled.DeleteOutline,
+            contentDescription = null,
+            tint = DangerRed,
+            modifier = Modifier.size(22.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Delete Backup?",
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            fontSize = 18.sp
+          )
+        }
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = "Removes your saved Documents backup file, private vault mirror, and folder link. Chronos will not auto-rebackup unless you choose a folder again.",
+            color = TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(Color(0xFF0F172A))
+              .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+              .clickable { clearCacheAndData = !clearCacheAndData }
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Checkbox(
+              checked = clearCacheAndData,
+              onCheckedChange = { clearCacheAndData = it },
+              colors = CheckboxDefaults.colors(
+                checkedColor = DangerRed,
+                uncheckedColor = TextSecondary,
+                checkmarkColor = Color.White
+              ),
+              modifier = Modifier.testTag("delete_backup_clear_cache_checkbox")
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Also clear app cache & local data",
+              color = TextPrimary,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Medium
+            )
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showDeleteBackupDialog = false
+            onDeleteBackup(clearCacheAndData)
+          },
+          enabled = remainingSeconds == 0,
+          colors = ButtonDefaults.buttonColors(
+            containerColor = DangerRed,
+            contentColor = Color.White,
+            disabledContainerColor = Color(0xFF334155),
+            disabledContentColor = Color(0xFF94A3B8)
+          ),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("delete_backup_confirm_button")
+        ) {
+          Text(
+            text = if (remainingSeconds > 0) "Delete (${remainingSeconds}s)" else "Confirm Delete",
+            fontWeight = FontWeight.Bold
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showDeleteBackupDialog = false },
+          modifier = Modifier.testTag("delete_backup_close_button")
+        ) {
+          Text("Close", color = TextSecondary)
+        }
+      }
+    )
+  }
+}
+
+private fun voicePresetVectorMeta(presetId: String): Pair<ImageVector, Color> = when (presetId) {
+  "natural_female" -> Icons.Filled.RecordVoiceOver to Color(0xFF38BDF8)
+  "calm_female" -> Icons.Filled.Bedtime to Color(0xFF818CF8)
+  "sweet_melodic_female" -> Icons.Filled.AutoAwesome to Color(0xFFF472B6)
+  "executive_female" -> Icons.Filled.WorkOutline to Color(0xFF2DD4BF)
+  "night_sanctuary_female" -> Icons.Filled.NightsStay to Color(0xFFA78BFA)
+  "teen_girl" -> Icons.Filled.GraphicEq to Color(0xFFEC4899)
+  "cheerful_kid_girl" -> Icons.Filled.Favorite to Color(0xFFFB7185)
+  "teen_boy" -> Icons.Filled.Bolt to Color(0xFF22D3EE)
+  "deep_male" -> Icons.Filled.Mic to Color(0xFF60A5FA)
+  "crisp_male" -> Icons.Filled.SupportAgent to Color(0xFF34D399)
+  "mentor_male" -> Icons.AutoMirrored.Filled.MenuBook to Color(0xFFFBBF24)
+  else -> Icons.Filled.Headset to Color(0xFF94A3B8)
 }
 
 @Composable
@@ -3708,7 +3890,7 @@ private fun NestedScrollListBox(
       modifier = Modifier
         .fillMaxWidth()
         .let { if (!isExpanded) it.verticalScroll(scrollState) else it }
-        .padding(end = if (!isExpanded && scrollState.maxValue > 0) 8.dp else 0.dp),
+        .padding(end = if (!isExpanded && scrollState.maxValue > 0) 6.dp else 0.dp),
       content = content
     )
 
@@ -3734,23 +3916,19 @@ private fun NestedScrollListBox(
       Canvas(
         modifier = Modifier
           .align(Alignment.CenterEnd)
-          .width(3.dp)
+          .width(2.dp)
           .fillMaxHeight()
           .padding(vertical = 6.dp)
       ) {
         val trackHeight = size.height
         if (trackHeight > 0f) {
-          drawRoundRect(
-            color = Color(0xFF1E293B),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
-          )
           val maxScroll = scrollState.maxValue.toFloat().coerceAtLeast(1f)
           val ratio = (trackHeight / (trackHeight + maxScroll)).coerceIn(0.18f, 0.85f)
           val thumbHeight = (trackHeight * ratio).coerceAtLeast(18f)
           val scrollFraction = (scrollState.value.toFloat() / maxScroll).coerceIn(0f, 1f)
           val thumbTop = (trackHeight - thumbHeight) * scrollFraction
           drawRoundRect(
-            color = Color(0xFF06B6D4),
+            color = Color(0xFF94A3B8).copy(alpha = 0.26f),
             topLeft = Offset(0f, thumbTop),
             size = Size(size.width, thumbHeight),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)

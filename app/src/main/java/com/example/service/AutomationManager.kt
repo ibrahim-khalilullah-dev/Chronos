@@ -225,7 +225,8 @@ object AutomationManager {
     val pitch: Float,
     val nativeMalePitch: Float? = null,
     val speechRate: Float,
-    val defaultSampleText: String
+    val defaultSampleText: String,
+    val voiceSlotIndex: Int = 0
   )
 
   val VOICE_PRESETS: List<VoicePreset> = listOf(
@@ -237,9 +238,10 @@ object AutomationManager {
       description = "Warm, clear & balanced studio voice",
       category = "female",
       preferredGender = "female",
-      pitch = 1.04f,
+      pitch = 1.02f,
       speechRate = 0.98f,
-      defaultSampleText = "স্বাগতম! আপনার নির্ধারিত রুটিন কাজ শুরু করার সময় হয়েছে।"
+      defaultSampleText = "স্বাগতম! আপনার নির্ধারিত রুটিন কাজ শুরু করার সময় হয়েছে।",
+      voiceSlotIndex = 0
     ),
     VoicePreset(
       id = "calm_female",
@@ -248,9 +250,10 @@ object AutomationManager {
       description = "Soft, gentle & unhurried cadence",
       category = "female",
       preferredGender = "female",
-      pitch = 1.10f,
-      speechRate = 0.88f,
-      defaultSampleText = "শান্ত মনে আপনার পরবর্তী কাজটি এখনই শুরু করুন।"
+      pitch = 1.04f,
+      speechRate = 0.90f,
+      defaultSampleText = "শান্ত মনে আপনার পরবর্তী কাজটি এখনই শুরু করুন।",
+      voiceSlotIndex = 1
     ),
     VoicePreset(
       id = "sweet_melodic_female",
@@ -259,9 +262,10 @@ object AutomationManager {
       description = "Bright, friendly & uplifting tone",
       category = "female",
       preferredGender = "female",
-      pitch = 1.18f,
-      speechRate = 1.02f,
-      defaultSampleText = "নতুন সেশনের সময় হয়ে গেছে, মনোযোগ দিয়ে শুরু করুন।"
+      pitch = 1.08f,
+      speechRate = 1.00f,
+      defaultSampleText = "নতুন সেশনের সময় হয়ে গেছে, মনোযোগ দিয়ে শুরু করুন।",
+      voiceSlotIndex = 2
     ),
     VoicePreset(
       id = "executive_female",
@@ -271,8 +275,9 @@ object AutomationManager {
       category = "female",
       preferredGender = "female",
       pitch = 0.98f,
-      speechRate = 1.07f,
-      defaultSampleText = "আপনার ফোকাস টাইম শুরু হয়েছে, এখন কাজ শুরু করুন।"
+      speechRate = 1.05f,
+      defaultSampleText = "আপনার ফোকাস টাইম শুরু হয়েছে, এখন কাজ শুরু করুন।",
+      voiceSlotIndex = 0
     ),
     VoicePreset(
       id = "night_sanctuary_female",
@@ -281,9 +286,10 @@ object AutomationManager {
       description = "Extra soft, slow & peaceful bedtime tone",
       category = "female",
       preferredGender = "female",
-      pitch = 1.06f,
-      speechRate = 0.80f,
-      defaultSampleText = "রাতের বিশ্রামের সময় হয়েছে, সারাদিনের কাজ গুছিয়ে নিন।"
+      pitch = 0.97f,
+      speechRate = 0.86f,
+      defaultSampleText = "রাতের বিশ্রামের সময় হয়েছে, সারাদিনের কাজ গুছিয়ে নিন।",
+      voiceSlotIndex = 1
     ),
     // Youth 10–15 yrs Collection
     VoicePreset(
@@ -293,9 +299,10 @@ object AutomationManager {
       description = "Light, bright & youthful girl voice",
       category = "youth",
       preferredGender = "female",
-      pitch = 1.36f,
-      speechRate = 1.05f,
-      defaultSampleText = "হ্যালো! আপনার রুটিনের নতুন কাজ শুরু করার সময় হয়েছে।"
+      pitch = 1.11f,
+      speechRate = 1.03f,
+      defaultSampleText = "হ্যালো! আপনার রুটিনের নতুন কাজ শুরু করার সময় হয়েছে।",
+      voiceSlotIndex = 2
     ),
     VoicePreset(
       id = "cheerful_kid_girl",
@@ -304,9 +311,10 @@ object AutomationManager {
       description = "Airy, cheerful & sweet young girl tone",
       category = "youth",
       preferredGender = "female",
-      pitch = 1.48f,
-      speechRate = 1.08f,
-      defaultSampleText = "সময় হয়ে গেছে! এখন সুন্দরভাবে কাজটি শুরু করা যাক।"
+      pitch = 1.12f,
+      speechRate = 1.04f,
+      defaultSampleText = "সময় হয়ে গেছে! এখন সুন্দরভাবে কাজটি শুরু করা যাক।",
+      voiceSlotIndex = 3
     ),
     VoicePreset(
       id = "teen_boy",
@@ -315,10 +323,11 @@ object AutomationManager {
       description = "Clear, lively & youthful boy voice",
       category = "youth",
       preferredGender = "male",
-      pitch = 1.14f,
-      nativeMalePitch = 1.34f,
-      speechRate = 1.05f,
-      defaultSampleText = "হ্যালো! এখন আপনার নির্ধারিত রুটিন সেশন শুরু করার সময়।"
+      pitch = 1.03f,
+      nativeMalePitch = 1.06f,
+      speechRate = 1.03f,
+      defaultSampleText = "হ্যালো! এখন আপনার নির্ধারিত রুটিন সেশন শুরু করার সময়।",
+      voiceSlotIndex = 0
     ),
     // Male & Studio Collection
     VoicePreset(
@@ -328,10 +337,11 @@ object AutomationManager {
       description = "Rich, resonant & commanding baritone",
       category = "male",
       preferredGender = "male",
-      pitch = 0.74f,
-      nativeMalePitch = 0.88f,
+      pitch = 0.88f,
+      nativeMalePitch = 0.91f,
       speechRate = 0.93f,
-      defaultSampleText = "এখন আপনার নির্ধারিত গুরুত্বপূর্ণ কাজ শুরু করার সময় হয়েছে।"
+      defaultSampleText = "এখন আপনার নির্ধারিত গুরুত্বপূর্ণ কাজ শুরু করার সময় হয়েছে।",
+      voiceSlotIndex = 1
     ),
     VoicePreset(
       id = "crisp_male",
@@ -340,10 +350,11 @@ object AutomationManager {
       description = "Energetic, articulate & brisk delivery",
       category = "male",
       preferredGender = "male",
-      pitch = 0.83f,
-      nativeMalePitch = 0.97f,
-      speechRate = 1.04f,
-      defaultSampleText = "সময় হয়ে গেছে, পূর্ণ মনোযোগে কাজটি শুরু করুন।"
+      pitch = 0.93f,
+      nativeMalePitch = 0.99f,
+      speechRate = 1.03f,
+      defaultSampleText = "সময় হয়ে গেছে, পূর্ণ মনোযোগে কাজটি শুরু করুন।",
+      voiceSlotIndex = 2
     ),
     VoicePreset(
       id = "mentor_male",
@@ -352,10 +363,11 @@ object AutomationManager {
       description = "Steady, wise & unhurried narrator",
       category = "male",
       preferredGender = "male",
-      pitch = 0.78f,
-      nativeMalePitch = 0.92f,
-      speechRate = 0.86f,
-      defaultSampleText = "ধীরস্থিরভাবে আপনার পরবর্তী রুটিন ধাপটি শুরু করুন।"
+      pitch = 0.90f,
+      nativeMalePitch = 0.95f,
+      speechRate = 0.89f,
+      defaultSampleText = "ধীরস্থিরভাবে আপনার পরবর্তী রুটিন ধাপটি শুরু করুন।",
+      voiceSlotIndex = 3
     ),
     VoicePreset(
       id = "neutral_studio",
@@ -364,9 +376,10 @@ object AutomationManager {
       description = "Balanced default reference tone",
       category = "male",
       preferredGender = "neutral",
-      pitch = 1.0f,
-      speechRate = 1.0f,
-      defaultSampleText = "আপনার রুটিন অ্যালার্ট এখন সক্রিয় হয়েছে।"
+      pitch = 1.00f,
+      speechRate = 0.99f,
+      defaultSampleText = "আপনার রুটিন অ্যালার্ট এখন সক্রিয় হয়েছে।",
+      voiceSlotIndex = 0
     )
   )
 
@@ -378,26 +391,66 @@ object AutomationManager {
     val lower = voiceName.lowercase(Locale.ROOT)
     val isFemale = lower.contains("female") ||
       lower.contains("woman") ||
-      lower.contains("bnf") ||
-      lower.contains("bdf") ||
-      lower.contains("sfg") ||
       lower.contains("tpf") ||
-      lower.contains("iob")
-    val isMale = !lower.contains("female") &&
-      !lower.contains("woman") &&
+      lower.contains("sfg") ||
+      lower.contains("sfc") ||
+      lower.contains("iob") ||
+      lower.contains("gba") ||
+      lower.contains("ban") ||
+      lower.contains("bin") ||
+      lower.contains("bnf") ||
+      lower.contains("bdf")
+    val isMale = !isFemale &&
       (lower.contains("male") ||
         lower.contains("man") ||
-        lower.contains("bnm") ||
-        lower.contains("bdm") ||
+        lower.contains("tpd") ||
         lower.contains("tpm") ||
         lower.contains("iom") ||
+        lower.contains("iol") ||
+        lower.contains("gbd") ||
+        lower.contains("rjs") ||
         lower.contains("sfs") ||
+        lower.contains("bnm") ||
+        lower.contains("bdm") ||
         lower.contains("bnc"))
     return when (preferredGender) {
       "female" -> isFemale
       "male" -> isMale
       else -> false
     }
+  }
+
+  private fun selectOfflineQualityVoice(
+    voices: List<android.speech.tts.Voice>,
+    preset: VoicePreset,
+    allowAnyFallback: Boolean
+  ): android.speech.tts.Voice? {
+    if (voices.isEmpty()) return null
+    val comparator = compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.name }
+    val candidates = if (preset.preferredGender != "neutral") {
+      val offlineGender = voices
+        .filter { !it.isNetworkConnectionRequired && matchesPreferredGender(it.name, preset.preferredGender) }
+        .sortedWith(comparator)
+      if (offlineGender.isNotEmpty()) {
+        offlineGender
+      } else {
+        val anyGender = voices
+          .filter { matchesPreferredGender(it.name, preset.preferredGender) }
+          .sortedWith(comparator)
+        if (anyGender.isNotEmpty() || !allowAnyFallback) {
+          anyGender
+        } else {
+          val offlineAny = voices.filter { !it.isNetworkConnectionRequired }.sortedWith(comparator)
+          offlineAny.ifEmpty { voices.sortedWith(comparator) }
+        }
+      }
+    } else {
+      val offlineAny = voices.filter { !it.isNetworkConnectionRequired }.sortedWith(comparator)
+      if (offlineAny.isNotEmpty()) offlineAny else voices.sortedWith(comparator)
+    }
+    if (candidates.isEmpty()) return null
+    val index = preset.voiceSlotIndex.coerceAtLeast(0) % candidates.size
+    return candidates[index]
   }
 
   fun applyTtsLanguage(
@@ -420,14 +473,7 @@ object AutomationManager {
             val bnVoices = tts.voices?.filter { voice ->
               voice.locale?.language.equals("bn", ignoreCase = true)
             }.orEmpty()
-            val matchingVoice = if (preset.preferredGender != "neutral") {
-              bnVoices.firstOrNull { !it.isNetworkConnectionRequired && matchesPreferredGender(it.name, preset.preferredGender) }
-                ?: bnVoices.firstOrNull { matchesPreferredGender(it.name, preset.preferredGender) }
-                ?: bnVoices.firstOrNull { !it.isNetworkConnectionRequired }
-                ?: bnVoices.firstOrNull()
-            } else {
-              bnVoices.firstOrNull { !it.isNetworkConnectionRequired } ?: bnVoices.firstOrNull()
-            }
+            val matchingVoice = selectOfflineQualityVoice(bnVoices, preset, allowAnyFallback = true)
             if (matchingVoice != null) {
               tts.voice = matchingVoice
               if (preset.preferredGender == "male" && matchesPreferredGender(matchingVoice.name, "male")) {
@@ -450,12 +496,7 @@ object AutomationManager {
           val enVoices = tts.voices?.filter { voice ->
             voice.locale?.language.equals("en", ignoreCase = true)
           }.orEmpty()
-          val matchingVoice = if (preset.preferredGender != "neutral") {
-            enVoices.firstOrNull { !it.isNetworkConnectionRequired && matchesPreferredGender(it.name, preset.preferredGender) }
-              ?: enVoices.firstOrNull { matchesPreferredGender(it.name, preset.preferredGender) }
-          } else {
-            null
-          }
+          val matchingVoice = selectOfflineQualityVoice(enVoices, preset, allowAnyFallback = false)
           if (matchingVoice != null) {
             tts.voice = matchingVoice
             if (preset.preferredGender == "male" && matchesPreferredGender(matchingVoice.name, "male")) {
@@ -467,7 +508,7 @@ object AutomationManager {
       }
 
       val effectivePitch = if (preset.preferredGender == "male" && selectedDistinctMaleVoice) {
-        preset.nativeMalePitch ?: (preset.pitch + 0.14f).coerceAtMost(0.98f)
+        preset.nativeMalePitch ?: (preset.pitch + 0.06f).coerceAtMost(1.04f)
       } else {
         preset.pitch
       }

@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -1057,6 +1058,79 @@ class RoutineRepository internal constructor(
 
   fun persistVaultNow(): Boolean = writePublicBackupNow()
 
+  private fun clearDirectoryContents(dir: File?) {
+    if (dir == null || !dir.exists()) return
+    try {
+      dir.listFiles()?.forEach { child ->
+        try {
+          child.deleteRecursively()
+        } catch (_: Exception) {}
+      }
+    } catch (_: Exception) {}
+  }
+
+  fun deleteBackupDataOnly(clearCacheAndLocalData: Boolean = false): Boolean {
+    vaultPersistJob?.cancel()
+    lastPersistedPrivatePayloadHash = null
+
+    val treeUri = getBackupTreeUri()
+    val overrideFile = testPublicBackupFileOverride
+    if (overrideFile != null) {
+      try {
+        if (overrideFile.exists()) overrideFile.delete()
+      } catch (_: Exception) {}
+    } else if (treeUri != null) {
+      try {
+        val docUri = resolveOrCreateBackupDocumentUri(treeUri, createIfMissing = false)
+        if (docUri != null) {
+          DocumentsContract.deleteDocument(appContext.contentResolver, docUri)
+        }
+      } catch (_: Throwable) {}
+      try {
+        appContext.contentResolver.releasePersistableUriPermission(
+          treeUri,
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+      } catch (_: Throwable) {}
+    }
+
+    try {
+      val privateFile = getPrivateMirrorFile()
+      if (privateFile.exists()) privateFile.delete()
+    } catch (_: Exception) {}
+
+    try {
+      val legacyFile = findLegacyVaultFile()
+      if (legacyFile != null && legacyFile.exists()) legacyFile.delete()
+    } catch (_: Exception) {}
+
+    if (clearCacheAndLocalData) {
+      clearDirectoryContents(appContext.cacheDir)
+      try {
+        clearDirectoryContents(appContext.codeCacheDir)
+      } catch (_: Throwable) {}
+      try {
+        appContext.getSharedPreferences("chronos_dnd_prefs", Context.MODE_PRIVATE)
+          .edit()
+          .clear()
+          .commit()
+      } catch (_: Exception) {}
+      prefs.edit()
+        .clear()
+        .putBoolean(KEY_HOME_BACKUP_SKIPPED, true)
+        .putLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, System.currentTimeMillis())
+        .commit()
+    } else {
+      prefs.edit()
+        .remove(KEY_BACKUP_TREE_URI)
+        .remove(KEY_LAST_BACKUP_TS)
+        .remove(KEY_DISMISSED_CONFLICT_TS)
+        .putBoolean(KEY_HOME_BACKUP_SKIPPED, true)
+        .commit()
+    }
+    return true
+  }
+
   fun getSleepDurationMinutes(): Int {
     return prefs.getInt(KEY_SLEEP_DURATION, 360).coerceIn(0, 720)
   }
@@ -1141,16 +1215,8 @@ class RoutineRepository internal constructor(
   fun getOrInitRatingSystemBaselineMillis(nowMillis: Long = System.currentTimeMillis()): Long {
     val existing = prefs.getLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, 0L)
     if (existing > 0L) return existing
-    val cal = Calendar.getInstance().apply {
-      timeInMillis = nowMillis
-      set(Calendar.HOUR_OF_DAY, 0)
-      set(Calendar.MINUTE, 0)
-      set(Calendar.SECOND, 0)
-      set(Calendar.MILLISECOND, 0)
-    }
-    val baseline = cal.timeInMillis
-    prefs.edit().putLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, baseline).apply()
-    return baseline
+    prefs.edit().putLong(KEY_RATING_SYSTEM_BASELINE_MILLIS, nowMillis).apply()
+    return nowMillis
   }
 
   private fun routineDayFromCalendar(cal: Calendar): RoutineDay {
@@ -1249,6 +1315,9 @@ class RoutineRepository internal constructor(
 
   fun backfillCompletedOccurrences(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
     val baselineMillis = getOrInitRatingSystemBaselineMillis(nowMillis)
+    if (!hasLocalUserState() && !hasMeaningfulLocalUserData()) {
+      return getCompletedOccurrences7d(nowMillis)
+    }
     val anchors = getAnchors()
     val activeDynamics = getDynamicTasks().filter { !it.isDeleted }
     val bufferMinutes = getBufferMinutes()
@@ -1290,7 +1359,10 @@ class RoutineRepository internal constructor(
         if (!isCompleted) continue
         val elapsedSinceEnd = nowMillis - taskEndMillis
         if (elapsedSinceEnd < 0L || elapsedSinceEnd >= SEVEN_DAYS_MILLIS) continue
-        val effectiveCreatedAt = if (task.createdAtMillis > 0L) task.createdAtMillis else baselineMillis
+        val effectiveCreatedAt = maxOf(
+          if (task.createdAtMillis > 0L) task.createdAtMillis else baselineMillis,
+          baselineMillis
+        )
         if (taskStartMillis < effectiveCreatedAt) continue
 
         val dateKey = localDateIsoFromMillis(taskEndMillis)

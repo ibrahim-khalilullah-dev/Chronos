@@ -1,8 +1,13 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon as AndroidIcon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -46,12 +51,15 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -66,6 +74,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +109,7 @@ import com.example.ui.screens.TimelineScreen
 import com.example.ui.screens.TrashBinScreen
 import com.example.ui.theme.AnchorGradientStart
 import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DangerRed
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.OneUiSurface
 import com.example.ui.theme.OneUiSurfaceElevated
@@ -107,15 +117,52 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.workloadBackgroundBrush
 
+const val ACTION_FORCE_DELETE_SHORTCUT = "com.example.ACTION_FORCE_DELETE_SHORTCUT"
+
 class MainActivity : ComponentActivity() {
+  private var pendingForceDeleteShortcut by mutableStateOf(false)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    registerForceDeleteShortcut()
+    if (intent?.action == ACTION_FORCE_DELETE_SHORTCUT) {
+      pendingForceDeleteShortcut = true
+    }
     setContent {
       MyApplicationTheme {
-        MainScreen()
+        MainScreen(
+          showForceDeleteDialog = pendingForceDeleteShortcut,
+          onDismissForceDeleteDialog = { pendingForceDeleteShortcut = false }
+        )
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (intent.action == ACTION_FORCE_DELETE_SHORTCUT) {
+      pendingForceDeleteShortcut = true
+    }
+  }
+
+  private fun registerForceDeleteShortcut() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+    try {
+      val shortcutManager = getSystemService(ShortcutManager::class.java) ?: return
+      val shortcutIntent = Intent(this, MainActivity::class.java).apply {
+        action = ACTION_FORCE_DELETE_SHORTCUT
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+      val shortcut = ShortcutInfo.Builder(this, "force_delete_uninstall")
+        .setShortLabel("Force Delete")
+        .setLongLabel("Force Delete & Uninstall")
+        .setIcon(AndroidIcon.createWithResource(this, android.R.drawable.ic_menu_delete))
+        .setIntent(shortcutIntent)
+        .build()
+      shortcutManager.dynamicShortcuts = listOf(shortcut)
+    } catch (_: Throwable) {}
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -134,7 +181,11 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
+fun MainScreen(
+  viewModel: RoutineViewModel = viewModel(),
+  showForceDeleteDialog: Boolean = false,
+  onDismissForceDeleteDialog: () -> Unit = {}
+) {
   val context = LocalContext.current
   val haptic = LocalHapticFeedback.current
 
@@ -574,7 +625,10 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             },
             onCommitPendingEdits = { viewModel.commitPendingEdits() },
             onDiscardPendingEdits = { viewModel.discardPendingEdits() },
-            analyticsSummaries = analyticsSummaries
+            analyticsSummaries = analyticsSummaries,
+            onDeleteBackup = { clearCacheAndData ->
+              viewModel.deleteBackupData(clearCacheAndLocalData = clearCacheAndData)
+            }
           )
         }
 
@@ -935,7 +989,137 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
           }
         }
       }
+
+      if (showForceDeleteDialog) {
+        ForceDeleteShortcutDialog(
+          onConfirmUninstall = { forceClearAll ->
+            onDismissForceDeleteDialog()
+            if (forceClearAll) {
+              viewModel.deleteBackupData(clearCacheAndLocalData = true) {
+                launchAppUninstallIntent(context)
+              }
+            } else {
+              launchAppUninstallIntent(context)
+            }
+          },
+          onDismiss = onDismissForceDeleteDialog
+        )
+      }
     }
   }
   }
+}
+
+@Composable
+fun ForceDeleteShortcutDialog(
+  onConfirmUninstall: (forceClearCacheAndBackup: Boolean) -> Unit,
+  onDismiss: () -> Unit
+) {
+  var remainingSeconds by remember { mutableIntStateOf(5) }
+  var forceClearCacheAndBackup by remember { mutableStateOf(false) }
+
+  LaunchedEffect(Unit) {
+    while (remainingSeconds > 0) {
+      kotlinx.coroutines.delay(1000L)
+      remainingSeconds -= 1
+    }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("force_delete_shortcut_dialog"),
+    containerColor = OneUiSurfaceElevated,
+    shape = RoundedCornerShape(24.dp),
+    title = {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Filled.DeleteForever,
+          contentDescription = null,
+          tint = DangerRed,
+          modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "Force Delete & Uninstall",
+          color = TextPrimary,
+          fontWeight = FontWeight.Bold,
+          fontSize = 18.sp
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+          text = "Uninstall Chronos from this device. Your external storage backup will be preserved unless you enable Force Delete below.",
+          color = TextSecondary,
+          fontSize = 13.sp,
+          lineHeight = 18.sp
+        )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+            .clickable { forceClearCacheAndBackup = !forceClearCacheAndBackup }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Checkbox(
+            checked = forceClearCacheAndBackup,
+            onCheckedChange = { forceClearCacheAndBackup = it },
+            colors = CheckboxDefaults.colors(
+              checkedColor = DangerRed,
+              uncheckedColor = TextSecondary,
+              checkmarkColor = Color.White
+            ),
+            modifier = Modifier.testTag("force_delete_checkbox")
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "Force Delete (Clear Cache & Backup)",
+            color = TextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirmUninstall(forceClearCacheAndBackup) },
+        enabled = remainingSeconds == 0,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = DangerRed,
+          contentColor = Color.White,
+          disabledContainerColor = Color(0xFF334155),
+          disabledContentColor = Color(0xFF94A3B8)
+        ),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.testTag("force_delete_confirm_button")
+      ) {
+        Text(
+          text = if (remainingSeconds > 0) "Uninstall (${remainingSeconds}s)" else "Uninstall",
+          fontWeight = FontWeight.Bold
+        )
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("force_delete_close_button")
+      ) {
+        Text("Close", color = TextSecondary)
+      }
+    }
+  )
+}
+
+private fun launchAppUninstallIntent(context: Context) {
+  try {
+    val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", context.packageName, null)).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    }
+    context.startActivity(intent)
+  } catch (_: Exception) {}
 }

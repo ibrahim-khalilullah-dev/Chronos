@@ -1839,6 +1839,53 @@ class RoutineViewModel internal constructor(
     }
   }
 
+  fun deleteBackupData(
+    clearCacheAndLocalData: Boolean = false,
+    onComplete: () -> Unit = {}
+  ) {
+    viewModelScope.launch {
+      scheduleMutex.withLock {
+        if (clearCacheAndLocalData) {
+          val allKnownIds = (_anchors.value + _dynamicTasks.value + _deletedTasks.value)
+            .map { it.id }
+            .distinct()
+          stopActiveAutomation()
+          withContext(Dispatchers.IO) {
+            allKnownIds.forEach { taskId ->
+              AutomationManager.cancelTaskAlarms(getApplication(), taskId)
+            }
+            AutomationManager.setDndMode(getApplication(), false)
+            repository.deleteBackupDataOnly(clearCacheAndLocalData = true)
+          }
+          com.example.ui.components.taskRatingCache.clear()
+          clearPendingPreviewSnapshots()
+          _parkedTaskIds.value = emptySet()
+          _backupConflict.value = null
+          _isHomeBackupSkipped.value = repository.isHomeBackupSkipped()
+          _hasBackupStoragePermission.value = AutomationManager.hasBackupStoragePermission(getApplication())
+          refreshFromRepository()
+          showToast("Backup & local data cleared")
+        } else {
+          val (hasPerm, vaultStatus, syncState) = withContext(Dispatchers.IO) {
+            repository.deleteBackupDataOnly(clearCacheAndLocalData = false)
+            Triple(
+              AutomationManager.hasBackupStoragePermission(getApplication()),
+              repository.getBackupVaultStatus(),
+              repository.evaluateBackupSyncState()
+            )
+          }
+          _hasBackupStoragePermission.value = hasPerm
+          _backupVaultStatus.value = vaultStatus
+          _backupSyncState.value = syncState
+          _isHomeBackupSkipped.value = true
+          _backupConflict.value = null
+          showToast("Backup deleted")
+        }
+      }
+      onComplete()
+    }
+  }
+
   fun requestBatteryOptimizationExemption() {
     AutomationManager.requestIgnoreBatteryOptimizations(getApplication())
   }

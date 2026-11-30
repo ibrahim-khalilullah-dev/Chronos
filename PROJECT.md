@@ -1,6 +1,6 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 2.2 (`versionCode = 12`)  
+**Version:** 2.3 (`versionCode = 13`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
@@ -76,7 +76,8 @@
 |    ├── AutomationCenterScreen.kt(3-state Backup Vault + diff summary + |
 |    │                             confirm dialogs -> DND -> Battery)    |
 |    ├── SettingsScreen.kt        (Flat-Capped Icon Donut, 2x2 Pro Grid,    |
-|    │                             3-Month Trajectory, 460/600dp ScrollBox)|
+|    │                             3-Month Trajectory, Vector Voice Studio,|
+|    │                             460/600/310dp 2dp-ScrollBox, Delete Bkp)|
 |    ├── ConsoleTerminalScreen.kt (540dp Studio, v2.1 Key=Value grammar, |
 |    │                             Quick-Insert Chips lazy row)          |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
@@ -133,7 +134,7 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled R8-minified v2.2 release APK placed directly at the repository root (`versionCode = 12`, `versionName = "2.2"`).
+- **Purpose:** Compiled R8-minified v2.3 release APK placed directly at the repository root (`versionCode = 13`, `versionName = "2.3"`).
 - **Key Specifications:** Distributed via GitHub Releases (`https://github.com/ibrahim-khalilullah-dev/Chronos/releases/latest/download/chronos.apk`) and raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
 
 #### `/build.gradle.kts`
@@ -166,7 +167,7 @@
 - **Purpose:** Shell script utilizing ImageMagick `convert` to produce multi-density squircle and round launcher icons (`mdpi` to `xxxhdpi`).
 
 #### `/README.md`
-- **Purpose:** Public-facing comprehensive project documentation, v2.2 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
+- **Purpose:** Public-facing comprehensive project documentation, v2.3 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
 
 #### `/PROJECT.md` (This File)
 - **Purpose:** Authoritative AI context map, architectural specification, and engineering blueprint.
@@ -183,7 +184,7 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 12 / `versionName`: `"2.2"`
+  - `versionCode`: 13 / `versionName`: `"2.3"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
   - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`), with `enableV1Signing = true`, `enableV2Signing = true`, and `enableV3Signing = true` explicitly enabled.
   - `buildTypes.release`: Enables `isDebuggable = false`, `isMinifyEnabled = true`, and `isShrinkResources = true`.
@@ -195,9 +196,9 @@
 #### `/app/src/main/AndroidManifest.xml`
 - **Purpose:** Core Android application manifest declaring permissions, activities, services, receivers, and hardware capabilities.
 - **Key Declarations:**
-  - Permissions & Queries: `POST_NOTIFICATIONS`, `ACCESS_NOTIFICATION_POLICY` (DND), `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `WAKE_LOCK`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, plus `<queries>` for `android.intent.action.TTS_SERVICE` enabling Android 11+ TTS engine & Bengali voice-pack discovery.
+  - Permissions & Queries: `POST_NOTIFICATIONS`, `ACCESS_NOTIFICATION_POLICY` (DND), `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `WAKE_LOCK`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `REQUEST_DELETE_PACKAGES`, plus `<queries>` for `android.intent.action.TTS_SERVICE` enabling Android 11+ TTS engine & Bengali voice-pack discovery.
   - Application: `allowBackup="true"`, custom app icon and round icon, theme `@style/Theme.MyApplication`.
-  - Activity: `MainActivity` with standard lock-screen security (no `showWhenLocked`/`turnScreenOn`) and `LAUNCHER` intent-filter; lockscreen notifications remain visible via `RoutineAutomationService` (`VISIBILITY_PUBLIC`).
+  - Activity: `MainActivity` (`android:launchMode="singleTop"`) with standard lock-screen security (no `showWhenLocked`/`turnScreenOn`) and `LAUNCHER` intent-filter; lockscreen notifications remain visible via `RoutineAutomationService` (`VISIBILITY_PUBLIC`).
   - Service: `RoutineAutomationService` with `foregroundServiceType="mediaPlayback"`.
   - Receivers: `RoutineAlarmReceiver` (actions `ACTION_START_TASK`, `ACTION_END_TASK`, `ACTION_APPLY_DND`), `BootReceiver` (boot, update, and timezone events).
 
@@ -229,7 +230,8 @@
   - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), 90-day completed snapshots (`key_completed_occurrences_json`, excluded from SHA-256 sync-diff & `key_has_local_user_state`, with `getCompletedOccurrences90d()` for Pro Analytics and 7d-filtered `getCompletedOccurrences7d()` for Catch-Up), rating baseline timestamp (`key_rating_system_baseline_millis`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`).
   - Play-Safe SAF v2 SHA-256 Vault (`chronos_backup.json`): Uses Android Storage Access Framework (`OpenDocumentTree`, persisted `key_backup_tree_uri`) to atomically sync versioned v2 JSON envelopes (including 90d `completedOccurrences` and SHA-256 integrity checksums) to the user-selected folder and private `<filesDir>/Chronos/chronos_backup.json`, exposing `BackupDiffSummary` (`localDynamicCount`, `localAnchorCount`, `localRatingCount`, `publicDynamicCount`, `publicAnchorCount`, `publicRatingCount`, `publicTimestamp`) on `BackupVaultStatus`.
   - Auto-Restore, Trash Purge Parity & Conflict Resolution: `checkAndAutoRestoreVault()` restores fresh installs automatically without clobbering `KEY_HAS_LOCAL_USER_STATE` (even when all dynamic tasks are purged), `purgeTaskPermanently()` / `purgeAllDeletedTasks()` immediately flush private mirror state, and `checkBackupConflict()` surfaces external backup timestamps when local data diverges.
-  - Auto-Delete, Trash & 24h/7d Locked Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`); `recordTaskRating()` enforces unlimited edits within 24h, single-rate locked writes in 24h–7d (`isLocked = true`), and 90-day analytics rollover; `backfillCompletedOccurrences()` + `recordTaskOccurrenceCompleted()` preserve days 8–90 while populating rolling snapshots gated by `createdAtMillis` and `KEY_RATING_SYSTEM_BASELINE_MILLIS`.
+  - Auto-Delete, Trash & 24h/7d Locked Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`); `recordTaskRating()` enforces unlimited edits within 24h, single-rate locked writes in 24h–7d (`isLocked = true`), and 90-day analytics rollover; `getOrInitRatingSystemBaselineMillis()` records exact first-launch time and `backfillCompletedOccurrences()` avoids dummy history on fresh installs while clamping occurrences against `maxOf(createdAtMillis, baselineMillis)`.
+  - Manual Backup Deletion (`deleteBackupDataOnly()`): Deletes public SAF/override backup files, private mirror, and legacy vault, releases persistable SAF tree permission, sets `isHomeBackupSkipped = true` to avoid automatic re-backup, and optionally clears app cache directories, `chronos_dnd_prefs`, and local `chronos_routine_prefs`.
 
 ---
 
@@ -275,7 +277,7 @@
   - **Strict Alarm-Stream Voice Helpers:** `configureAlarmTtsAttributes()` (`USAGE_ALARM` + `CONTENT_TYPE_SPEECH`), `createTtsVolumeParams(voiceVolume)` (`STREAM_ALARM` + clamped `0f..1f`), `requestTransientAlarmAudioFocus()`, and `abandonTransientAlarmAudioFocus()`. Always dispatches per-task `task.voiceVolume` cleanly (`EXTRA_VOICE_VOLUME`).
   - **Active Preview Stop Coordinator:** Thread-safe `registerActivePreviewStop()`, `clearActivePreviewStop()`, and `stopActivePreviewVoiceIfPlaying()` invoked immediately when Volume Up/Down is pressed inside `MainActivity` or open modal sheets.
   - **Slot 3 Friday Lockscreen Fidelity:** `buildTaskAlarmsForOccurrence()` applies Friday title, `fridayDurationMinutes`, `fridayVoiceMessage`, and accurate Friday end time while honoring `dndDelayMinutes` (`0–25m`).
-  - **Task-Owned DND & Voice Personas:** `setDndMode()`, `reconcileStaleDndState()`, `releaseDndIfHeldByTask()`, `hasZeroDelayFollowUpDndTask()`, plus 12 offline bilingual BN/EN `VOICE_PRESETS` (`female`, `youth`, `male`) and `"com.google.android.tts"` discovery.
+  - **Task-Owned DND & Voice Personas:** `setDndMode()`, `reconcileStaleDndState()`, `releaseDndIfHeldByTask()`, `hasZeroDelayFollowUpDndTask()`, plus 12 natural-cadence offline BN/EN `VOICE_PRESETS` (`pitch` `0.88f–1.12f`, `speechRate` `0.86f–1.05f`, `voiceSlotIndex`), quality-sorted `selectOfflineQualityVoice()` matching, and `"com.google.android.tts"` discovery.
 
 #### `RoutineAutomationService.kt`
 - **Purpose:** `START_NOT_STICKY` foreground service (`mediaPlayback`) providing silent-channel lockscreen notifications, `USAGE_ALARM` ringtones, haptic pulses, lazy `STREAM_ALARM` self-releasing TTS, instant hardware-button voice stop, and task-owned DND transitions.
@@ -296,10 +298,10 @@
 ### UI Layer (`app/src/main/java/com/example/ui/`)
 
 #### `MainActivity.kt`
-- **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, SAF `OpenDocumentTree` backup folder picker + Backup Conflict AlertDialog, One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, Hold/Park Shelf & Engine pending controls wiring, and hardware Volume Up/Down voice stop.
+- **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, SAF `OpenDocumentTree` backup folder picker + Backup Conflict AlertDialog, dynamic launcher shortcut `force_delete_uninstall` (`ACTION_FORCE_DELETE_SHORTCUT` -> 5s `ForceDeleteShortcutDialog` -> `Intent.ACTION_DELETE`), One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, Hold/Park Shelf & Engine pending controls wiring, and hardware Volume Up/Down voice stop.
 
 #### `RoutineViewModel.kt`
-- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), off-main-thread `analyticsSummaries` (`StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>>` via `computeAnalyticsSummaries()`), `navigateToTimeline` control on backup/restore actions, in-place Engine edits & immediate Trash commits, hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
+- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), off-main-thread `analyticsSummaries` (`StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>>` via `computeAnalyticsSummaries()`), `navigateToTimeline` control on backup/restore actions, `deleteBackupData()` vault wipe wiring, in-place Engine edits & immediate Trash commits, hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
 
 #### `OneUiCards.kt` (`ui/components/`)
 - **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`).
@@ -319,7 +321,7 @@
 - **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Play-safe SAF `"Select Backup Folder"` `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, Direct Swap center 40% card hover target, Top Drag-to-Hold drop zone + Holding Tray + Parked Commit Guard dialog, corner stopwatch net free-gap pills, and outer-container `PointerEventPass.Initial` drag scheduling.
 
 #### `SettingsScreen.kt` (`ui/screens/`)
-- **Features:** Interactive 24-Hour & Historical Flat-Capped (`StrokeCap.Butt`) Category Donut Dial (`276.dp` `Canvas` with radial slice gaps, centered `19.dp` white `ImageVector` icons, `2.dp` white selection highlight arcs, and `inspected_category_card`), bounded `NestedScrollListBox` containers (`460.dp` Category Progress with `> 5` expand toggle + `600.dp` Routine Tasks Overview with `> 6` expand toggle, `14.dp` fade scrims, and `3.dp` cyan scrollbar), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine**, and in-place floating `pending_edits_header_controls`.
+- **Features:** Interactive 24-Hour & Historical Flat-Capped (`StrokeCap.Butt`) Category Donut Dial (`276.dp` `Canvas` with radial slice gaps, centered `19.dp` white `ImageVector` icons, `2.dp` white selection highlight arcs, and `inspected_category_card`), bounded `NestedScrollListBox` containers (`460.dp` Category Progress, `600.dp` Routine Tasks Overview, and `310.dp` Voice Persona Studio without `Expand All` buttons, rendered with `14.dp` fade scrims and `2.dp` muted gray scroll indicators), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, redesigned emoji-free **Voice Persona Studio** with vector icon wells & `"Install Natural Voices"` pill, **3-Mode Task Pause & Vacation Engine**, bottom `"Delete Backup"` 5-second confirmation dialog (`delete_backup_button`), and in-place floating `pending_edits_header_controls`.
 
 #### `ConsoleTerminalScreen.kt`, `AutomationCenterScreen.kt`, `TrashBinScreen.kt` (`ui/screens/`)
 - **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, horizontal `Quick-Insert Chips` `LazyRow` (`terminal_quick_insert_row`), `v2.1` `Key=Value` grammar guide, ghost autocomplete & lossless backup; 3-state Storage Backup Vault in Automation Center (`Restore from Storage`, `Backup to Storage`, `Update Storage`, `Restore & Replace`, `BackupDiffSummary` card, confirmation dialogs staying on Automation tab); 30-day soft-delete Trash Bin.

@@ -671,7 +671,16 @@ class ExampleUnitTest {
     val teenBoy = com.example.service.AutomationManager.getVoicePreset("teen_boy")
     assertEquals("youth", teenBoy.category)
     assertEquals("male", teenBoy.preferredGender)
-    assertEquals(1.34f, teenBoy.nativeMalePitch ?: 0f, 0.001f)
+    assertEquals(1.06f, teenBoy.nativeMalePitch ?: 0f, 0.001f)
+    assertTrue(
+      "All v2.3 voice presets must remain within natural pitch (0.85..1.15) and speech rate (0.84..1.08) cadence",
+      presets.all { preset ->
+        preset.pitch in 0.85f..1.15f &&
+          (preset.nativeMalePitch == null || preset.nativeMalePitch in 0.88f..1.12f) &&
+          preset.speechRate in 0.84f..1.08f &&
+          preset.voiceSlotIndex >= 0
+      }
+    )
 
     val deepMale = com.example.service.AutomationManager.getVoicePreset("deep_male")
     assertEquals("deep_male", deepMale.id)
