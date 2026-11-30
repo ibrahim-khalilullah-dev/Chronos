@@ -30,9 +30,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -655,6 +658,7 @@ fun AnchorEditBottomSheet(
     sheetState = sheetState,
     sheetGesturesEnabled = false,
     dragHandle = null,
+    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     containerColor = Color(0xFF080A0F),
     scrimColor = Color.Black.copy(alpha = 0.75f),
     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -732,15 +736,23 @@ fun AnchorEditBottomSheet(
       }
     }
 
-    @OptIn(ExperimentalFoundationApi::class)
-    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .nestedScroll(consumeNestedScrollConnection)
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 8.dp)
-      ) {
+    val formScrollState = rememberScrollState()
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .navigationBarsPadding()
+    ) {
+      @OptIn(ExperimentalFoundationApi::class)
+      CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .nestedScroll(consumeNestedScrollConnection)
+            .verticalScroll(formScrollState)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
         // Plain, static visual indicator pill
         Box(
           modifier = Modifier
@@ -952,7 +964,10 @@ fun AnchorEditBottomSheet(
             value = fridayTitle,
             onValueChange = { fridayTitle = it },
             placeholder = { Text("Friday anchor name", color = Color(0xFF475569)) },
-            modifier = Modifier.fillMaxWidth().testTag("friday_task_title_input"),
+            modifier = Modifier
+              .fillMaxWidth()
+              .bringIntoViewOnFocus()
+              .testTag("friday_task_title_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = Color(0xFF0A0F1D),
               unfocusedContainerColor = Color(0xFF0A0F1D),
@@ -1049,7 +1064,10 @@ fun AnchorEditBottomSheet(
                   },
                   suffix = { Text("h", color = Color(0xFF64748B), fontSize = 11.sp) },
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                  modifier = Modifier.fillMaxWidth().testTag("friday_duration_hours_input"),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+                    .testTag("friday_duration_hours_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -1091,7 +1109,10 @@ fun AnchorEditBottomSheet(
                   },
                   suffix = { Text("m", color = Color(0xFF64748B), fontSize = 11.sp) },
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                  modifier = Modifier.fillMaxWidth().testTag("friday_duration_mins_input"),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+                    .testTag("friday_duration_mins_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -1231,7 +1252,10 @@ fun AnchorEditBottomSheet(
                       )
                     }
                   },
-                  modifier = Modifier.fillMaxWidth().testTag("friday_voice_message_input"),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+                    .testTag("friday_voice_message_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color(0xFF0F172A),
                     unfocusedContainerColor = Color(0xFF0F172A),
@@ -1277,7 +1301,10 @@ fun AnchorEditBottomSheet(
                         )
                       }
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("friday_end_voice_message_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("friday_end_voice_message_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color(0xFF0F172A),
                       unfocusedContainerColor = Color(0xFF0F172A),
@@ -1381,7 +1408,10 @@ fun AnchorEditBottomSheet(
             value = title,
             onValueChange = { title = it },
             placeholder = { Text("Anchor name", color = Color(0xFF475569)) },
-            modifier = Modifier.fillMaxWidth().testTag("anchor_title_input"),
+            modifier = Modifier
+              .fillMaxWidth()
+              .bringIntoViewOnFocus()
+              .testTag("anchor_title_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedContainerColor = Color(0xFF0A0F1D),
               unfocusedContainerColor = Color(0xFF0A0F1D),
@@ -1558,7 +1588,10 @@ fun AnchorEditBottomSheet(
                     },
                     suffix = { Text("h", color = Color(0xFF64748B), fontSize = 11.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("anchor_duration_hours_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("anchor_duration_hours_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color.Transparent,
                       unfocusedContainerColor = Color.Transparent,
@@ -1600,7 +1633,10 @@ fun AnchorEditBottomSheet(
                     },
                     suffix = { Text("m", color = Color(0xFF64748B), fontSize = 11.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("anchor_duration_minutes_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("anchor_duration_minutes_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color.Transparent,
                       unfocusedContainerColor = Color.Transparent,
@@ -1732,7 +1768,10 @@ fun AnchorEditBottomSheet(
                     },
                     suffix = { Text("h", color = Color(0xFF64748B), fontSize = 11.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("anchor_duration_hours_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("anchor_duration_hours_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color.Transparent,
                       unfocusedContainerColor = Color.Transparent,
@@ -1773,7 +1812,10 @@ fun AnchorEditBottomSheet(
                     },
                     suffix = { Text("m", color = Color(0xFF64748B), fontSize = 11.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("anchor_duration_minutes_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("anchor_duration_minutes_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color.Transparent,
                       unfocusedContainerColor = Color.Transparent,
@@ -1964,7 +2006,10 @@ fun AnchorEditBottomSheet(
                       )
                     }
                   },
-                  modifier = Modifier.fillMaxWidth().testTag("anchor_voice_message_input"),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus()
+                    .testTag("anchor_voice_message_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color(0xFF0F172A),
                     unfocusedContainerColor = Color(0xFF0F172A),
@@ -2010,7 +2055,10 @@ fun AnchorEditBottomSheet(
                         )
                       }
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("anchor_end_voice_message_input"),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .bringIntoViewOnFocus()
+                      .testTag("anchor_end_voice_message_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                       focusedContainerColor = Color(0xFF0F172A),
                       unfocusedContainerColor = Color(0xFF0F172A),
@@ -2291,6 +2339,7 @@ fun AnchorEditBottomSheet(
                     },
                     modifier = Modifier
                       .width(68.dp)
+                      .bringIntoViewOnFocus()
                       .testTag("anchor_dnd_delay_input"),
                     suffix = {
                       Text(
@@ -2451,38 +2500,49 @@ fun AnchorEditBottomSheet(
           }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+          Spacer(modifier = Modifier.height(16.dp))
+        }
+      }
 
-        // ==============================================================
-        // 6. LUXURY GRADIENT SAVE CTA BUTTON
-        // ==============================================================
-        Button(
-          onClick = { executeSave() },
+      // ==============================================================
+      // 6. STICKY LUXURY GRADIENT SAVE CTA BUTTON (Pinned Above IME)
+      // ==============================================================
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFF080A0F).copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, Color(0xFF1E2C45))
+      ) {
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .testTag("save_anchor_button"),
-          colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-          shape = RoundedCornerShape(16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-          Box(
+          Button(
+            onClick = { executeSave() },
             modifier = Modifier
-              .fillMaxSize()
-              .background(
-                Brush.horizontalGradient(listOf(Color(0xFF06B6D4), Color(0xFF2563EB))),
-                shape = RoundedCornerShape(16.dp)
-              ),
-            contentAlignment = Alignment.Center
+              .fillMaxWidth()
+              .height(52.dp)
+              .testTag("save_anchor_button"),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+            shape = RoundedCornerShape(16.dp)
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(text = "Save & Apply Schedule", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.horizontalGradient(listOf(Color(0xFF06B6D4), Color(0xFF2563EB))),
+                  shape = RoundedCornerShape(16.dp)
+                ),
+              contentAlignment = Alignment.Center
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Save & Apply Schedule", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+              }
             }
           }
         }
-
-        Spacer(modifier = Modifier.height(28.dp))
       }
     }
   }

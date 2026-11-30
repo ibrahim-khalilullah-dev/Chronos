@@ -7,9 +7,9 @@
 <div align="center">
   <br/>
   <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.3 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.4 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v2.3 (<code>versionCode = 13</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v2.4 (<code>versionCode = 14</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -19,9 +19,9 @@
 
 ---
 
-## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 / v2.2 In-Place)
+## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 / v2.2 / v2.3 In-Place)
 
-Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, or `v2.2` installs directly in-place** without uninstalling or losing local routines.
+Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, `v2.2`, or `v2.3` installs directly in-place** without uninstalling or losing local routines.
 
 1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk).
 2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
@@ -31,9 +31,9 @@ Chronos is a 100% offline, self-signed APK distributed outside the Google Play S
 ```bash
 sha256sum chronos.apk
 ```
-Verify that the printed digest matches the `v2.3` SHA-256 checksum below before installing:
+Verify that the printed digest matches the `v2.4` SHA-256 checksum below before installing:
 ```text
-99858ff6cef11a4a01ec048f701bc82d62c47620716bff5c0eb1690167d66a1d
+PENDING_BUILD_SHA256
 ```
 
 ---
@@ -175,15 +175,14 @@ Manage temporary routine suspensions, all-day inspection, and expiring reminders
 
 ---
 
-### 15. Monospace Obsidian Terminal Studio CLI Engine (v2) 💻
+### 15. Form-Aligned Smart Terminal Studio CLI Engine (v2.4) 💻
 A developer-first, high-throughput monospace Obsidian terminal console with real-time debounced syntax parsing (250ms), active metrics diagnostic card, collapsible error accordion, and clickable inline context-aware ghost auto-prediction:
-- **`ANCHOR` Directive:** `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(0=Alert) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Message | [FriTitle | FriStart | FriDur | FriMsg] | [Days(or NONE) | Sound(Y/N) | VoiceVol(0-100)] | [EndMessage=... | FriEndMessage=...]`.
-- **`TWIN` Directive:** `TWIN | TotalPool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1Voice(Y/N) | P2Voice(Y/N) | P1Vol | P2Vol | Sound | DndDelay(0-25)] | [P1EndMessage=... | P2EndMessage=...]`.
-- **`DYNAMIC` Directive (v2):** `Task Name | Dur(0=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [VoiceVol(0-100) | Sound(Y/N) | DndDelay(0-25)] | [EndMessage=...] | [AutoDelete=1..365]`.
-- **Spacious 540dp Studio Layout & Collapsible Grammar:** High-contrast AMOLED obsidian dark styling (`#0B0E14`), hairline border (`#1E293B`), a default-collapsed 1-2-3 v2 CLI Grammar Guide, `BasicTextField` with visual Y-aligned task-only gutter numbering, and a header-integrated **"Backup"** button that exports purely live `ANCHOR`, `TWIN`, and dynamic lines using each task's birth start time (zero `#` comments or blank separator lines).
-- **One UI Active Metrics Row:** Real-time diagnostic cards tracking `Total Tasks`, `Anchors`, `Priority`, and `Syntax Status (Valid/Errors)`.
-- **Collapsible Error Accordion:** Clean chip-style error reporting preventing layout explosion during active typing.
-- **Dual Schedule Actions:** Gradient Cyan-to-Indigo `[ Append Tasks ]` and Gradient Amber-to-Red `[ Replace All ]`.
+- **Dynamic Task / 0m Reminder:** `Title | [Priority] | Category | Start(9 AM / 09:00) | [Dur(45 / 1.20 / 1h 30m / 0m)] | [Voice] | [EndVoice] | [Days] | [Tags...]` (also supports prefix-free legacy `DYNAMIC`). `0m` durations automatically configure clean point reminders with DND/Flex/Rest/EndVoice disabled.
+- **`SPLIT` Directive (plus legacy `TWIN`):** `SPLIT | [Pool] | P1Title | P1Start | [P1Dur|auto] | [P1Voice] | P2Title | P2Start | [P2Dur|auto] | [P2Voice] | Category | Days | [Tags...]` with automatic pool/duration balancing and auto-enabled voice when custom speech messages are supplied.
+- **`ANCHOR` Directive:** `ANCHOR | Slot(1-7) | Title | Start | [Dur(0=Alert)] | [Voice] | [EndVoice] | [Days(or NONE)] | [FriTitle=... | FriStart=... | FriDur=... | Tags...]`.
+- **Smart Shorthands & Validation:** Supports 12h/24h times, `Nm`/`XhYm`/strict 2-digit `H.MM` durations (explicitly flagging ambiguous dot numbers like `1.5` or `1.200`), optional `Key=Value` tags (`DND=5`, `Flex=`, `Rest=`, `Alert=`, `Vol=`, `EndVoice=`, `End=`, `Del=`, `Haptic=`, `Pause=`), standalone weekdays (`Sat,Sun`, `WEEKDAYS`, `WEEKENDS`, `ALL`, `FRI`), and all 14 exact `RoutineDomainPalette` categories.
+- **Spacious 540dp Studio Layout & 4 Template Chips:** High-contrast AMOLED obsidian dark styling (`#0B0E14`), hairline border (`#1E293B`), a default-collapsed v2.4 CLI Grammar Guide, `BasicTextField` with visual Y-aligned task-only gutter numbering, **4 quick-insert template chips** (`Task`, `Reminder`, `Split`, `Anchor`), and a header-integrated **"Backup"** button exporting concise lossless scripts using each task's birth time & duration (zero `#` or blank lines).
+- **One UI Active Metrics Row, Error Accordion & Dual Actions:** Real-time diagnostic cards (`Total Tasks`, `Anchors`, `Priority`, `Syntax Status`), collapsible chip error list, Gradient Cyan-to-Indigo `[ Append Tasks ]`, and Gradient Amber-to-Red `[ Replace All ]`.
 
 ---
 
@@ -212,12 +211,21 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ---
 
-### 19. v2.3 Voice Persona Studio Redesign, Zero-Dummy Analytics, Backup Deletion & Force Delete Shortcut ✨
+### 19. v2.3 Voice Persona Studio Redesign, Zero-Dummy Analytics & Force Delete Shortcut ✨
 - **Redesigned Samsung One UI 8.5 `Voice Persona Studio` (`AutomationManager.kt`, `SettingsScreen.kt`):** Eliminated category filter chips and preset emojis in favor of crisp Material vector icons inside `36.dp` `CircleShape` accent wells, `16.dp` row corners, and a bounded `310.dp` `NestedScrollListBox`. Added an **`"Install Natural Voices"`** pill (`ACTION_INSTALL_TTS_DATA` / `TTS_SETTINGS`), tuned all 12 BN/EN offline personas strictly within natural human pitch (`0.88f–1.12f`) and cadence (`0.86f–1.05f`), and added quality-sorted `selectOfflineQualityVoice()` selection across expanded vendor voice tokens.
 - **Refined Bounded Scroll Containers (`SettingsScreen.kt`):** Removed all `Expand All` / `Collapse` buttons (`toggle_category_box_expand`, `toggle_overview_box_expand`) and dark scrollbar tracks, tightening `NestedScrollListBox` indicators to sleek `2.dp` muted gray pills (`0xFF94A3B8` @ `26%` alpha) with `6.dp` end padding.
 - **Zero-Dummy Fresh-Install Analytics History (`RoutineRepository.kt`):** Initialized the rating baseline (`KEY_RATING_SYSTEM_BASELINE_MILLIS`) to the exact install timestamp (no midnight backfill), skipped automatic occurrence backfilling when no local user state or meaningful routine data exists, and clamped occurrence timestamps against `maxOf(createdAtMillis, baselineMillis)`.
-- **Bottom `"Delete Backup"` Control with 5-Second Lock (`SettingsScreen.kt`, `RoutineRepository.kt`, `RoutineViewModel.kt`):** Added a bottom-centered `"Delete Backup"` button opening a 5-second countdown confirmation dialog that deletes external SAF `chronos_backup.json`, private mirror, and legacy vault files, disables auto-rebackup (`isHomeBackupSkipped`), and optionally clears app cache, DND preferences, and local routine storage.
 - **Home-Screen Long-Press `"Force Delete"` App Shortcut (`AndroidManifest.xml`, `MainActivity.kt`):** Registered dynamic launcher shortcut `force_delete_uninstall` (`ACTION_FORCE_DELETE_SHORTCUT`), opening `ForceDeleteShortcutDialog` with a 5-second `"Uninstall"` countdown and `"Force Delete (Clear Cache & Backup)"` checkbox prior to triggering `Intent.ACTION_DELETE` (`REQUEST_DELETE_PACKAGES`).
+
+---
+
+### 20. v2.4 Earned-Time Focus Analytics, 2-Step Rating Edit Sync, Smart Terminal v2.4 & IME Studio Ergonomics 🚀
+- **Unified 2-Step Focus Rating Edit Flow & Real-Time Chart Sync (`OneUiCards.kt`, `RatingCatchUpBottomSheet.kt`, `RoutineViewModel.kt`, `SettingsScreen.kt`):** Replaced instant 1-tap score replacement with the exact deliberate 2-step `pendingPct` confirmation flow (`"Update Focus Rating:"` -> preview `[Save ✓]` or switch pills -> commit on second tap, with safe `×` cancel). Rating writes reuse stored completion `taskEndMillis` cleanly, resync caches immediately on guard rejections, upsert missing completion occurrences, and keep Day analytics synced live with `taskRatingHistory`.
+- **Rating-Based Earned Time & Per-Session Breakdowns (`RoutineTask.kt`, `RoutineViewModel.kt`, `SettingsScreen.kt`):** Switched Analytics charts and Pro KPIs from raw scheduled durations to exact Double-precision **Earned Focus Time** (`ScheduledMinutes × RatingPct / 100.0`, with unrated sessions counting `0m earned` and excluded from averages), rounded strictly at display time via `.roundToInt()` and formatted via `formatAnalyticsDuration()` (`Xh Ym`). Interactive Donut inspection cards and expandable Category Progress bars display exact earned vs. scheduled durations and clickable/expandable session histories.
+- **Smooth 60/120 FPS Analytics Chart Animations (`SettingsScreen.kt`):** Added `tween` animations across range transitions (`Day`, `Week`, `Month`, `3M`) for both the Donut slice sweeps (`750ms`) and Category Progress tracks (`650ms`).
+- **Scroll-Gated `"Delete Backup"` Vault Guard (`SettingsScreen.kt`):** Kept `"Delete Backup"` locked behind a subtle bottom hint until the user scrolls to the bottom and pulls down deliberately past the edge (`overviewNestedScrollConnection` / `pageNestedScrollConnection`), re-locking cleanly when scrolling back up while preserving the 5-second confirmation countdown.
+- **Form-Aligned Smart Terminal v2.4 (`ConsoleParser.kt`, `ConsoleTerminalScreen.kt`):** Added intuitive 12h/24h times, `1.20` / `1h 30m` / `auto` durations with malformed dot-decimal validation, `SPLIT` auto-balancing, form-order task/reminder/anchor parsing with shorthand tags (`DND=`, `Flex=`, `Rest=`, `EndVoice=`, `Del=`), concise lossless Backup export, and a clean 4-chip quick-insert bar.
+- **Smart IME Keyboard Handling & Sticky Bottom Save Bars (`AndroidManifest.xml`, `ImeFocusHelper.kt`, `TaskModalBottomSheet.kt`, `AnchorEditBottomSheet.kt`):** Enabled `adjustResize`, wired `bringIntoViewOnFocus()` across every text and numeric field with generous IME clearance, and pinned primary Save CTAs cleanly in sticky bottom footers above the keyboard.
 
 ---
 
@@ -257,7 +265,7 @@ gradle :app:testDebugUnitTest
 
 # Assemble R8-minified production release APK and synchronize root APK
 gradle :app:assembleRelease && cp app/build/outputs/apk/release/app-release.apk chronos.apk
-git add chronos.apk README.md && git commit -m "release: v2.3 chronos.apk and documentation" && git push
+git add chronos.apk README.md && git commit -m "release: v2.4 chronos.apk and documentation" && git push
 ```
 
 The compiled release APK will be generated and synchronized at:
@@ -270,7 +278,7 @@ app/build/outputs/apk/release/app-release.apk
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v2.3 (`versionCode = 13`, R8 minified & resource-shrunk)
+- **App Release Version:** v2.4 (`versionCode = 14`, R8 minified & resource-shrunk)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)

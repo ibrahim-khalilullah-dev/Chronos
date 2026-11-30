@@ -16,15 +16,19 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskType
 import com.example.service.AutomationManager
+import com.example.ui.components.AnchorEditBottomSheet
 import com.example.ui.components.TaskModalBottomSheet
 import com.example.ui.screens.SettingsScreen
 import org.junit.Assert.assertEquals
@@ -549,10 +553,10 @@ class TaskModalBottomSheetUiTest {
     }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("modal_active_flex_hint").assertIsDisplayed()
-    composeTestRule.onNodeWithText("⚡ Auto-flexed to 45m today (Birth duration: 60m preserved)").assertIsDisplayed()
-    composeTestRule.onNode(hasText("1") and hasTestTag("duration_hours_input")).assertIsDisplayed()
-    composeTestRule.onNode(hasText("0") and hasTestTag("duration_mins_input")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("modal_active_flex_hint").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("⚡ Auto-flexed to 45m today (Birth duration: 60m preserved)").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNode(hasText("1") and hasTestTag("duration_hours_input")).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNode(hasText("0") and hasTestTag("duration_mins_input")).performScrollTo().assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("save_task_button").performClick()
     composeTestRule.waitForIdle()
@@ -1300,26 +1304,26 @@ class TaskModalBottomSheetUiTest {
     }
 
     // Default collapsed
-    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2)").assertIsDisplayed()
-    composeTestRule.onNodeWithText("1. ANCHOR", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2.4)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1. TASK", substring = true).assertDoesNotExist()
 
     // Toggle open
     composeTestRule.onNodeWithTag("toggle_cli_grammar_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("1. ANCHOR", substring = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("2. TWIN", substring = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("3. DYNAMIC", substring = true).assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("EndMessage=", substring = true)).onFirst().assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("AutoDelete=1..365", substring = true)).onFirst().assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("Tip: Use NONE", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onNodeWithText("1. TASK", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("2. SPLIT", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("3. ANCHOR", substring = true).assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("EndVoice", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("Del=7", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("Shorthands:", substring = true)).onFirst().assertIsDisplayed()
 
     // Task-only gutter: comment + blank + 2 tasks -> renders task indices "1" and "2", not "3" or "4"
     composeTestRule.onNodeWithTag("console_text_input").performScrollTo().performTextReplacement(
       "# Header comment\n\nMorning Deep Work | 45 | 08:00\nVitamins | 0 | 09:00"
     )
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("console_gutter_task_1").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("console_gutter_task_2").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("console_gutter_task_1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("console_gutter_task_2").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("console_gutter_task_3").assertDoesNotExist()
     composeTestRule.onNodeWithTag("console_gutter_task_4").assertDoesNotExist()
   }
@@ -1542,13 +1546,25 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("50%").assertIsDisplayed()
 
-    // 3. Re-rate via 1-tap -> 100%
+    // 3. Re-rate via unified 2-step flow -> first tap previews Save ✓, tapping another switches, second tap commits
     composeTestRule.onNodeWithTag("re_rate_task_bar_lock_1").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Update Focus Rating:").assertIsDisplayed()
     composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_100").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("100%").assertIsDisplayed()
-    assertEquals(listOf(50, 100), callbacks)
+    composeTestRule.onNodeWithText("Save ✓").assertIsDisplayed()
+    assertEquals("First tap must NOT save yet", listOf(50), callbacks)
+
+    // Switch pill before confirming -> moves pendingPct without saving
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_25").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Switching pills must NOT save yet", listOf(50), callbacks)
+
+    // Second tap on active pending pill commits 25%
+    composeTestRule.onNodeWithTag("rate_pill_bar_lock_1_25").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("25%").assertIsDisplayed()
+    assertEquals(listOf(50, 25), callbacks)
 
     // 4. Switch to SINGLE_RATE_FINAL_7D with unrated state -> shows "1x Final • Locks", then locks on save
     com.example.ui.components.taskRatingCache.clear()
@@ -1779,13 +1795,13 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithText("Free Inter-Task Buffer").assertDoesNotExist()
     composeTestRule.onNodeWithTag("pro_analytics_metrics_grid").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("FOCUS SCORE").assertIsDisplayed()
-    composeTestRule.onNodeWithText("LOGGED TIME").assertIsDisplayed()
+    composeTestRule.onNodeWithText("EARNED TIME").assertIsDisplayed()
     composeTestRule.onNodeWithTag("three_month_trajectory_strip").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("category_highlights_pill").performScrollTo().assertIsDisplayed()
   }
 
   @Test
-  fun `consoleTerminalScreen quick insert chips append snippet and tags into editor`() {
+  fun `consoleTerminalScreen quick insert chips show only 4 form-aligned templates and append snippets`() {
     composeTestRule.setContent {
       MaterialTheme {
         com.example.ui.screens.ConsoleTerminalScreen(
@@ -1796,17 +1812,23 @@ class TaskModalBottomSheetUiTest {
     }
 
     composeTestRule.onNodeWithTag("terminal_quick_insert_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_task").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_reminder").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_split").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_haptic").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("quick_insert_dnd5").assertDoesNotExist()
+
     composeTestRule.onNodeWithTag("quick_insert_task").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("terminal_quick_insert_row")
-      .performScrollToNode(hasTestTag("quick_insert_haptic"))
-    composeTestRule.onNodeWithTag("quick_insert_haptic").performClick()
+    composeTestRule.onNodeWithTag("quick_insert_split").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("console_text_input")
+      .performScrollTo()
       .assertIsDisplayed()
-      .assert(hasText("Deep Focus | 45", substring = true))
-      .assert(hasText("Haptic=N", substring = true))
+      .assert(hasText("Deep Focus | work | 9 AM | 45", substring = true))
+      .assert(hasText("SPLIT | work | 2.00", substring = true))
   }
 
   @Test
@@ -1906,7 +1928,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `settingsScreen bottom delete backup button enforces 5 second countdown and passes cache flag`() {
+  fun `settingsScreen bottom delete backup is scroll gated and enforces 5 second countdown`() {
     var deletedCalled = false
     var capturedClearCache = false
 
@@ -1922,6 +1944,36 @@ class TaskModalBottomSheetUiTest {
         )
       }
     }
+
+    // Initially locked behind subtle bottom pull-down hint
+    composeTestRule.onNodeWithTag("delete_backup_locked_hint").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("delete_backup_card").assertDoesNotExist()
+    composeTestRule.waitForIdle()
+
+    // First scroll fully to the absolute bottom of the page and settle so pageRestedAtBottom becomes true
+    composeTestRule.onRoot().performTouchInput {
+      val midX = centerX
+      down(androidx.compose.ui.geometry.Offset(midX, bottom - 20f))
+      repeat(10) {
+        advanceEventTime(25L)
+        moveBy(androidx.compose.ui.geometry.Offset(0f, -35f))
+      }
+      up()
+    }
+    composeTestRule.waitForIdle()
+
+    // Now pull down past the rested bottom edge to cross pageUnlockThresholdPx (32.dp) without fling
+    composeTestRule.onRoot().performTouchInput {
+      val midX = centerX
+      down(androidx.compose.ui.geometry.Offset(midX, bottom - 20f))
+      repeat(12) {
+        advanceEventTime(30L)
+        moveBy(androidx.compose.ui.geometry.Offset(0f, -20f))
+      }
+      advanceEventTime(100L)
+      up()
+    }
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("delete_backup_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Removes stored backup only • Keeps routines").assertIsDisplayed()
@@ -1980,6 +2032,96 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
 
     assertEquals(true, confirmedForceClear)
+  }
+
+  @Test
+  fun `settingsScreen Day mode syncs live when taskRatingHistory updates and shows earned duration`() {
+    val now = System.currentTimeMillis()
+    val todayKey = com.example.model.localDateIsoFromMillis(now)
+    val workTask = RoutineTask(
+      id = "day_sync_work",
+      title = "Deep Architecture",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 80,
+      category = "work",
+      selectedDays = RoutineDay.allDays()
+    )
+    var history by mutableStateOf(
+      listOf(
+        com.example.model.TaskRatingRecord(
+          taskId = "day_sync_work",
+          taskTitle = "Deep Architecture",
+          category = "work",
+          durationMinutes = 80,
+          ratingPct = 50,
+          timestamp = now,
+          dateKey = todayKey,
+          taskEndMillis = now
+        )
+      )
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          scheduledTasks = listOf(workTask),
+          anchors = emptyList(),
+          dynamicTasks = listOf(workTask),
+          taskRatingHistory = history
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(
+      hasText("Productive Work") and hasText("40m / 1h 20m", substring = true)
+    ).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("40m earned / 1h 20m sched", substring = true).performScrollTo().assertIsDisplayed()
+
+    // Mutate taskRatingHistory to 100% -> updates immediately to 1h 20m earned
+    history = listOf(history.first().copy(ratingPct = 100))
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("1h 20m earned / 1h 20m sched", substring = true).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `taskModalAndAnchorSheet expose sticky Save CTA immediately without scrolling`() {
+    var showTaskSheet by mutableStateOf(true)
+    var showAnchorSheet by mutableStateOf(false)
+    val slot3 = com.example.engine.SchedulerEngine.createDefaultAnchors(360).first { it.slotNumber == 3 }
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        if (showTaskSheet) {
+          TaskModalBottomSheet(
+            initialTask = null,
+            onDismiss = {},
+            onSaveTask = {},
+            onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+            onSaveSlot5 = { _, _, _, _, _ -> }
+          )
+        }
+        if (showAnchorSheet) {
+          AnchorEditBottomSheet(
+            anchor = slot3,
+            onDismiss = {}
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("save_task_button").assertIsDisplayed()
+
+    showTaskSheet = false
+    showAnchorSheet = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("save_anchor_button").assertIsDisplayed()
   }
 }
 

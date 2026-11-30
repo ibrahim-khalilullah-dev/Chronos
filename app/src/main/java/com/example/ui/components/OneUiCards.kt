@@ -280,95 +280,37 @@ fun TaskCompletionRatingBar(
             }
           }
         }
-      } else if (isEditingRating && windowState == RatingWindowState.EDITABLE_24H) {
-        // 1-Tap Re-Rate Inside 24h Window (Cancel preserves existing rating)
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = "Update Focus Rating (1-tap):",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color(0xFF94A3B8)
-          )
-          IconButton(
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              isEditingRating = false
-            },
-            modifier = Modifier.size(26.dp).testTag("cancel_re_rate_${task.id}")
-          ) {
-            Icon(
-              imageVector = Icons.Default.Close,
-              contentDescription = "Cancel Edit",
-              tint = TextTertiary,
-              modifier = Modifier.size(14.dp)
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val percentages = listOf(0, 25, 50, 75, 100)
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          percentages.forEach { pct ->
-            val isCurrent = activeRating == pct
-            Surface(
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                taskRatingCache[cacheKey] = pct
-                onRate(pct)
-                isEditingRating = false
-                pendingPct = null
-              },
-              shape = CircleShape,
-              color = Color.Transparent,
-              border = BorderStroke(
-                width = if (isCurrent) 1.5.dp else 1.dp,
-                color = ratingPillBorderColor(pct, isCurrent)
-              ),
-              modifier = Modifier
-                .weight(1f)
-                .height(32.dp)
-                .testTag("rate_pill_${task.id}_$pct")
-            ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .fillMaxSize()
-                  .background(ratingPillBrush(pct, isCurrent))
-              ) {
-                Text(
-                  text = "$pct%",
-                  fontSize = 11.sp,
-                  fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = ratingPillTextColor(pct, isCurrent),
-                  maxLines = 1,
-                  softWrap = false
-                )
-              }
-            }
-          }
-        }
       } else {
-        // Initial Selection State (2-tap confirmation)
+        // Unified 2-Step Selection State (Initial Rating & 24h Edit)
+        val isEditFlow = isEditingRating && windowState == RatingWindowState.EDITABLE_24H
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Rate Performance & Focus Level:",
+            text = if (isEditFlow) "Update Focus Rating:" else "Rate Performance & Focus Level:",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = Color(0xFF94A3B8)
           )
-          if (windowState == RatingWindowState.SINGLE_RATE_FINAL_7D) {
+          if (isEditFlow) {
+            IconButton(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                pendingPct = null
+                isEditingRating = false
+              },
+              modifier = Modifier.size(26.dp).testTag("cancel_re_rate_${task.id}")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Cancel Edit",
+                tint = TextTertiary,
+                modifier = Modifier.size(14.dp)
+              )
+            }
+          } else if (windowState == RatingWindowState.SINGLE_RATE_FINAL_7D) {
             Surface(
               shape = RoundedCornerShape(6.dp),
               color = lerp(Color(0xFF0B0E14), WarningAmber, 0.26f),
@@ -395,6 +337,8 @@ fun TaskCompletionRatingBar(
         ) {
           percentages.forEach { pct ->
             val isPending = pendingPct == pct
+            val isCurrentInEdit = isEditFlow && pendingPct == null && activeRating == pct
+            val isHighlighted = isPending || isCurrentInEdit
             Surface(
               onClick = {
                 if (isPending) {
@@ -411,8 +355,8 @@ fun TaskCompletionRatingBar(
               shape = CircleShape,
               color = Color.Transparent,
               border = BorderStroke(
-                width = if (isPending) 1.5.dp else 1.dp,
-                color = ratingPillBorderColor(pct, isPending)
+                width = if (isHighlighted) 1.5.dp else 1.dp,
+                color = ratingPillBorderColor(pct, isHighlighted)
               ),
               modifier = Modifier
                 .weight(1f)
@@ -423,13 +367,13 @@ fun TaskCompletionRatingBar(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                   .fillMaxSize()
-                  .background(ratingPillBrush(pct, isPending))
+                  .background(ratingPillBrush(pct, isHighlighted))
               ) {
                 Text(
                   text = if (isPending) "Save ✓" else "$pct%",
                   fontSize = 11.sp,
-                  fontWeight = if (isPending) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = ratingPillTextColor(pct, isPending),
+                  fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
+                  color = ratingPillTextColor(pct, isHighlighted),
                   maxLines = 1,
                   softWrap = false
                 )

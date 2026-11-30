@@ -55,6 +55,19 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
+
+@androidx.compose.runtime.Immutable
+data class AnalyticsSessionEntry(
+  val taskId: String,
+  val taskTitle: String,
+  val dateKey: String,
+  val taskStartMillis: Long,
+  val taskEndMillis: Long,
+  val scheduledMinutes: Int,
+  val earnedMinutesExact: Double,
+  val ratingPct: Int?
+)
 
 @androidx.compose.runtime.Immutable
 data class CategoryAnalyticsItem(
@@ -63,7 +76,10 @@ data class CategoryAnalyticsItem(
   val percentage: Float,
   val sessionsCount: Int,
   val ratedCount: Int,
-  val avgRating: Int?
+  val avgRating: Int?,
+  val scheduledMinutes: Int = totalMinutes,
+  val earnedMinutesExact: Double = totalMinutes.toDouble(),
+  val sessions: List<AnalyticsSessionEntry> = emptyList()
 )
 
 @androidx.compose.runtime.Immutable
@@ -71,7 +87,9 @@ data class MonthlyProgressPoint(
   val label: String,
   val totalMinutes: Int,
   val sessionsCount: Int,
-  val avgRating: Int?
+  val avgRating: Int?,
+  val scheduledMinutes: Int = totalMinutes,
+  val earnedMinutesExact: Double = totalMinutes.toDouble()
 )
 
 @androidx.compose.runtime.Immutable
@@ -86,16 +104,22 @@ data class RangeAnalyticsSummary(
   val categoryItems: List<CategoryAnalyticsItem> = emptyList(),
   val topCategory: CategoryAnalyticsItem? = null,
   val focusNeededCategory: CategoryAnalyticsItem? = null,
-  val monthlyTrajectory: List<MonthlyProgressPoint> = emptyList()
+  val monthlyTrajectory: List<MonthlyProgressPoint> = emptyList(),
+  val scheduledMinutes: Int = totalLoggedMinutes,
+  val earnedMinutesExact: Double = totalLoggedMinutes.toDouble()
 )
 
 private data class UnifiedAnalyticsSession(
   val key: String,
+  val taskId: String,
+  val taskTitle: String,
   val category: AnalyticsCategory,
-  val durationMinutes: Int,
+  val scheduledMinutes: Int,
+  val earnedMinutesExact: Double,
   val dateKey: String,
   val ratingPct: Int?,
-  val timestamp: Long
+  val taskStartMillis: Long,
+  val taskEndMillis: Long
 )
 
 fun computeAnalyticsSummaries(
@@ -126,38 +150,61 @@ fun computeAnalyticsSummaries(
     for (occ in occInWindow) {
       val k = occ.occurrenceKey
       seenKeys.add(k)
+      val schedMins = occ.durationMinutes.coerceAtLeast(0)
+      val rPct = ratingsByKey[k]?.ratingPct
+      val earnedExact = if (rPct != null) {
+        schedMins.toDouble() * (rPct.coerceIn(0, 100) / 100.0)
+      } else {
+        0.0
+      }
       sessions.add(
         UnifiedAnalyticsSession(
           key = k,
+          taskId = occ.taskId,
+          taskTitle = occ.taskTitle,
           category = resolveOccurrenceCategory(occ),
-          durationMinutes = occ.durationMinutes.coerceAtLeast(0),
+          scheduledMinutes = schedMins,
+          earnedMinutesExact = earnedExact,
           dateKey = occ.dateKey,
-          ratingPct = ratingsByKey[k]?.ratingPct,
-          timestamp = occ.taskEndMillis
+          ratingPct = rPct,
+          taskStartMillis = occ.taskStartMillis,
+          taskEndMillis = occ.taskEndMillis
         )
       )
     }
     for (r in ratingsInWindow) {
       val k = "${r.taskId}_${r.dateKey}"
       if (seenKeys.add(k)) {
+        val schedMins = r.durationMinutes.coerceAtLeast(0)
+        val rPct = r.ratingPct.coerceIn(0, 100)
+        val earnedExact = schedMins.toDouble() * (rPct / 100.0)
+        val endMs = if (r.taskEndMillis > 0L) r.taskEndMillis else r.timestamp
+        val startMs = (endMs - schedMins * 60_000L).coerceAtMost(endMs)
         sessions.add(
           UnifiedAnalyticsSession(
             key = k,
+            taskId = r.taskId,
+            taskTitle = r.taskTitle,
             category = resolveRecordCategory(r),
-            durationMinutes = r.durationMinutes.coerceAtLeast(0),
+            scheduledMinutes = schedMins,
+            earnedMinutesExact = earnedExact,
             dateKey = r.dateKey,
-            ratingPct = r.ratingPct,
-            timestamp = r.timestamp
+            ratingPct = rPct,
+            taskStartMillis = startMs,
+            taskEndMillis = endMs
           )
         )
       }
     }
 
     val totalSessionsCount = sessions.size
-    val totalLoggedMinutes = sessions.sumOf { it.durationMinutes }
-    val ratedSessionsCount = ratingsInWindow.size
-    val avgFocusRating = if (ratingsInWindow.isNotEmpty()) {
-      ratingsInWindow.map { it.ratingPct }.average().toInt()
+    val totalScheduledMinutes = sessions.sumOf { it.scheduledMinutes }
+    val totalEarnedExact = sessions.sumOf { it.earnedMinutesExact }
+    val totalEarnedRounded = totalEarnedExact.roundToInt()
+    val ratedValues = sessions.mapNotNull { it.ratingPct }
+    val ratedSessionsCount = ratedValues.size
+    val avgFocusRating = if (ratedValues.isNotEmpty()) {
+      ratedValues.average().roundToInt()
     } else null
 
     val trendDeltaPct: Int? = when (range) {
@@ -167,7 +214,7 @@ fun computeAnalyticsSummaries(
           it.timestamp >= nowMillis - 14L * dayMillis && it.timestamp < cutoff
         }
         if (avgFocusRating != null && prevRatings.isNotEmpty()) {
-          avgFocusRating - prevRatings.map { it.ratingPct }.average().toInt()
+          avgFocusRating - prevRatings.map { it.ratingPct }.average().roundToInt()
         } else null
       }
       AnalyticsTimeRange.MONTH -> {
@@ -175,7 +222,7 @@ fun computeAnalyticsSummaries(
           it.timestamp >= nowMillis - 60L * dayMillis && it.timestamp < cutoff
         }
         if (avgFocusRating != null && prevRatings.isNotEmpty()) {
-          avgFocusRating - prevRatings.map { it.ratingPct }.average().toInt()
+          avgFocusRating - prevRatings.map { it.ratingPct }.average().roundToInt()
         } else null
       }
       AnalyticsTimeRange.THREE_MONTHS -> {
@@ -183,8 +230,8 @@ fun computeAnalyticsSummaries(
         val recentHalf = ratingsInWindow.filter { it.timestamp >= midpoint }
         val earlierHalf = ratingsInWindow.filter { it.timestamp < midpoint }
         if (recentHalf.isNotEmpty() && earlierHalf.isNotEmpty()) {
-          recentHalf.map { it.ratingPct }.average().toInt() -
-            earlierHalf.map { it.ratingPct }.average().toInt()
+          recentHalf.map { it.ratingPct }.average().roundToInt() -
+            earlierHalf.map { it.ratingPct }.average().roundToInt()
         } else null
       }
     }
@@ -193,37 +240,59 @@ fun computeAnalyticsSummaries(
     val daysSinceBaseline = (((nowMillis - baselineMillis).coerceAtLeast(0L)) / dayMillis).toInt() + 1
     val denomDays = minOf(windowDays.toInt(), daysSinceBaseline.coerceAtLeast(1))
     val consistencyPct = if (activeDaysCount == 0) 0 else {
-      ((activeDaysCount.toFloat() / denomDays.toFloat()) * 100f).toInt().coerceIn(0, 100)
+      ((activeDaysCount.toFloat() / denomDays.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
     }
 
     val grouped = sessions.groupBy { it.category.id }
     val categoryItems = grouped.values.mapNotNull { group ->
       val cat = group.firstOrNull()?.category ?: return@mapNotNull null
-      val catMins = group.sumOf { it.durationMinutes }
+      val catSched = group.sumOf { it.scheduledMinutes }
+      val catEarnedExact = group.sumOf { it.earnedMinutesExact }
+      val catEarnedRounded = catEarnedExact.roundToInt()
       val pct = when {
-        totalLoggedMinutes > 0 -> (catMins.toFloat() / totalLoggedMinutes.toFloat()) * 100f
-        totalSessionsCount > 0 -> (group.size.toFloat() / totalSessionsCount.toFloat()) * 100f
+        totalEarnedExact > 0.0 -> ((catEarnedExact / totalEarnedExact) * 100.0).toFloat()
         else -> 0f
       }
       val catRatings = group.mapNotNull { it.ratingPct }
+      val sessionEntries = group
+        .sortedByDescending { it.taskEndMillis }
+        .map { s ->
+          AnalyticsSessionEntry(
+            taskId = s.taskId,
+            taskTitle = s.taskTitle,
+            dateKey = s.dateKey,
+            taskStartMillis = s.taskStartMillis,
+            taskEndMillis = s.taskEndMillis,
+            scheduledMinutes = s.scheduledMinutes,
+            earnedMinutesExact = s.earnedMinutesExact,
+            ratingPct = s.ratingPct
+          )
+        }
       CategoryAnalyticsItem(
         category = cat,
-        totalMinutes = catMins,
+        totalMinutes = catEarnedRounded,
         percentage = pct,
         sessionsCount = group.size,
         ratedCount = catRatings.size,
-        avgRating = if (catRatings.isNotEmpty()) catRatings.average().toInt() else null
+        avgRating = if (catRatings.isNotEmpty()) catRatings.average().roundToInt() else null,
+        scheduledMinutes = catSched,
+        earnedMinutesExact = catEarnedExact,
+        sessions = sessionEntries
       )
-    }.sortedWith(compareByDescending<CategoryAnalyticsItem> { it.totalMinutes }.thenByDescending { it.sessionsCount })
+    }.sortedWith(
+      compareByDescending<CategoryAnalyticsItem> { it.earnedMinutesExact }
+        .thenByDescending { it.scheduledMinutes }
+        .thenByDescending { it.sessionsCount }
+    )
 
     val ratedCategories = categoryItems.filter { it.avgRating != null }
     val topCategory = ratedCategories.maxWithOrNull(
-      compareBy<CategoryAnalyticsItem> { it.avgRating ?: -1 }.thenBy { it.totalMinutes }
+      compareBy<CategoryAnalyticsItem> { it.avgRating ?: -1 }.thenBy { it.earnedMinutesExact }
     ) ?: categoryItems.firstOrNull()
     val focusNeededCategory = ratedCategories
       .filter { it.category.id != topCategory?.category?.id }
       .minWithOrNull(
-        compareBy<CategoryAnalyticsItem> { it.avgRating ?: Int.MAX_VALUE }.thenByDescending { it.totalMinutes }
+        compareBy<CategoryAnalyticsItem> { it.avgRating ?: Int.MAX_VALUE }.thenByDescending { it.earnedMinutesExact }
       )
 
     val monthlyTrajectory = if (range == AnalyticsTimeRange.THREE_MONTHS) {
@@ -237,20 +306,24 @@ fun computeAnalyticsSummaries(
           timeInMillis = nowMillis
           add(Calendar.MONTH, monthOffset)
         }
-        val bucketSessions = sessions.filter { it.timestamp >= startMs && it.timestamp < endMs }
-        val bucketRatings = ratingsInWindow.filter { it.timestamp >= startMs && it.timestamp < endMs }
+        val bucketSessions = sessions.filter { it.taskEndMillis >= startMs && it.taskEndMillis < endMs }
+        val bucketRatings = bucketSessions.mapNotNull { it.ratingPct }
+        val bucketSched = bucketSessions.sumOf { it.scheduledMinutes }
+        val bucketEarnedExact = bucketSessions.sumOf { it.earnedMinutesExact }
         MonthlyProgressPoint(
           label = monthFormatter.format(labelCal.time),
-          totalMinutes = bucketSessions.sumOf { it.durationMinutes },
+          totalMinutes = bucketEarnedExact.roundToInt(),
           sessionsCount = bucketSessions.size,
-          avgRating = if (bucketRatings.isNotEmpty()) bucketRatings.map { it.ratingPct }.average().toInt() else null
+          avgRating = if (bucketRatings.isNotEmpty()) bucketRatings.average().roundToInt() else null,
+          scheduledMinutes = bucketSched,
+          earnedMinutesExact = bucketEarnedExact
         )
       }
     } else emptyList()
 
     return RangeAnalyticsSummary(
       range = range,
-      totalLoggedMinutes = totalLoggedMinutes,
+      totalLoggedMinutes = totalEarnedRounded,
       totalSessionsCount = totalSessionsCount,
       ratedSessionsCount = ratedSessionsCount,
       avgFocusRating = avgFocusRating,
@@ -259,7 +332,9 @@ fun computeAnalyticsSummaries(
       categoryItems = categoryItems,
       topCategory = topCategory,
       focusNeededCategory = focusNeededCategory,
-      monthlyTrajectory = monthlyTrajectory
+      monthlyTrajectory = monthlyTrajectory,
+      scheduledMinutes = totalScheduledMinutes,
+      earnedMinutesExact = totalEarnedExact
     )
   }
 
@@ -1581,10 +1656,31 @@ class RoutineViewModel internal constructor(
     taskEndMillisOverride: Long? = null
   ) {
     val now = System.currentTimeMillis()
-    val taskEndMillis = taskEndMillisOverride ?: computeCompletedTaskEndMillis(task, now)
-    val dateKey = localDateIsoFromMillis(taskEndMillis)
     val currentTodayKey = currentLocalDateIso()
     _todayDateKey.value = currentTodayKey
+    val computedEndMillis = taskEndMillisOverride ?: computeCompletedTaskEndMillis(task, now)
+    val initialDateKey = localDateIsoFromMillis(computedEndMillis)
+    val taskEndMillis = if (taskEndMillisOverride == null) {
+      val existingRecord = _taskRatingHistory.value.firstOrNull {
+        it.taskId == task.id && (it.dateKey == initialDateKey || it.dateKey == currentTodayKey)
+      }
+      if (existingRecord != null && (existingRecord.taskEndMillis > 0L || existingRecord.timestamp > 0L)) {
+        existingRecord.taskEndMillis.takeIf { it > 0L } ?: existingRecord.timestamp
+      } else {
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val currentMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val isCompletedNow = com.example.ui.components.isTaskCompletedAt(task, currentMinute, isToday = true)
+        if (computedEndMillis > now && isCompletedNow) {
+          now
+        } else {
+          computedEndMillis
+        }
+      }
+    } else {
+      taskEndMillisOverride
+    }
+    val dateKey = localDateIsoFromMillis(taskEndMillis)
+    val taskStartMillis = (taskEndMillis - task.durationMinutes.coerceAtLeast(0) * 60_000L).coerceAtMost(taskEndMillis)
     val normalizedCategory = when {
       task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
       task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
@@ -1596,53 +1692,106 @@ class RoutineViewModel internal constructor(
       taskTitle = task.title,
       category = normalizedCategory,
       durationMinutes = task.durationMinutes,
-      ratingPct = ratingPct,
+      ratingPct = ratingPct.coerceIn(0, 100),
       timestamp = taskEndMillis,
       dateKey = dateKey,
       taskEndMillis = taskEndMillis,
       ratedAtMillis = now
     )
     viewModelScope.launch {
-      val (saved, freshHistory, backupPair) = withContext(Dispatchers.IO) {
+      data class RatingSaveResult(
+        val saved: Boolean,
+        val history: List<TaskRatingRecord>,
+        val occurrences90d: List<CompletedTaskOccurrence>?,
+        val backupPair: Pair<BackupVaultStatus, BackupSyncState>?
+      )
+      val res = withContext(Dispatchers.IO) {
         val ok = repository.recordTaskRating(record, now)
+        val occ90 = if (ok) {
+          repository.recordTaskOccurrenceCompleted(task, taskStartMillis, taskEndMillis, nowMillis = now)
+          repository.getCompletedOccurrences90d(now)
+        } else null
         val hist = repository.getTaskRatingHistory()
         val syncPair = if (ok) autoSyncPublicBackupAndRefreshStatus() else null
-        Triple(ok, hist, syncPair)
+        RatingSaveResult(ok, hist, occ90, syncPair)
       }
-      _taskRatingHistory.value = freshHistory
-      syncTodayRatingCache(freshHistory, _todayDateKey.value)
-      if (saved && backupPair != null) {
-        _backupVaultStatus.value = backupPair.first
-        _backupSyncState.value = backupPair.second
+      _taskRatingHistory.value = res.history
+      if (res.saved && res.occurrences90d != null) {
+        _completedOccurrences90d.value = res.occurrences90d
+      }
+      syncTodayRatingCache(res.history, _todayDateKey.value)
+      if (res.saved && res.backupPair != null) {
+        _backupVaultStatus.value = res.backupPair.first
+        _backupSyncState.value = res.backupPair.second
       }
     }
   }
 
   fun recordOccurrenceRating(occurrence: CompletedTaskOccurrence, ratingPct: Int) {
     val now = System.currentTimeMillis()
+    val currentTodayKey = currentLocalDateIso()
+    _todayDateKey.value = currentTodayKey
+    val existingRecord = _taskRatingHistory.value.firstOrNull {
+      it.taskId == occurrence.taskId && it.dateKey == occurrence.dateKey
+    }
+    val resolvedEndMillis = existingRecord?.taskEndMillis?.takeIf { it > 0L }
+      ?: occurrence.taskEndMillis.coerceAtMost(now)
     val record = TaskRatingRecord(
       taskId = occurrence.taskId,
       taskTitle = occurrence.taskTitle,
       category = occurrence.category.ifBlank { "general" },
       durationMinutes = occurrence.durationMinutes.coerceAtLeast(0),
       ratingPct = ratingPct.coerceIn(0, 100),
-      timestamp = occurrence.taskEndMillis,
+      timestamp = resolvedEndMillis,
       dateKey = occurrence.dateKey,
-      taskEndMillis = occurrence.taskEndMillis,
+      taskEndMillis = resolvedEndMillis,
       ratedAtMillis = now
     )
+    val syntheticTask = RoutineTask(
+      id = occurrence.taskId,
+      title = occurrence.taskTitle,
+      type = when {
+        occurrence.slotNumber == 1 -> TaskType.ANCHOR_SLEEP
+        occurrence.slotNumber == 5 -> TaskType.ANCHOR_ELASTIC
+        occurrence.slotNumber != null -> TaskType.ANCHOR_STANDARD
+        else -> TaskType.DYNAMIC
+      },
+      slotNumber = occurrence.slotNumber,
+      startTimeMinute = 0,
+      durationMinutes = occurrence.durationMinutes.coerceAtLeast(0),
+      category = occurrence.category,
+      isFluidTwin = occurrence.isFluidTwin
+    )
     viewModelScope.launch {
-      val (saved, freshHistory, backupPair) = withContext(Dispatchers.IO) {
+      data class OccurrenceSaveResult(
+        val saved: Boolean,
+        val history: List<TaskRatingRecord>,
+        val occurrences90d: List<CompletedTaskOccurrence>?,
+        val backupPair: Pair<BackupVaultStatus, BackupSyncState>?
+      )
+      val res = withContext(Dispatchers.IO) {
         val ok = repository.recordTaskRating(record, now)
+        val occ90 = if (ok) {
+          repository.recordTaskOccurrenceCompleted(
+            syntheticTask,
+            occurrence.taskStartMillis.coerceAtMost(resolvedEndMillis),
+            resolvedEndMillis,
+            nowMillis = now
+          )
+          repository.getCompletedOccurrences90d(now)
+        } else null
         val hist = repository.getTaskRatingHistory()
         val syncPair = if (ok) autoSyncPublicBackupAndRefreshStatus() else null
-        Triple(ok, hist, syncPair)
+        OccurrenceSaveResult(ok, hist, occ90, syncPair)
       }
-      _taskRatingHistory.value = freshHistory
-      syncTodayRatingCache(freshHistory, _todayDateKey.value)
-      if (saved && backupPair != null) {
-        _backupVaultStatus.value = backupPair.first
-        _backupSyncState.value = backupPair.second
+      _taskRatingHistory.value = res.history
+      if (res.saved && res.occurrences90d != null) {
+        _completedOccurrences90d.value = res.occurrences90d
+      }
+      syncTodayRatingCache(res.history, _todayDateKey.value)
+      if (res.saved && res.backupPair != null) {
+        _backupVaultStatus.value = res.backupPair.first
+        _backupSyncState.value = res.backupPair.second
       }
     }
   }

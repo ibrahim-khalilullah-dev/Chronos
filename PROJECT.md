@@ -1,6 +1,6 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 2.3 (`versionCode = 13`)  
+**Version:** 2.4 (`versionCode = 14`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
@@ -56,7 +56,7 @@
 |                          PRESENTATION LAYER                            |
 |                                                                        |
 |  [ MainActivity.kt ]                                                   |
-|    - Single-activity container, WindowInsets edge-to-edge              |
+|    - Single-activity container, WindowInsets edge-to-edge, adjustResize|
 |    - Instant Volume Up/Down dispatchKeyEvent voice stop                |
 |    - Bottom Navigation + Floating Speed-Dial (Manual / Terminal / Doc) |
 |    - Canonical task resolution & drag preview/commit/discard wiring    |
@@ -67,7 +67,7 @@
 |    - Foreground-only 15s clock ticker + midnight rollover + auto-delete|
 |    - Non-destructive _pendingDraftTasks + pendingImpactDiff StateFlows |
 |    - 4-state BackupSyncState + weeklyWorkloads + 2s toast + dateKey    |
-|    - Off-main-thread analyticsSummaries (Day/Week/Month/3-Month)     |
+|    - Reliable end-millis rating sync + Double Earned-Time analytics    |
 |                                                                        |
 |  Screens:                                                              |
 |    ├── TimelineScreen.kt        (Direct schedule rendering, SAF folder |
@@ -75,19 +75,21 @@
 |    │                             & Park Shelf, Sacred Gold Fri, 7d)    |
 |    ├── AutomationCenterScreen.kt(3-state Backup Vault + diff summary + |
 |    │                             confirm dialogs -> DND -> Battery)    |
-|    ├── SettingsScreen.kt        (Flat-Capped Icon Donut, 2x2 Pro Grid,    |
-|    │                             3-Month Trajectory, Vector Voice Studio,|
-|    │                             460/600/310dp 2dp-ScrollBox, Delete Bkp)|
-|    ├── ConsoleTerminalScreen.kt (540dp Studio, v2.1 Key=Value grammar, |
-|    │                             Quick-Insert Chips lazy row)          |
+|    ├── SettingsScreen.kt        (Animated Flat-Capped Icon Donut, 2x2  |
+|    │                             Earned-Time Grid, Session Breakdowns, |
+|    │                             3-Month Trajectory, Vector Studio,    |
+|    │                             Scroll-Gated Delete Backup)           |
+|    ├── ConsoleTerminalScreen.kt (540dp Studio, v2.4 Form-Aligned CLI,  |
+|    │                             4 Quick-Insert Template Chips)        |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
 |                                                                        |
 |  Sheets & Components:                                                  |
-|    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 Vector Domain Pills|
-|    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, 0m Anchor mode) |
-|    ├── RatingCatchUpBottomSheet.kt (7d All/Unrated snapshot catch-up)  |
-|    ├── ChronosArchitectureGuideSheet.kt (VOL. XVII v2.1 Dispatches)    |
-|    └── OneUiCards.kt            (5-type gradients, CircleShape pills)  |
+|    ├── ImeFocusHelper.kt        (bringIntoViewOnFocus IME auto-scroll) |
+|    ├── TaskModalBottomSheet.kt  (Unified Studio, Sticky Save, IME Sync)|
+|    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, Sticky Save,IME)|
+|    ├── RatingCatchUpBottomSheet.kt (7d Catch-Up, 2-step edit flow)     |
+|    ├── ChronosArchitectureGuideSheet.kt (VOL. XVII v2.4 Dispatches)    |
+|    └── OneUiCards.kt            (5-type gradients, 2-step edit pills)  |
 +-----------------------------------+------------------------------------+
                                     |
                                     v
@@ -103,12 +105,13 @@
 |    - Smart Direct Swap + Fluid Twin Same-Gap Partner Exclusion         |
 |                                                                        |
 |  [ ConsoleParser.kt ]                                                  |
-|    - Pipe parser for ANCHOR, TWIN, and DYNAMIC (v2) directives         |
-|    - Clean headerless birth-time/duration backup script exporter       |
+|    - Form-Aligned Smart CLI (Task/Reminder, SPLIT, ANCHOR + v2 legacy) |
+|    - 12h/24h times, 1.20/1h 30m durations, Key=Value shorthands        |
+|    - Lossless concise headerless v2.4 backup exporter                  |
 |                                                                        |
 |  [ RoutineTask.kt ]                                                    |
-|    - Domain models incl. originalStartTimeMinute,                      |
-|      originalDurationMinutes, & manualPlacementOrder                   |
+|    - Domain models, formatAnalyticsDuration(), birth fields &          |
+|      manualPlacementOrder                                              |
 +-----------------------------------+------------------------------------+
                                     |
                                     v
@@ -134,7 +137,7 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled R8-minified v2.3 release APK placed directly at the repository root (`versionCode = 13`, `versionName = "2.3"`).
+- **Purpose:** Compiled R8-minified v2.4 release APK placed directly at the repository root (`versionCode = 14`, `versionName = "2.4"`).
 - **Key Specifications:** Distributed via GitHub Releases (`https://github.com/ibrahim-khalilullah-dev/Chronos/releases/latest/download/chronos.apk`) and raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
 
 #### `/build.gradle.kts`
@@ -167,7 +170,7 @@
 - **Purpose:** Shell script utilizing ImageMagick `convert` to produce multi-density squircle and round launcher icons (`mdpi` to `xxxhdpi`).
 
 #### `/README.md`
-- **Purpose:** Public-facing comprehensive project documentation, v2.3 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
+- **Purpose:** Public-facing comprehensive project documentation, v2.4 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
 
 #### `/PROJECT.md` (This File)
 - **Purpose:** Authoritative AI context map, architectural specification, and engineering blueprint.
@@ -184,7 +187,7 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 13 / `versionName`: `"2.3"`
+  - `versionCode`: 14 / `versionName`: `"2.4"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
   - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`), with `enableV1Signing = true`, `enableV2Signing = true`, and `enableV3Signing = true` explicitly enabled.
   - `buildTypes.release`: Enables `isDebuggable = false`, `isMinifyEnabled = true`, and `isShrinkResources = true`.
@@ -198,7 +201,7 @@
 - **Key Declarations:**
   - Permissions & Queries: `POST_NOTIFICATIONS`, `ACCESS_NOTIFICATION_POLICY` (DND), `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `WAKE_LOCK`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `RECEIVE_BOOT_COMPLETED`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `REQUEST_DELETE_PACKAGES`, plus `<queries>` for `android.intent.action.TTS_SERVICE` enabling Android 11+ TTS engine & Bengali voice-pack discovery.
   - Application: `allowBackup="true"`, custom app icon and round icon, theme `@style/Theme.MyApplication`.
-  - Activity: `MainActivity` (`android:launchMode="singleTop"`) with standard lock-screen security (no `showWhenLocked`/`turnScreenOn`) and `LAUNCHER` intent-filter; lockscreen notifications remain visible via `RoutineAutomationService` (`VISIBILITY_PUBLIC`).
+  - Activity: `MainActivity` (`android:launchMode="singleTop"`, `android:windowSoftInputMode="adjustResize"`) with standard lock-screen security (no `showWhenLocked`/`turnScreenOn`) and `LAUNCHER` intent-filter; lockscreen notifications remain visible via `RoutineAutomationService` (`VISIBILITY_PUBLIC`).
   - Service: `RoutineAutomationService` with `foregroundServiceType="mediaPlayback"`.
   - Receivers: `RoutineAlarmReceiver` (actions `ACTION_START_TASK`, `ACTION_END_TASK`, `ACTION_APPLY_DND`), `BootReceiver` (boot, update, and timezone events).
 
@@ -258,12 +261,14 @@
   - `computeNetFreeGapMinutes(task, nextTask)`, `findEnclosingAnchorBounds()`, `computeHorizontalScrubBounds()`, `applyDragReposition()`, `applyVerticalDropReposition()`, `previewVerticalDrop()`, `computeScheduleImpactDiff()` (`ScheduleImpactItem` with Hold/Park Shelf and Swap labeling).
 
 #### `ConsoleParser.kt`
-- **Purpose:** Grammatical bulk CLI interpreter converting plaintext monospace pipe scripts into strongly typed `RoutineTask` collections.
-- **Directives Supported:**
-  - `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | DndDelay(0-25) | Voice(Y/N) | Message | [FriOverrides] | [Days | Sound | VoiceVol] | [EndTime=... | EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=... | ...]` (canonical `"anchor_slot_$slot"` IDs).
-  - `TWIN | TotalPool(m) | Part1Title | Part1Start | Part1Dur | Part1Voice | Part2Title | Part2Start | Part2Dur | Part2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=... | P2EndTime=... | P1EndMessage=... | P2EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]`.
-  - `DYNAMIC | Name | Duration(m) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndTime=... | EndMessage=... | AutoDelete=1..365 | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]` (and prefix-free equivalent; legacy `"Y"` flex fallback removed with explicit validation).
-- **Lossless Backup Export (`generateRoutineScript()`):** Outputs purely live `ANCHOR`, `TWIN`, and `DYNAMIC` directives using each task's `originalStartTimeMinute` and `originalDurationMinutes` alongside optional non-default `Key=Value` overrides, while `parse()` populates canonical birth fields cleanly.
+- **Purpose:** Form-Aligned Smart CLI interpreter converting concise monospace pipe scripts into strongly typed `RoutineTask` collections while maintaining full v2 backward compatibility.
+- **Directives & Parsing Supported:**
+  - **Flexible Time & Duration:** `parseFlexibleTime()` supports 12h AM/PM (`9 AM`, `9:30 AM`, `12 AM`/`PM`) and 24h (`14:15`, `09:05`). `parseFlexibleDuration()` supports integer minutes (`45`), `Nm`/`XhYm`/`Xh` (`45m`, `1h 30m`, `2h`), `auto`/`-`, and strict 2-digit dot hours (`1.20` = 80m, `0.45` = 45m) while explicitly emitting `ConsoleLineDiagnostic` errors for ambiguous decimals (`1.5`, `1.200`, `1.75`, `0.90`, `1.`). Resolves all 14 exact `RoutineDomainPalette` domain IDs and aliases via `resolveCategoryAlias()`.
+  - **Dynamic / 0m Reminder:** `Title | [Priority] | Category | Start | [Dur] | [Voice] | [EndVoice] | [Days] | [Tags...]` (also legacy `DYNAMIC`). `0m` durations cleanly become Reminders with DND/Flex/Rest/EndVoice disabled.
+  - **`SPLIT` (Form-Aligned Twin) & Legacy `TWIN`:** `SPLIT | [Pool] | P1Title | P1Start | [P1Dur|auto] | [P1Voice] | P2Title | P2Start | [P2Dur|auto] | [P2Voice] | Category | Days | [Tags...]` with automatic pool/remainder balancing, auto-enabled voice when custom voice text is given, and legacy `TWIN` compatibility.
+  - **`ANCHOR`:** `ANCHOR | Slot(1-7) | Title | Start | [Dur(0=Alert)] | [Voice] | [EndVoice] | [Days(or NONE)] | [FriTitle=... | FriStart=... | FriDur=... | FriVoice=... | FriEndVoice=... | Tags...]` alongside legacy v2 positional Anchor lines.
+  - **Optional Shorthands:** Supports `DND=5|Y|N`, `Flex=`, `Rest=`/`Buffer=`, `Alert=`/`Sound=`, `Del=`/`AutoDelete=`, `End=`/`EndTime=`, `EndVoice=`/`EndMessage=`, `Vol=`, `Haptic=`, `Pause=`, `Days=`, `NotifTitle=`, `NotifBody=`, `RingtoneTitle=`, `RingtoneUri=`, and standalone weekday tokens (`Sat,Sun`, `WEEKDAYS`, `WEEKENDS`, `ALL`, `FRI`).
+- **Lossless Concise Export (`generateRoutineScript()`):** Outputs live form-aligned `ANCHOR`, `SPLIT`, and Dynamic/Reminder lines using each task's `originalStartTimeMinute` and `originalDurationMinutes` (zero `#` or blank lines) with non-default shorthand tags (`DND=`, `Flex=`, `EndVoice=`, etc.).
 - **Diagnostics:** Emits `ConsoleLineDiagnostic` with line numbers and syntax validation messages.
 
 ---
@@ -301,30 +306,30 @@
 - **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, SAF `OpenDocumentTree` backup folder picker + Backup Conflict AlertDialog, dynamic launcher shortcut `force_delete_uninstall` (`ACTION_FORCE_DELETE_SHORTCUT` -> 5s `ForceDeleteShortcutDialog` -> `Intent.ACTION_DELETE`), One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, Hold/Park Shelf & Engine pending controls wiring, and hardware Volume Up/Down voice stop.
 
 #### `RoutineViewModel.kt`
-- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), off-main-thread `analyticsSummaries` (`StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>>` via `computeAnalyticsSummaries()`), `navigateToTimeline` control on backup/restore actions, `deleteBackupData()` vault wipe wiring, in-place Engine edits & immediate Trash commits, hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
+- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), reliable `recordTaskRating()` / `recordOccurrenceRating()` (reusing stored `taskEndMillis`, clamping end millis when missing, syncing `taskRatingCache` on write rejection, and upserting missing `CompletedTaskOccurrence` snapshots), off-main-thread Earned-Time `analyticsSummaries` (`AnalyticsSessionEntry`, `earnedMinutesExact: Double`, `scheduledMinutes: Int`, `.roundToInt()` display rounding), `navigateToTimeline` control on backup/restore actions, `deleteBackupData()` vault wipe wiring, in-place Engine edits & immediate Trash commits, hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
 
 #### `OneUiCards.kt` (`ui/components/`)
-- **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`).
-- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, solid saturated `CircleShape` vector domain pills (`dynamic_task_category_badge_*`), full `CircleShape` completion rating pills (`rate_pill_*`), Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), midnight `24:00` (`end < 1440`) wrap-aware completion evaluation, and glitch-free drag animations.
+- **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`) and `TaskCompletionRatingBar`.
+- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, solid saturated `CircleShape` vector domain pills (`dynamic_task_category_badge_*`), unified 2-step focus rating & re-rating flow (`"Update Focus Rating:"`, `pendingPct` preview -> `"Save ✓"` commit + safe `×` cancel), Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), midnight `24:00` (`end < 1440`) wrap-aware completion evaluation, and glitch-free drag animations.
 
-#### `TaskModalBottomSheet.kt` & `AnchorEditBottomSheet.kt` (`ui/components/`)
-- **Purpose:** Unified Obsidian Studio sheets for creating and editing Single Dynamic Tasks, Fluid Twin pairs, and all 7 Circadian Anchors (including Slot 3 Friday Jumu'ah Dual Mode).
-- **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, solid saturated `CircleShape` vector domain selector & `"Select Routine Domain"` 2-column grid (no emoji category prefixes in default titles), `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
+#### `ImeFocusHelper.kt`, `TaskModalBottomSheet.kt` & `AnchorEditBottomSheet.kt` (`ui/components/`)
+- **Purpose:** Unified Obsidian Studio sheets for creating and editing Single Dynamic Tasks, Fluid Twin pairs, and all 7 Circadian Anchors (including Slot 3 Friday Jumu'ah Dual Mode), paired with `Modifier.bringIntoViewOnFocus()` in `ImeFocusHelper.kt`.
+- **Key Features:** Single IME-padded container (`contentWindowInsets = { WindowInsets(0,0,0,0) }`, `imePadding().navigationBarsPadding()`), sticky bottom Save footer outside `verticalScroll`, automatic keyboard-aware bring-into-view scrolling across every `OutlinedTextField` / `BasicTextField`, always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, solid saturated `CircleShape` vector domain selector & `"Select Routine Domain"` 2-column grid, `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
 
 #### `ChronosArchitectureGuideSheet.kt` (`ui/components/`)
-- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVII (`v2.1`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches.
+- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVII (`v2.4`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches I–XIV.
 
 #### `RatingCatchUpBottomSheet.kt` (`ui/components/`)
-- **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with solid saturated `CircleShape` vector domain badges, `All`/`Unrated` filter chips, and embedded `TaskCompletionRatingBar` (`resolveRatingWindowState`).
+- **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with solid saturated `CircleShape` vector domain badges, `All`/`Unrated` filter chips, and embedded `TaskCompletionRatingBar` inheriting the unified 2-step edit flow.
 
 #### `TimelineScreen.kt` (`ui/screens/`)
 - **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Play-safe SAF `"Select Backup Folder"` `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, Direct Swap center 40% card hover target, Top Drag-to-Hold drop zone + Holding Tray + Parked Commit Guard dialog, corner stopwatch net free-gap pills, and outer-container `PointerEventPass.Initial` drag scheduling.
 
 #### `SettingsScreen.kt` (`ui/screens/`)
-- **Features:** Interactive 24-Hour & Historical Flat-Capped (`StrokeCap.Butt`) Category Donut Dial (`276.dp` `Canvas` with radial slice gaps, centered `19.dp` white `ImageVector` icons, `2.dp` white selection highlight arcs, and `inspected_category_card`), bounded `NestedScrollListBox` containers (`460.dp` Category Progress, `600.dp` Routine Tasks Overview, and `310.dp` Voice Persona Studio without `Expand All` buttons, rendered with `14.dp` fade scrims and `2.dp` muted gray scroll indicators), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, redesigned emoji-free **Voice Persona Studio** with vector icon wells & `"Install Natural Voices"` pill, **3-Mode Task Pause & Vacation Engine**, bottom `"Delete Backup"` 5-second confirmation dialog (`delete_backup_button`), and in-place floating `pending_edits_header_controls`.
+- **Features:** Real-time Day `taskRatingHistory` sync; smooth animated Flat-Capped (`StrokeCap.Butt`) Category Donut Dial (`750ms` sweep animation) & animated Category Progress bars (`650ms` track animation) powered by exact Double **Earned Time** (`ScheduledMinutes × RatingPct / 100.0`) and strict `formatAnalyticsDuration()` (`Xh Ym`) across Day, Week, Month, and 3-Month horizons; expandable `CategoryHistoryBreakdown` session lists + `inspected_category_card` earned/scheduled breakdown; 2×2 Pro Metrics Grid (`FOCUS SCORE`, `EARNED TIME`, `RATED SESSIONS`, `CONSISTENCY`); `3-MONTH TRAJECTORY` strip; Category Highlights pill; `⭐ 7d Ratings` catch-up pill; redesigned emoji-free **Voice Persona Studio** with vector icon wells & `"Install Natural Voices"` pill; **3-Mode Task Pause & Vacation Engine**; scroll-gated bottom `"Delete Backup"` protection (`overviewNestedScrollConnection` + `pageNestedScrollConnection` + `delete_backup_locked_hint` + 5s confirm dialog); and in-place floating `pending_edits_header_controls`.
 
 #### `ConsoleTerminalScreen.kt`, `AutomationCenterScreen.kt`, `TrashBinScreen.kt` (`ui/screens/`)
-- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, horizontal `Quick-Insert Chips` `LazyRow` (`terminal_quick_insert_row`), `v2.1` `Key=Value` grammar guide, ghost autocomplete & lossless backup; 3-state Storage Backup Vault in Automation Center (`Restore from Storage`, `Backup to Storage`, `Update Storage`, `Restore & Replace`, `BackupDiffSummary` card, confirmation dialogs staying on Automation tab); 30-day soft-delete Trash Bin.
+- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, streamlined **4-chip Quick-Insert Template Row** (`quick_insert_task`, `quick_insert_reminder`, `quick_insert_split`, `quick_insert_anchor`), `v2.4` Form-Aligned Smart CLI grammar guide, ghost autocomplete & lossless concise backup; 3-state Storage Backup Vault in Automation Center (`Restore from Storage`, `Backup to Storage`, `Update Storage`, `Restore & Replace`, `BackupDiffSummary` card, confirmation dialogs staying on Automation tab); 30-day soft-delete Trash Bin.
 
 #### `Color.kt`, `Theme.kt`, `Type.kt` (`ui/theme/`)
 - **Purpose:** Centralized Material Design 3 and Samsung One UI 8.5 theme definition with AMOLED Obsidian palette (`#0B0E14`) and `RoutineDomainPalette` (`14` fixed solid saturated `CircleShape` domain styles + `2` anchor styles powered by crisp white `ImageVector` glyphs including custom `StudyingGlassesIcon`).
@@ -368,6 +373,11 @@ Gap pills render exclusively when $\text{NetGap} > 0$.
 ### 7. Horizontal Scrub Bounds & Drag Priority Invariant
 $$\text{ScrubMin} = \max(G_{\text{start}}, A_{\text{start}}), \quad \text{ScrubMax} = \max\left(\text{ScrubMin}, \; \min(G_{\text{end}}, A_{\text{end}}) - (\text{dur}_T + B_T)\right)$$
 Manual drag confirmation updates `startTimeMinute` and `originalStartTimeMinute` to the confirmed target time and assigns a monotonic `manualPlacementOrder`.
+
+### 8. Earned Focus Time & Double Summation Invariant
+For every completed/logged session $s$ with scheduled duration $D_s \ge 0$ and optional focus rating $r_s \in \{0, 25, 50, 75, 100\}$:
+$$\text{EarnedExact}(s) = \begin{cases} D_s \cdot \dfrac{r_s}{100.0} & \text{if } r_s \neq \text{null} \\ 0.0 & \text{if } r_s = \text{null (Unrated)} \end{cases}$$
+Exact values sum in IEEE-754 `Double` across sessions, categories, and monthly buckets before calling `.roundToInt()` solely for UI display, formatted strictly via `formatAnalyticsDuration()` as `Xh Ym` (when $\ge 60\text{m}$) or `Ym`. Unrated sessions never contribute to `avgFocusRating`, whereas `0%` sessions contribute `0.0` earned minutes and count as `0` in averages.
 
 ---
 

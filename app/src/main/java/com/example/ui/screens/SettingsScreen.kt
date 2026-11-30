@@ -11,6 +11,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -107,10 +110,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,8 +130,12 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -136,6 +145,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.ScheduleImpactItem
@@ -146,7 +156,9 @@ import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
 import com.example.model.currentLocalDateIso
+import com.example.model.formatAnalyticsDuration
 import com.example.service.AutomationManager
+import com.example.ui.AnalyticsSessionEntry
 import com.example.ui.RangeAnalyticsSummary
 import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.taskRatingCache
@@ -166,6 +178,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
 import com.example.ui.theme.WarningAmber
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
@@ -335,7 +348,10 @@ data class CategoryAggregate(
   val totalMinutes: Int,
   val percentage: Float,
   val taskCount: Int,
-  val avgRating: Int?
+  val avgRating: Int?,
+  val scheduledMinutes: Int = totalMinutes,
+  val earnedMinutesExact: Double = totalMinutes.toDouble(),
+  val sessions: List<AnalyticsSessionEntry> = emptyList()
 )
 
 /**
@@ -390,6 +406,8 @@ fun SettingsScreen(
   var inspectedCategoryId by remember { mutableStateOf<String?>(null) }
   val categoryListScrollState = rememberScrollState()
   val overviewListScrollState = rememberScrollState()
+  val pageScrollState = rememberScrollState()
+  val density = LocalDensity.current
 
   // Effective tasks to visualize
   val effectiveTasks = remember(scheduledTasks, slot1Task, slot2Task) {
@@ -403,6 +421,26 @@ fun SettingsScreen(
   // Calculate day metrics
   val totalScheduledDayMinutes = remember(effectiveTasks) {
     effectiveTasks.sumOf { it.durationMinutes }.coerceAtMost(1440)
+  }
+
+  // Live snapshot of in-memory rating cache + persisted rating history for today
+  val ratingCacheSnapshot = taskRatingCache.toMap()
+  val todayRatingsByTaskId = remember(taskRatingHistory, todayDateKey) {
+    taskRatingHistory
+      .filter { it.dateKey == todayDateKey }
+      .associateBy { it.taskId }
+  }
+  fun resolveTodayRatingPct(taskId: String): Int? =
+    todayRatingsByTaskId[taskId]?.ratingPct ?: ratingCacheSnapshot[taskRatingCacheKey(taskId, todayDateKey)]
+
+  val todayDayWindowBaseMillis = remember(todayDateKey) {
+    val cal = Calendar.getInstance().apply {
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    cal.timeInMillis
   }
 
   // Historical data filtered by selected range (90-day threshold auto-purged)
@@ -440,24 +478,60 @@ fun SettingsScreen(
     }
   }
 
-  // Aggregated Categories (90d occurrence + rating summaries for historical modes; scheduled routine for Day mode)
-  val categoryAggregates = remember(effectiveTasks, selectedRange, activeHistoricalSummary, rangeFilteredHistory, todayDateKey) {
+  // Aggregated Categories (90d occurrence + rating summaries for historical modes; scheduled + earned for Day mode)
+  val categoryAggregates = remember(
+    effectiveTasks,
+    selectedRange,
+    activeHistoricalSummary,
+    rangeFilteredHistory,
+    todayDateKey,
+    taskRatingHistory,
+    ratingCacheSnapshot
+  ) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
-      val totalTimePool = 1440
+      val totalDayEarnedExact = effectiveTasks.sumOf { t ->
+        val r = resolveTodayRatingPct(t.id)
+        if (r != null) t.durationMinutes.toDouble() * (r.coerceIn(0, 100) / 100.0) else 0.0
+      }
       val grouped = effectiveTasks.groupBy { resolveTaskCategory(it) }
       grouped.map { (category, tasks) ->
-        val totalMins = tasks.sumOf { it.durationMinutes }
-        val pct = if (totalTimePool > 0) (totalMins.toFloat() / totalTimePool.toFloat()) * 100f else 0f
-        val ratings = tasks.mapNotNull { taskRatingCache[taskRatingCacheKey(it.id, todayDateKey)] }
-        val avgRating = if (ratings.isNotEmpty()) ratings.average().toInt() else null
+        val schedMins = tasks.sumOf { it.durationMinutes }
+        val earnedExact = tasks.sumOf { t ->
+          val r = resolveTodayRatingPct(t.id)
+          if (r != null) t.durationMinutes.toDouble() * (r.coerceIn(0, 100) / 100.0) else 0.0
+        }
+        val pct = if (totalDayEarnedExact > 0.0) ((earnedExact / totalDayEarnedExact) * 100.0).toFloat() else 0f
+        val ratings = tasks.mapNotNull { resolveTodayRatingPct(it.id) }
+        val avgRating = if (ratings.isNotEmpty()) ratings.average().roundToInt() else null
+        val sessionEntries = tasks.sortedBy { it.startTimeMinute }.map { t ->
+          val r = resolveTodayRatingPct(t.id)
+          val startMs = todayDayWindowBaseMillis + t.startTimeMinute * 60_000L
+          val endMs = startMs + t.durationMinutes.coerceAtLeast(0) * 60_000L
+          AnalyticsSessionEntry(
+            taskId = t.id,
+            taskTitle = t.title,
+            dateKey = todayDateKey,
+            taskStartMillis = startMs,
+            taskEndMillis = endMs,
+            scheduledMinutes = t.durationMinutes,
+            earnedMinutesExact = if (r != null) t.durationMinutes.toDouble() * (r.coerceIn(0, 100) / 100.0) else 0.0,
+            ratingPct = r
+          )
+        }
         CategoryAggregate(
           category = category,
-          totalMinutes = totalMins,
+          totalMinutes = earnedExact.roundToInt(),
           percentage = pct,
           taskCount = tasks.size,
-          avgRating = avgRating
+          avgRating = avgRating,
+          scheduledMinutes = schedMins,
+          earnedMinutesExact = earnedExact,
+          sessions = sessionEntries
         )
-      }.sortedByDescending { it.totalMinutes }
+      }.sortedWith(
+        compareByDescending<CategoryAggregate> { it.earnedMinutesExact }
+          .thenByDescending { it.scheduledMinutes }
+      )
     } else {
       val summaryItems = activeHistoricalSummary?.categoryItems
       if (!summaryItems.isNullOrEmpty()) {
@@ -467,37 +541,80 @@ fun SettingsScreen(
             totalMinutes = item.totalMinutes,
             percentage = item.percentage,
             taskCount = item.sessionsCount,
-            avgRating = item.avgRating
+            avgRating = item.avgRating,
+            scheduledMinutes = item.scheduledMinutes,
+            earnedMinutesExact = item.earnedMinutesExact,
+            sessions = item.sessions
           )
         }
       } else {
-        val totalTimePool = rangeFilteredHistory.sumOf { it.durationMinutes }
+        val totalEarnedPool = rangeFilteredHistory.sumOf {
+          it.durationMinutes.toDouble() * (it.ratingPct.coerceIn(0, 100) / 100.0)
+        }
         val grouped = rangeFilteredHistory.groupBy { resolveRecordCategory(it) }
         grouped.map { (category, records) ->
-          val totalMins = records.sumOf { it.durationMinutes }
-          val pct = if (totalTimePool > 0) (totalMins.toFloat() / totalTimePool.toFloat()) * 100f else 0f
+          val schedMins = records.sumOf { it.durationMinutes }
+          val earnedExact = records.sumOf {
+            it.durationMinutes.toDouble() * (it.ratingPct.coerceIn(0, 100) / 100.0)
+          }
+          val pct = if (totalEarnedPool > 0.0) ((earnedExact / totalEarnedPool) * 100.0).toFloat() else 0f
           val ratings = records.map { it.ratingPct }
-          val avgRating = if (ratings.isNotEmpty()) ratings.average().toInt() else null
+          val avgRating = if (ratings.isNotEmpty()) ratings.average().roundToInt() else null
+          val sessionEntries = records.sortedByDescending { it.timestamp }.map { r ->
+            val endMs = if (r.taskEndMillis > 0L) r.taskEndMillis else r.timestamp
+            val startMs = (endMs - r.durationMinutes.coerceAtLeast(0) * 60_000L).coerceAtMost(endMs)
+            AnalyticsSessionEntry(
+              taskId = r.taskId,
+              taskTitle = r.taskTitle,
+              dateKey = r.dateKey,
+              taskStartMillis = startMs,
+              taskEndMillis = endMs,
+              scheduledMinutes = r.durationMinutes,
+              earnedMinutesExact = r.durationMinutes.toDouble() * (r.ratingPct.coerceIn(0, 100) / 100.0),
+              ratingPct = r.ratingPct
+            )
+          }
           CategoryAggregate(
             category = category,
-            totalMinutes = totalMins,
+            totalMinutes = earnedExact.roundToInt(),
             percentage = pct,
             taskCount = records.size,
-            avgRating = avgRating
+            avgRating = avgRating,
+            scheduledMinutes = schedMins,
+            earnedMinutesExact = earnedExact,
+            sessions = sessionEntries
           )
-        }.sortedByDescending { it.totalMinutes }
+        }.sortedWith(
+          compareByDescending<CategoryAggregate> { it.earnedMinutesExact }
+            .thenByDescending { it.scheduledMinutes }
+        )
       }
     }
   }
 
+  val todayEarnedRounded = remember(effectiveTasks, taskRatingHistory, ratingCacheSnapshot, todayDateKey) {
+    effectiveTasks.sumOf { t ->
+      val r = resolveTodayRatingPct(t.id)
+      if (r != null) t.durationMinutes.toDouble() * (r.coerceIn(0, 100) / 100.0) else 0.0
+    }.roundToInt()
+  }
+
   // Overall Focus Rating average from all tasks with ratings
-  val overallAvgRating = remember(selectedRange, effectiveTasks, activeHistoricalSummary, rangeFilteredHistory, todayDateKey) {
+  val overallAvgRating = remember(
+    selectedRange,
+    effectiveTasks,
+    activeHistoricalSummary,
+    rangeFilteredHistory,
+    todayDateKey,
+    taskRatingHistory,
+    ratingCacheSnapshot
+  ) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
-      val ratings = effectiveTasks.mapNotNull { taskRatingCache[taskRatingCacheKey(it.id, todayDateKey)] }
-      if (ratings.isNotEmpty()) ratings.average().toInt() else null
+      val ratings = effectiveTasks.mapNotNull { resolveTodayRatingPct(it.id) }
+      if (ratings.isNotEmpty()) ratings.average().roundToInt() else null
     } else {
       activeHistoricalSummary?.avgFocusRating
-        ?: if (rangeFilteredHistory.isNotEmpty()) rangeFilteredHistory.map { it.ratingPct }.average().toInt() else null
+        ?: if (rangeFilteredHistory.isNotEmpty()) rangeFilteredHistory.map { it.ratingPct }.average().roundToInt() else null
     }
   }
 
@@ -609,6 +726,130 @@ fun SettingsScreen(
     }
   }
 
+  // Delete Backup scroll-gate protection state
+  val hasOverviewScrollableList = dayResolvedOverviewTasks.isNotEmpty() && filteredOverviewTasks.isNotEmpty()
+  val isOverviewListScrollable = hasOverviewScrollableList &&
+    overviewListScrollState.maxValue > 0 &&
+    overviewListScrollState.maxValue < Int.MAX_VALUE
+
+  var isDeleteBackupUnlocked by remember { mutableStateOf(false) }
+  var isAutoScrollingOnUnlock by remember { mutableStateOf(false) }
+  var overviewRestedAtBottom by remember { mutableStateOf(false) }
+  var overviewBottomDragPx by remember { mutableFloatStateOf(0f) }
+  var pageRestedAtBottom by remember { mutableStateOf(false) }
+  var pageBottomDragPx by remember { mutableFloatStateOf(0f) }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      isDeleteBackupUnlocked = false
+      overviewRestedAtBottom = false
+      overviewBottomDragPx = 0f
+      pageRestedAtBottom = false
+      pageBottomDragPx = 0f
+    }
+  }
+
+  LaunchedEffect(overviewListScrollState.isScrollInProgress, overviewListScrollState.canScrollForward, isOverviewListScrollable) {
+    if (!isOverviewListScrollable || overviewListScrollState.canScrollForward) {
+      overviewRestedAtBottom = false
+      overviewBottomDragPx = 0f
+      if (isDeleteBackupUnlocked && isOverviewListScrollable && overviewListScrollState.canScrollForward) {
+        isDeleteBackupUnlocked = false
+      }
+    } else if (!overviewListScrollState.isScrollInProgress) {
+      overviewRestedAtBottom = true
+    }
+  }
+
+  LaunchedEffect(pageScrollState.isScrollInProgress, pageScrollState.canScrollForward, isOverviewListScrollable) {
+    if (isOverviewListScrollable || pageScrollState.canScrollForward) {
+      pageRestedAtBottom = false
+      pageBottomDragPx = 0f
+    } else if (!pageScrollState.isScrollInProgress) {
+      pageRestedAtBottom = true
+    }
+  }
+
+  LaunchedEffect(isDeleteBackupUnlocked) {
+    if (isDeleteBackupUnlocked) {
+      isAutoScrollingOnUnlock = true
+      withFrameNanos { }
+      pageScrollState.animateScrollTo(pageScrollState.maxValue)
+      isAutoScrollingOnUnlock = false
+    }
+  }
+
+  val overviewUnlockThresholdPx = with(density) { 24.dp.toPx() }
+  val pageUnlockThresholdPx = with(density) { 32.dp.toPx() }
+  val upScrollResetThresholdPx = with(density) { 48.dp.toPx() }
+
+  val overviewNestedScrollConnection = remember(overviewUnlockThresholdPx, isOverviewListScrollable) {
+    object : NestedScrollConnection {
+      override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+      ): Offset {
+        if (isOverviewListScrollable &&
+          !overviewListScrollState.canScrollForward &&
+          overviewRestedAtBottom &&
+          source == NestedScrollSource.UserInput
+        ) {
+          if (available.y < 0f) {
+            overviewBottomDragPx += -available.y
+            if (overviewBottomDragPx >= overviewUnlockThresholdPx) {
+              isDeleteBackupUnlocked = true
+            }
+          } else if (available.y > 0f || consumed.y > 0f) {
+            overviewBottomDragPx = 0f
+          }
+        }
+        return Offset.Zero
+      }
+
+      override suspend fun onPreFling(available: Velocity): Velocity {
+        overviewBottomDragPx = 0f
+        return Velocity.Zero
+      }
+    }
+  }
+
+  val pageNestedScrollConnection = remember(pageUnlockThresholdPx, upScrollResetThresholdPx, isOverviewListScrollable) {
+    object : NestedScrollConnection {
+      override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+      ): Offset {
+        if (source == NestedScrollSource.UserInput) {
+          if (!isOverviewListScrollable &&
+            !pageScrollState.canScrollForward &&
+            pageRestedAtBottom &&
+            available.y < 0f
+          ) {
+            pageBottomDragPx += -available.y
+            if (pageBottomDragPx >= pageUnlockThresholdPx) {
+              isDeleteBackupUnlocked = true
+            }
+          } else if (available.y > 0f || consumed.y > 0f) {
+            pageBottomDragPx = 0f
+            if (isDeleteBackupUnlocked && !isAutoScrollingOnUnlock &&
+              pageScrollState.value < (pageScrollState.maxValue - upScrollResetThresholdPx).coerceAtLeast(0f)
+            ) {
+              isDeleteBackupUnlocked = false
+            }
+          }
+        }
+        return Offset.Zero
+      }
+
+      override suspend fun onPreFling(available: Velocity): Velocity {
+        pageBottomDragPx = 0f
+        return Velocity.Zero
+      }
+    }
+  }
+
   // Task Pause & Vacation State
   var taskToPause by remember { mutableStateOf<RoutineTask?>(null) }
   var pauseMode by remember { mutableStateOf(PauseOption.TODAY_ONLY) }
@@ -628,7 +869,8 @@ fun SettingsScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .verticalScroll(rememberScrollState())
+      .nestedScroll(pageNestedScrollConnection)
+      .verticalScroll(pageScrollState)
       .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
@@ -859,6 +1101,27 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        val donutAnimProgress = remember { Animatable(0f) }
+        LaunchedEffect(viewMode, selectedRange) {
+          if (viewMode == AnalyticsViewMode.DONUT_CHART) {
+            donutAnimProgress.snapTo(0f)
+            donutAnimProgress.animateTo(
+              targetValue = 1f,
+              animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing)
+            )
+          }
+        }
+
+        val barsAnimProgress = remember { Animatable(0f) }
+        LaunchedEffect(viewMode, selectedRange) {
+          barsAnimProgress.snapTo(0f)
+          withFrameNanos { }
+          barsAnimProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+          )
+        }
+
         if (selectedRange != AnalyticsTimeRange.DAY && !hasHistoricalData) {
           // Sleek Samsung One UI Empty State for Historical Analytics (Fresh Install)
           Surface(
@@ -927,6 +1190,7 @@ fun SettingsScreen(
               rememberVectorPainter(image = cat.vectorIcon)
             }
             val fallbackPainter = rememberVectorPainter(image = Icons.Filled.Bolt)
+            val totalAggPct = categoryAggregates.sumOf { it.percentage.toDouble() }
 
             Box(
               modifier = Modifier
@@ -966,9 +1230,12 @@ fun SettingsScreen(
                       } else {
                         var accumDeg = 0.0
                         var matchedCatId: String? = null
-                        val totalPct = categoryAggregates.sumOf { it.percentage.toDouble() }.coerceAtLeast(1.0)
+                        val totalWeight = categoryAggregates.sumOf {
+                          if (totalAggPct > 0.0) it.percentage.toDouble() else it.scheduledMinutes.toDouble()
+                        }.coerceAtLeast(1.0)
                         for (agg in categoryAggregates) {
-                          val sweep = ((agg.percentage.toDouble() / totalPct) * 360.0).coerceAtLeast(1.0)
+                          val weight = if (totalAggPct > 0.0) agg.percentage.toDouble() else agg.scheduledMinutes.toDouble()
+                          val sweep = ((weight / totalWeight) * 360.0).coerceAtLeast(1.0)
                           if (rawAngle >= accumDeg && rawAngle < accumDeg + sweep) {
                             matchedCatId = agg.category.id
                             break
@@ -995,6 +1262,7 @@ fun SettingsScreen(
                 y = (size.height - chartDiameter) / 2f
               )
               val arcSize = Size(chartDiameter, chartDiameter)
+              val anim = donutAnimProgress.value.coerceIn(0f, 1f)
 
               // 1. Draw 360-degree subtle background track
               drawArc(
@@ -1030,8 +1298,9 @@ fun SettingsScreen(
                 )
               }
 
-              // 3. Draw active task segments or historical category slices
+              // 3. Draw active task segments (Day 24h clockwise sweep) or historical category slices (fan 0° -> target)
               if (selectedRange == AnalyticsTimeRange.DAY) {
+                val maxSweepFromTop = 360f * anim
                 effectiveTasks.forEach { task ->
                   if (task.durationMinutes <= 0) return@forEach
                   val isSelected = task.id == inspectedTaskId
@@ -1040,6 +1309,10 @@ fun SettingsScreen(
                   val sweepAngle = ((task.durationMinutes / 1440f) * 360f).coerceAtLeast(1f)
                   val drawStart = if (sweepAngle > 3f) startAngle + 0.6f else startAngle
                   val drawSweep = if (sweepAngle > 3f) sweepAngle - 1.2f else sweepAngle
+
+                  val offsetFromTop = ((drawStart + 90f) + 360f) % 360f
+                  val visibleSweep = (maxSweepFromTop - offsetFromTop).coerceIn(0f, drawSweep)
+                  if (visibleSweep <= 0f) return@forEach
 
                   val effectiveStroke = if (isSelected) strokeWidthPx + 4.dp.toPx() else strokeWidthPx
                   val effectiveColor = if (inspectedTaskId == null || isSelected) {
@@ -1051,7 +1324,7 @@ fun SettingsScreen(
                   drawArc(
                     color = effectiveColor,
                     startAngle = drawStart,
-                    sweepAngle = drawSweep,
+                    sweepAngle = visibleSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
@@ -1068,7 +1341,7 @@ fun SettingsScreen(
                       drawArc(
                         color = Color.White,
                         startAngle = drawStart,
-                        sweepAngle = drawSweep,
+                        sweepAngle = visibleSweep,
                         useCenter = false,
                         topLeft = Offset(center.x - r, center.y - r),
                         size = Size(r * 2f, r * 2f),
@@ -1077,13 +1350,14 @@ fun SettingsScreen(
                     }
                   }
 
-                  if (drawSweep >= 18f) {
+                  if (drawSweep >= 18f && visibleSweep >= drawSweep * 0.6f) {
                     val midDeg = drawStart + drawSweep / 2f
                     val rad = Math.toRadians(midDeg.toDouble())
                     val iconCenterX = center.x + (midRadius * cos(rad)).toFloat()
                     val iconCenterY = center.y + (midRadius * sin(rad)).toFloat()
                     val painter = categoryPainters[category.id] ?: fallbackPainter
-                    val iconAlpha = if (inspectedTaskId == null || isSelected) 1f else 0.45f
+                    val revealFactor = ((visibleSweep / drawSweep) - 0.5f) * 2f
+                    val iconAlpha = (if (inspectedTaskId == null || isSelected) 1f else 0.45f) * revealFactor.coerceIn(0f, 1f)
                     translate(left = iconCenterX - iconSizePx / 2f, top = iconCenterY - iconSizePx / 2f) {
                       with(painter) {
                         draw(
@@ -1098,22 +1372,29 @@ fun SettingsScreen(
               } else {
                 var currentAngle = -90f
                 val sliceGapDeg = if (categoryAggregates.size > 1) 2.5f else 0f
-                val totalPct = categoryAggregates.sumOf { it.percentage.toDouble() }.toFloat().coerceAtLeast(1f)
+                val totalWeight = categoryAggregates.sumOf {
+                  if (totalAggPct > 0.0) it.percentage.toDouble() else it.scheduledMinutes.toDouble()
+                }.toFloat().coerceAtLeast(1f)
+                val iconFade = ((anim - 0.55f) / 0.45f).coerceIn(0f, 1f)
                 categoryAggregates.forEach { agg ->
-                  val rawSweep = ((agg.percentage / totalPct) * 360f).coerceAtLeast(1.2f)
+                  val weight = if (totalAggPct > 0.0) agg.percentage else agg.scheduledMinutes.toFloat()
+                  val rawSweep = ((weight / totalWeight) * 360f).coerceAtLeast(1.2f)
                   val drawSweep = (rawSweep - sliceGapDeg).coerceAtLeast(1.2f)
+                  val animStart = -90f + (currentAngle + 90f) * anim
+                  val animSweep = (drawSweep * anim).coerceAtLeast(0.4f)
                   val isSelected = agg.category.id == inspectedCategoryId
                   val effectiveStroke = if (isSelected) strokeWidthPx + 4.dp.toPx() else strokeWidthPx
+                  val baseColor = if (totalAggPct > 0.0) agg.category.color else agg.category.color.copy(alpha = 0.42f)
                   val effectiveColor = if (inspectedCategoryId == null || isSelected) {
-                    agg.category.color
+                    baseColor
                   } else {
-                    agg.category.color.copy(alpha = 0.35f)
+                    baseColor.copy(alpha = 0.35f)
                   }
 
                   drawArc(
                     color = effectiveColor,
-                    startAngle = currentAngle,
-                    sweepAngle = drawSweep,
+                    startAngle = animStart,
+                    sweepAngle = animSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
@@ -1129,8 +1410,8 @@ fun SettingsScreen(
                     listOf(outerArcRadius, innerArcRadius).forEach { r ->
                       drawArc(
                         color = Color.White,
-                        startAngle = currentAngle,
-                        sweepAngle = drawSweep,
+                        startAngle = animStart,
+                        sweepAngle = animSweep,
                         useCenter = false,
                         topLeft = Offset(center.x - r, center.y - r),
                         size = Size(r * 2f, r * 2f),
@@ -1139,13 +1420,13 @@ fun SettingsScreen(
                     }
                   }
 
-                  if (drawSweep >= 18f) {
-                    val midDeg = currentAngle + drawSweep / 2f
+                  if (drawSweep >= 18f && iconFade > 0.01f) {
+                    val midDeg = animStart + animSweep / 2f
                     val rad = Math.toRadians(midDeg.toDouble())
                     val iconCenterX = center.x + (midRadius * cos(rad)).toFloat()
                     val iconCenterY = center.y + (midRadius * sin(rad)).toFloat()
                     val painter = categoryPainters[agg.category.id] ?: fallbackPainter
-                    val iconAlpha = if (inspectedCategoryId == null || isSelected) 1f else 0.45f
+                    val iconAlpha = (if (inspectedCategoryId == null || isSelected) 1f else 0.45f) * iconFade
                     translate(left = iconCenterX - iconSizePx / 2f, top = iconCenterY - iconSizePx / 2f) {
                       with(painter) {
                         draw(
@@ -1174,6 +1455,10 @@ fun SettingsScreen(
             ) {
               if (inspectedTask != null && selectedRange == AnalyticsTimeRange.DAY) {
                 val cat = resolveTaskCategory(inspectedTask)
+                val taskRating = resolveTodayRatingPct(inspectedTask.id)
+                val taskEarnedInt = if (taskRating != null) {
+                  (inspectedTask.durationMinutes.toDouble() * (taskRating.coerceIn(0, 100) / 100.0)).roundToInt()
+                } else 0
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1194,19 +1479,29 @@ fun SettingsScreen(
                   )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val h = inspectedTask.durationMinutes / 60
-                val m = inspectedTask.durationMinutes % 60
                 Text(
-                  text = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m",
+                  text = formatAnalyticsDuration(inspectedTask.durationMinutes),
                   fontSize = 19.sp,
                   fontWeight = FontWeight.Black,
                   color = Color.White
                 )
-                val share = ((inspectedTask.durationMinutes.toFloat() / 1440f) * 100f).toInt()
+                val share = ((inspectedTask.durationMinutes.toFloat() / 1440f) * 100f).roundToInt()
                 Text(
                   text = "${inspectedTask.formattedStartTime} • $share%",
                   fontSize = 10.sp,
                   color = Color(0xFF94A3B8)
+                )
+                Text(
+                  text = if (taskRating != null) {
+                    "${formatAnalyticsDuration(taskEarnedInt)} earned • ★$taskRating%"
+                  } else {
+                    "Unrated (0m earned)"
+                  },
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (taskRating != null) Color(0xFF10B981) else Color(0xFF94A3B8),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
                 )
               } else if (inspectedCategoryAgg != null && selectedRange != AnalyticsTimeRange.DAY) {
                 val cat = inspectedCategoryAgg.category
@@ -1230,19 +1525,25 @@ fun SettingsScreen(
                   )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val h = inspectedCategoryAgg.totalMinutes / 60
-                val m = inspectedCategoryAgg.totalMinutes % 60
                 Text(
-                  text = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m",
+                  text = formatAnalyticsDuration(inspectedCategoryAgg.earnedMinutesExact.roundToInt()),
                   fontSize = 18.sp,
                   fontWeight = FontWeight.Black,
                   color = Color.White
                 )
-                val ratingSuffix = inspectedCategoryAgg.avgRating?.let { " • ★$it%" } ?: ""
+                val ratingSuffix = inspectedCategoryAgg.avgRating?.let { " • ★$it%" } ?: " • Unrated"
                 Text(
-                  text = "${inspectedCategoryAgg.taskCount} Logged • ${inspectedCategoryAgg.percentage.roundToInt()}%$ratingSuffix",
-                  fontSize = 9.5.sp,
+                  text = "${formatAnalyticsDuration(inspectedCategoryAgg.scheduledMinutes)} sched$ratingSuffix",
+                  fontSize = 9.sp,
                   color = Color(0xFF94A3B8),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = "${inspectedCategoryAgg.taskCount} Logged • ${inspectedCategoryAgg.percentage.roundToInt()}%",
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = Color(0xFF10B981),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
                 )
@@ -1257,32 +1558,41 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 val isHistorical = selectedRange != AnalyticsTimeRange.DAY
                 val displayMinutes = if (isHistorical) {
-                  activeHistoricalSummary?.totalLoggedMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
+                  activeHistoricalSummary?.earnedMinutesExact?.roundToInt()
+                    ?: rangeFilteredHistory.sumOf {
+                      it.durationMinutes.toDouble() * (it.ratingPct.coerceIn(0, 100) / 100.0)
+                    }.roundToInt()
                 } else {
                   totalScheduledDayMinutes
                 }
-                val totalH = displayMinutes / 60
-                val totalM = displayMinutes % 60
                 Text(
-                  text = "${totalH}h ${totalM}m",
+                  text = formatAnalyticsDuration(displayMinutes),
                   fontSize = 19.sp,
                   fontWeight = FontWeight.Black,
                   color = Color.White
                 )
                 if (isHistorical) {
+                  val schedTotal = activeHistoricalSummary?.scheduledMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
                   val completedCount = activeHistoricalSummary?.totalSessionsCount ?: rangeFilteredHistory.size
-                  val avgLabel = overallAvgRating?.let { " • ★$it%" } ?: ""
+                  val avgLabel = overallAvgRating?.let { " • ★$it%" } ?: " • Unrated"
                   Text(
                     text = "${completedCount} Logged$avgLabel",
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFF10B981),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                   )
+                  Text(
+                    text = "of ${formatAnalyticsDuration(schedTotal)} sched",
+                    fontSize = 8.5.sp,
+                    color = Color(0xFF94A3B8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
                   val delta = activeHistoricalSummary?.trendDeltaPct
                   if (delta != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     val deltaColor = when {
                       delta > 0 -> Color(0xFF10B981)
                       delta < 0 -> DangerRed
@@ -1297,82 +1607,125 @@ fun SettingsScreen(
                     )
                   }
                 } else {
-                  val activePct = ((totalScheduledDayMinutes.toFloat() / 1440f) * 100f).toInt()
+                  val activePct = ((totalScheduledDayMinutes.toFloat() / 1440f) * 100f).roundToInt()
                   Text(
                     text = if (totalScheduledDayMinutes > 0) "$activePct% Scheduled" else "0% Pristine",
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFF10B981)
+                  )
+                  val earnedLine = overallAvgRating?.let {
+                    "• ${formatAnalyticsDuration(todayEarnedRounded)} Earned (★$it%)"
+                  } ?: "• 0m Earned • Unrated"
+                  Text(
+                    text = earnedLine,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF38BDF8),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                   )
                 }
               }
             }
           }
 
-          // Inline Floating Inspection Badge below Donut
+          // Inline Floating Inspection Card + Category Breakdown below Donut
           AnimatedVisibility(visible = inspectedTask != null) {
             inspectedTask?.let { task ->
               val cat = resolveTaskCategory(task)
+              val dayCatAgg = categoryAggregates.firstOrNull { it.category.id == cat.id }
+              val taskRating = resolveTodayRatingPct(task.id)
+              val taskEarnedInt = if (taskRating != null) {
+                (task.durationMinutes.toDouble() * (taskRating.coerceIn(0, 100) / 100.0)).roundToInt()
+              } else 0
               Spacer(modifier = Modifier.height(10.dp))
               Surface(
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(14.dp))
-                  .border(1.5.dp, cat.color.copy(alpha = 0.8f), RoundedCornerShape(14.dp)),
+                  .border(1.5.dp, cat.color.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
+                  .testTag("inspected_task_card"),
                 color = Color(0xFF161C28)
               ) {
-                Row(
+                Column(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                   Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Box(
-                      modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(cat.color),
-                      contentAlignment = Alignment.Center
+                    Row(
+                      modifier = Modifier.weight(1f),
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(32.dp)
+                          .clip(CircleShape)
+                          .background(cat.color),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = cat.vectorIcon,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(17.dp)
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Column {
+                        Text(
+                          text = task.title,
+                          fontSize = 13.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color.White,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                          text = "${task.formattedStartTime} → ${task.formattedEndTime} • ${formatAnalyticsDuration(task.durationMinutes)}",
+                          fontSize = 11.sp,
+                          color = cat.color
+                        )
+                        Text(
+                          text = if (taskRating != null) {
+                            "${formatAnalyticsDuration(taskEarnedInt)} earned / ${formatAnalyticsDuration(task.durationMinutes)} sched • ★$taskRating%"
+                          } else {
+                            "Unrated (0m earned / ${formatAnalyticsDuration(task.durationMinutes)} sched)"
+                          },
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.Medium,
+                          color = if (taskRating != null) Color(0xFF10B981) else Color(0xFF94A3B8)
+                        )
+                      }
+                    }
+
+                    IconButton(
+                      onClick = { inspectedTaskId = null },
+                      modifier = Modifier.size(28.dp)
                     ) {
                       Icon(
-                        imageVector = cat.vectorIcon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(17.dp)
-                      )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                      Text(
-                        text = task.title,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                      Text(
-                        text = "${task.formattedStartTime} → ${task.formattedEndTime} • ${task.formattedDuration}",
-                        fontSize = 11.sp,
-                        color = cat.color
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Inspection",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
                       )
                     }
                   }
 
-                  IconButton(
-                    onClick = { inspectedTaskId = null },
-                    modifier = Modifier.size(28.dp)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Close,
-                      contentDescription = "Clear Inspection",
-                      tint = TextSecondary,
-                      modifier = Modifier.size(16.dp)
+                  if (dayCatAgg != null && dayCatAgg.sessions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CategoryHistoryBreakdown(
+                      category = cat,
+                      sessions = dayCatAgg.sessions,
+                      range = AnalyticsTimeRange.DAY,
+                      highlightTaskId = task.id
                     )
                   }
                 }
@@ -1383,9 +1736,8 @@ fun SettingsScreen(
           AnimatedVisibility(visible = inspectedCategoryAgg != null) {
             inspectedCategoryAgg?.let { agg ->
               val cat = agg.category
-              val h = agg.totalMinutes / 60
-              val m = agg.totalMinutes % 60
-              val durStr = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m"
+              val earnedStr = formatAnalyticsDuration(agg.earnedMinutesExact.roundToInt())
+              val schedStr = formatAnalyticsDuration(agg.scheduledMinutes)
               Spacer(modifier = Modifier.height(10.dp))
               Surface(
                 modifier = Modifier
@@ -1395,59 +1747,74 @@ fun SettingsScreen(
                   .testTag("inspected_category_card"),
                 color = Color(0xFF161C28)
               ) {
-                Row(
+                Column(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                   Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Box(
-                      modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(cat.color),
-                      contentAlignment = Alignment.Center
+                    Row(
+                      modifier = Modifier.weight(1f),
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(32.dp)
+                          .clip(CircleShape)
+                          .background(cat.color),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = cat.vectorIcon,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(17.dp)
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Column {
+                        Text(
+                          text = cat.name,
+                          fontSize = 13.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color.White,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                        val ratingText = agg.avgRating?.let { " • ★$it%" } ?: " • Unrated"
+                        Text(
+                          text = "$earnedStr earned / $schedStr sched • ${agg.taskCount}x • ${String.format("%.1f", agg.percentage)}%$ratingText",
+                          fontSize = 10.5.sp,
+                          color = cat.color
+                        )
+                      }
+                    }
+
+                    IconButton(
+                      onClick = { inspectedCategoryId = null },
+                      modifier = Modifier.size(28.dp)
                     ) {
                       Icon(
-                        imageVector = cat.vectorIcon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(17.dp)
-                      )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                      Text(
-                        text = cat.name,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                      val ratingText = agg.avgRating?.let { " • ★ $it%" } ?: ""
-                      Text(
-                        text = "$durStr • ${agg.taskCount} sessions • ${String.format("%.1f", agg.percentage)}%$ratingText",
-                        fontSize = 11.sp,
-                        color = cat.color
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear Category Inspection",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
                       )
                     }
                   }
 
-                  IconButton(
-                    onClick = { inspectedCategoryId = null },
-                    modifier = Modifier.size(28.dp)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Close,
-                      contentDescription = "Clear Category Inspection",
-                      tint = TextSecondary,
-                      modifier = Modifier.size(16.dp)
+                  if (agg.sessions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CategoryHistoryBreakdown(
+                      category = cat,
+                      sessions = agg.sessions,
+                      range = selectedRange
                     )
                   }
                 }
@@ -1459,9 +1826,9 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
               text = if (selectedRange == AnalyticsTimeRange.DAY) {
-                "Tap on any circular dial segment to inspect duration and time"
+                "Tap on any circular dial segment to inspect earned time and ratings"
               } else {
-                "Tap any category slice to inspect logged time & focus score"
+                "Tap any category slice to inspect earned time & session breakdown"
               },
               fontSize = 11.sp,
               color = Color(0xFF64748B),
@@ -1506,6 +1873,10 @@ fun SettingsScreen(
                 ) {
                   categoryAggregates.forEach { item ->
                 val isExpanded = expandedCategoryId == item.category.id
+                val barAnim = barsAnimProgress.value.coerceIn(0f, 1f)
+                val targetBarFraction = if (item.earnedMinutesExact > 0.0) {
+                  (item.percentage / 100f).coerceIn(0.02f, 1f)
+                } else 0f
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
@@ -1528,7 +1899,10 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.weight(1f, fill = false)
+                    ) {
                       Box(
                         modifier = Modifier
                           .size(28.dp)
@@ -1548,23 +1922,24 @@ fun SettingsScreen(
                         text = item.category.name,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                       )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      val h = item.totalMinutes / 60
-                      val m = item.totalMinutes % 60
-                      val durStr = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m"
+                      val earnedStr = formatAnalyticsDuration(item.earnedMinutesExact.roundToInt())
+                      val schedStr = formatAnalyticsDuration(item.scheduledMinutes)
                       Text(
-                        text = "$durStr • ${String.format("%.1f", item.percentage)}%",
-                        fontSize = 12.sp,
+                        text = "$earnedStr / $schedStr • ${String.format("%.1f", item.percentage)}%",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = item.category.color
                       )
 
                       if (item.avgRating != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Box(
                           modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -1584,7 +1959,7 @@ fun SettingsScreen(
 
                   Spacer(modifier = Modifier.height(8.dp))
 
-                  // Linear Progress Bar
+                  // Animated Linear Progress Bar (Earned Share)
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
@@ -1592,16 +1967,18 @@ fun SettingsScreen(
                       .clip(RoundedCornerShape(4.dp))
                       .background(Color(0xFF222B3D))
                   ) {
-                    Box(
-                      modifier = Modifier
-                        .fillMaxWidth(fraction = (item.percentage / 100f).coerceIn(0.02f, 1f))
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(item.category.color)
-                    )
+                    if (targetBarFraction > 0f && barAnim > 0f) {
+                      Box(
+                        modifier = Modifier
+                          .fillMaxWidth(fraction = (targetBarFraction * barAnim).coerceIn(0f, 1f))
+                          .height(7.dp)
+                          .clip(RoundedCornerShape(4.dp))
+                          .background(item.category.color)
+                      )
+                    }
                   }
 
-                  // Expandable Accordion: Task details & historical completion logs
+                  // Expandable Accordion: Shared CategoryHistoryBreakdown across Day, Week, Month & 3 Months
                   AnimatedVisibility(visible = isExpanded) {
                     Column(
                       modifier = Modifier
@@ -1610,110 +1987,11 @@ fun SettingsScreen(
                     ) {
                       HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
                       Spacer(modifier = Modifier.height(8.dp))
-
-                      if (selectedRange == AnalyticsTimeRange.DAY) {
-                        val matchingTasks = effectiveTasks.filter { resolveTaskCategory(it).id == item.category.id }
-                        if (matchingTasks.isEmpty()) {
-                          Text(
-                            text = "No scheduled tasks in this category",
-                            fontSize = 11.sp,
-                            color = TextTertiary,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                          )
-                        } else {
-                          matchingTasks.forEach { t ->
-                            val rating = taskRatingCache[taskRatingCacheKey(t.id, todayDateKey)]
-                            Row(
-                              modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                              horizontalArrangement = Arrangement.SpaceBetween,
-                              verticalAlignment = Alignment.CenterVertically
-                            ) {
-                              Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                  text = t.title,
-                                  fontSize = 12.sp,
-                                  fontWeight = FontWeight.SemiBold,
-                                  color = Color.White,
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                  text = "${t.formattedStartTime} → ${t.formattedEndTime} • ${t.formattedDuration}",
-                                  fontSize = 10.sp,
-                                  color = Color(0xFF94A3B8)
-                                )
-                              }
-                              if (rating != null) {
-                                Surface(
-                                  shape = RoundedCornerShape(6.dp),
-                                  color = Color(0xFF10B981).copy(alpha = 0.2f)
-                                ) {
-                                  Text(
-                                    text = "★ $rating%",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF10B981),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                  )
-                                }
-                              }
-                            }
-                          }
-                        }
-                      } else {
-                        // Historical completion records for this category
-                        val matchingRecords = rangeFilteredHistory.filter { resolveRecordCategory(it).id == item.category.id }
-                        val dateFormat = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-                        if (matchingRecords.isEmpty()) {
-                          Text(
-                            text = "No completed task records in this category",
-                            fontSize = 11.sp,
-                            color = TextTertiary,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                          )
-                        } else {
-                          matchingRecords.forEach { record ->
-                            Row(
-                              modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 5.dp),
-                              horizontalArrangement = Arrangement.SpaceBetween,
-                              verticalAlignment = Alignment.CenterVertically
-                            ) {
-                              Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                  text = record.taskTitle,
-                                  fontSize = 12.sp,
-                                  fontWeight = FontWeight.SemiBold,
-                                  color = Color.White,
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                  text = "${record.durationMinutes}m • ${dateFormat.format(Date(record.timestamp))}",
-                                  fontSize = 10.sp,
-                                  color = Color(0xFF94A3B8)
-                                )
-                              }
-                              Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF10B981).copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f))
-                              ) {
-                                Text(
-                                  text = "★ ${record.ratingPct}%",
-                                  fontSize = 10.sp,
-                                  fontWeight = FontWeight.Bold,
-                                  color = Color(0xFF10B981),
-                                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                              }
-                            }
-                          }
-                        }
-                      }
+                      CategoryHistoryBreakdown(
+                        category = item.category,
+                        sessions = item.sessions,
+                        range = selectedRange
+                      )
                     }
                   }
                 }
@@ -1762,10 +2040,8 @@ fun SettingsScreen(
                       )
                     }
 
-                    val freeH = freeMinutes / 60
-                    val freeM = freeMinutes % 60
                     Text(
-                      text = "${freeH}h ${freeM}m • ${String.format("%.1f", freePct)}%",
+                      text = "${formatAnalyticsDuration(freeMinutes)} • ${String.format("%.1f", freePct)}%",
                       fontSize = 12.sp,
                       color = Color(0xFF64748B)
                     )
@@ -1782,7 +2058,7 @@ fun SettingsScreen(
                   ) {
                     Box(
                       modifier = Modifier
-                        .fillMaxWidth(fraction = (freePct / 100f).coerceIn(0.01f, 1f))
+                        .fillMaxWidth(fraction = ((freePct / 100f) * barsAnimProgress.value).coerceIn(0.01f, 1f))
                         .height(6.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color(0xFF475569))
@@ -1800,14 +2076,17 @@ fun SettingsScreen(
         // ==========================================================
         if (selectedRange != AnalyticsTimeRange.DAY && hasHistoricalData) {
           Spacer(modifier = Modifier.height(14.dp))
-          val loggedMins = activeHistoricalSummary?.totalLoggedMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
+          val earnedMins = activeHistoricalSummary?.earnedMinutesExact?.roundToInt()
+            ?: rangeFilteredHistory.sumOf {
+              it.durationMinutes.toDouble() * (it.ratingPct.coerceIn(0, 100) / 100.0)
+            }.roundToInt()
+          val schedMins = activeHistoricalSummary?.scheduledMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
           val totalSess = activeHistoricalSummary?.totalSessionsCount ?: rangeFilteredHistory.size
           val ratedSess = activeHistoricalSummary?.ratedSessionsCount ?: rangeFilteredHistory.size
           val consistency = activeHistoricalSummary?.consistencyPct ?: 0
           val trendDelta = activeHistoricalSummary?.trendDeltaPct
-          val loggedH = loggedMins / 60
-          val loggedM = loggedMins % 60
-          val loggedStr = if (loggedH > 0 && loggedM > 0) "${loggedH}h ${loggedM}m" else if (loggedH > 0) "${loggedH}h" else "${loggedM}m"
+          val earnedStr = formatAnalyticsDuration(earnedMins)
+          val schedStr = formatAnalyticsDuration(schedMins)
 
           // Row 1 of 2x2 Pro Grid
           Row(
@@ -1859,7 +2138,7 @@ fun SettingsScreen(
               }
             }
 
-            // Card 2: LOGGED TIME
+            // Card 2: EARNED / LOGGED TIME
             Surface(
               modifier = Modifier
                 .weight(1f)
@@ -1869,22 +2148,24 @@ fun SettingsScreen(
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                  text = "LOGGED TIME",
+                  text = "EARNED TIME",
                   fontSize = 9.sp,
                   fontWeight = FontWeight.Bold,
                   color = TextTertiary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = loggedStr,
+                  text = earnedStr,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                   color = Color(0xFF38BDF8)
                 )
                 Text(
-                  text = "$totalSess sessions",
+                  text = "of $schedStr sched • $totalSess",
                   fontSize = 10.sp,
-                  color = TextSecondary
+                  color = TextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
                 )
               }
             }
@@ -1919,7 +2200,7 @@ fun SettingsScreen(
                   fontWeight = FontWeight.Bold,
                   color = Color(0xFFA5B4FC)
                 )
-                val cov = if (totalSess > 0) ((ratedSess * 100f) / totalSess).toInt().coerceIn(0, 100) else 0
+                val cov = if (totalSess > 0) ((ratedSess * 100f) / totalSess).roundToInt().coerceIn(0, 100) else 0
                 Text(
                   text = "$cov% rated",
                   fontSize = 10.sp,
@@ -1963,7 +2244,7 @@ fun SettingsScreen(
           val trajectory = activeHistoricalSummary?.monthlyTrajectory.orEmpty()
           if (selectedRange == AnalyticsTimeRange.THREE_MONTHS && trajectory.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            val maxMonthMins = trajectory.maxOfOrNull { it.totalMinutes }?.coerceAtLeast(1) ?: 1
+            val maxMonthEarned = trajectory.maxOfOrNull { it.earnedMinutesExact }?.coerceAtLeast(1.0) ?: 1.0
             Surface(
               modifier = Modifier
                 .fillMaxWidth()
@@ -1985,10 +2266,10 @@ fun SettingsScreen(
                   horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   trajectory.forEach { pt ->
-                    val mh = pt.totalMinutes / 60
-                    val mm = pt.totalMinutes % 60
-                    val mDur = if (mh > 0) "${mh}h ${mm}m" else "${mm}m"
-                    val fillFrac = if (pt.totalMinutes > 0) (pt.totalMinutes.toFloat() / maxMonthMins.toFloat()).coerceIn(0.12f, 1f) else 0.04f
+                    val mDur = formatAnalyticsDuration(pt.earnedMinutesExact.roundToInt())
+                    val fillFrac = if (pt.earnedMinutesExact > 0.0) {
+                      (pt.earnedMinutesExact / maxMonthEarned).toFloat().coerceIn(0.12f, 1f)
+                    } else 0.04f
                     Column(
                       modifier = Modifier
                         .weight(1f)
@@ -2026,7 +2307,7 @@ fun SettingsScreen(
                       ) {
                         Box(
                           modifier = Modifier
-                            .fillMaxWidth(fillFrac)
+                            .fillMaxWidth((fillFrac * barsAnimProgress.value).coerceIn(0f, 1f))
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(Color(0xFF06B6D4))
@@ -2991,7 +3272,9 @@ fun SettingsScreen(
             maxHeight = 600.dp,
             isExpanded = false,
             scrimColor = Color(0xFF121620),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+              .fillMaxWidth()
+              .nestedScroll(overviewNestedScrollConnection)
           ) {
             Column(modifier = Modifier.fillMaxWidth()) {
               filteredOverviewTasks.forEachIndexed { index, task ->
@@ -3237,72 +3520,91 @@ fun SettingsScreen(
       }
     }
 
-    Surface(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(22.dp))
-        .border(BorderStroke(1.dp, DangerRed.copy(alpha = 0.24f)), RoundedCornerShape(22.dp))
-        .testTag("delete_backup_card"),
-      color = Color(0xFF121620),
-      shape = RoundedCornerShape(22.dp)
-    ) {
-      Row(
+    if (!isDeleteBackupUnlocked) {
+      Text(
+        text = if (isOverviewListScrollable) {
+          "Scroll task list to bottom and pull down again to unlock backup deletion"
+        } else {
+          "Pull down at the bottom of the page to unlock backup deletion"
+        },
+        fontSize = 10.5.sp,
+        color = Color(0xFF475569),
+        textAlign = TextAlign.Center,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+          .padding(top = 2.dp, bottom = 4.dp)
+          .testTag("delete_backup_locked_hint")
+      )
+    }
+
+    AnimatedVisibility(visible = isDeleteBackupUnlocked) {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(22.dp))
+          .border(BorderStroke(1.dp, DangerRed.copy(alpha = 0.24f)), RoundedCornerShape(22.dp))
+          .testTag("delete_backup_card"),
+        color = Color(0xFF121620),
+        shape = RoundedCornerShape(22.dp)
       ) {
-        Box(
+        Row(
           modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(DangerRed.copy(alpha = 0.14f)),
-          contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Icon(
-            imageVector = Icons.Filled.DeleteOutline,
-            contentDescription = null,
-            tint = DangerRed,
-            modifier = Modifier.size(20.dp)
-          )
-        }
+          Box(
+            modifier = Modifier
+              .size(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(DangerRed.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Filled.DeleteOutline,
+              contentDescription = null,
+              tint = DangerRed,
+              modifier = Modifier.size(20.dp)
+            )
+          }
 
-        Spacer(modifier = Modifier.width(12.dp))
+          Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "Delete Backup",
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary
-          )
-          Text(
-            text = "Removes stored backup only • Keeps routines",
-            fontSize = 11.sp,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Delete Backup",
+              fontSize = 14.5.sp,
+              fontWeight = FontWeight.Bold,
+              color = TextPrimary
+            )
+            Text(
+              text = "Removes stored backup only • Keeps routines",
+              fontSize = 11.sp,
+              color = TextSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
 
-        Spacer(modifier = Modifier.width(10.dp))
+          Spacer(modifier = Modifier.width(10.dp))
 
-        Surface(
-          onClick = { showDeleteBackupDialog = true },
-          shape = CircleShape,
-          color = DangerRed.copy(alpha = 0.14f),
-          border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
-          modifier = Modifier
-            .heightIn(min = 36.dp)
-            .testTag("delete_backup_button")
-        ) {
-          Text(
-            text = "Delete",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFFFCA5A5),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-          )
+          Surface(
+            onClick = { showDeleteBackupDialog = true },
+            shape = CircleShape,
+            color = DangerRed.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
+            modifier = Modifier
+              .heightIn(min = 36.dp)
+              .testTag("delete_backup_button")
+          ) {
+            Text(
+              text = "Delete",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = Color(0xFFFCA5A5),
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+          }
         }
       }
     }
@@ -3933,6 +4235,337 @@ private fun NestedScrollListBox(
             size = Size(size.width, thumbHeight),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
           )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CategoryHistoryBreakdown(
+  category: AnalyticsCategory,
+  sessions: List<AnalyticsSessionEntry>,
+  range: AnalyticsTimeRange,
+  highlightTaskId: String? = null
+) {
+  if (sessions.isEmpty()) {
+    Text(
+      text = "No completed or scheduled sessions in this category",
+      fontSize = 11.sp,
+      color = TextTertiary,
+      modifier = Modifier.padding(vertical = 4.dp)
+    )
+    return
+  }
+
+  val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.US) }
+  val dayFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.US) }
+  val shortDateFmt = remember { SimpleDateFormat("MMM d", Locale.US) }
+  val monthFmt = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
+  val nowMillis = remember { System.currentTimeMillis() }
+  val todayKey = remember { currentLocalDateIso() }
+  val yesterdayKey = remember(nowMillis) { com.example.model.localDateIsoFromMillis(nowMillis - 86_400_000L) }
+
+  @Composable
+  fun SessionBreakdownRow(session: AnalyticsSessionEntry, showDatePrefix: Boolean = false) {
+    val isHighlighted = highlightTaskId != null && session.taskId == highlightTaskId
+    val earnedStr = formatAnalyticsDuration(session.earnedMinutesExact.roundToInt())
+    val schedStr = formatAnalyticsDuration(session.scheduledMinutes)
+    val startStr = timeFmt.format(Date(session.taskStartMillis))
+    val endStr = timeFmt.format(Date(session.taskEndMillis))
+    val timeWindow = if (session.scheduledMinutes <= 0) startStr else "$startStr → $endStr"
+    val datePrefix = if (showDatePrefix) "${shortDateFmt.format(Date(session.taskEndMillis))} • " else ""
+
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (isHighlighted) category.color.copy(alpha = 0.14f) else Color.Transparent)
+        .padding(horizontal = if (isHighlighted) 6.dp else 0.dp, vertical = 4.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = session.taskTitle,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = Color.White,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = "$datePrefix$timeWindow",
+          fontSize = 9.5.sp,
+          color = Color(0xFF94A3B8)
+        )
+        Text(
+          text = if (session.ratingPct != null) {
+            "$earnedStr earned / $schedStr sched"
+          } else {
+            "Unrated (0m earned / $schedStr sched)"
+          },
+          fontSize = 9.5.sp,
+          color = if (session.ratingPct != null) Color(0xFF38BDF8) else Color(0xFF64748B)
+        )
+      }
+      Spacer(modifier = Modifier.width(8.dp))
+      if (session.ratingPct != null) {
+        Surface(
+          shape = RoundedCornerShape(6.dp),
+          color = Color(0xFF10B981).copy(alpha = 0.2f),
+          border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f))
+        ) {
+          Text(
+            text = "★ ${session.ratingPct}%",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF10B981),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          )
+        }
+      } else {
+        Surface(
+          shape = RoundedCornerShape(6.dp),
+          color = Color(0xFF1E293B),
+          border = BorderStroke(1.dp, Color(0xFF334155))
+        ) {
+          Text(
+            text = "Unrated",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF94A3B8),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          )
+        }
+      }
+    }
+  }
+
+  when (range) {
+    AnalyticsTimeRange.DAY -> {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        sessions.forEach { s ->
+          SessionBreakdownRow(session = s, showDatePrefix = false)
+        }
+      }
+    }
+
+    AnalyticsTimeRange.WEEK -> {
+      val dayGroups = remember(sessions) {
+        sessions
+          .groupBy { it.dateKey }
+          .entries
+          .sortedByDescending { entry -> entry.value.maxOfOrNull { it.taskEndMillis } ?: 0L }
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        dayGroups.forEach { (dateKey, daySessions) ->
+          var expanded by remember(dateKey) { mutableStateOf(true) }
+          val dayHeader = when (dateKey) {
+            todayKey -> "Today"
+            yesterdayKey -> "Yesterday"
+            else -> dayFmt.format(Date(daySessions.first().taskEndMillis))
+          }
+          val earned = formatAnalyticsDuration(daySessions.sumOf { it.earnedMinutesExact }.roundToInt())
+          val sched = formatAnalyticsDuration(daySessions.sumOf { it.scheduledMinutes })
+          val dayRatings = daySessions.mapNotNull { it.ratingPct }
+          val avgText = if (dayRatings.isNotEmpty()) " • ★${dayRatings.average().roundToInt()}%" else " • Unrated"
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(Color(0xFF0E131D))
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = dayHeader,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF93C5FD)
+              )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = "$earned / $sched$avgText",
+                  fontSize = 10.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Icon(
+                  imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                  contentDescription = null,
+                  tint = Color(0xFF64748B),
+                  modifier = Modifier.size(15.dp)
+                )
+              }
+            }
+            AnimatedVisibility(visible = expanded) {
+              Column(modifier = Modifier.padding(top = 4.dp)) {
+                daySessions.sortedByDescending { it.taskEndMillis }.forEach { s ->
+                  SessionBreakdownRow(session = s, showDatePrefix = false)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    AnalyticsTimeRange.MONTH -> {
+      val dayMs = 86_400_000L
+      val weekGroups = remember(sessions, nowMillis) {
+        val grouped = sessions.groupBy { s ->
+          val daysAgo = ((nowMillis - s.taskEndMillis).coerceAtLeast(0L) / dayMs).toInt()
+          (daysAgo / 7).coerceIn(0, 4)
+        }
+        val orderedBuckets = grouped.keys.sortedDescending() // oldest -> newest for Week 1..Week N
+        val totalBuckets = orderedBuckets.size
+        orderedBuckets.mapIndexed { idx, bucketIdx ->
+          val weekNumber = idx + 1
+          val startDaysAgo = minOf(29, (bucketIdx + 1) * 7 - 1)
+          val endDaysAgo = bucketIdx * 7
+          val spanStart = shortDateFmt.format(Date(nowMillis - startDaysAgo * dayMs))
+          val spanEnd = shortDateFmt.format(Date(nowMillis - endDaysAgo * dayMs))
+          val label = "Week $weekNumber ($spanStart – $spanEnd)"
+          Triple(bucketIdx, label, grouped[bucketIdx].orEmpty().sortedByDescending { it.taskEndMillis })
+        }.reversed() // Most recent week first
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        weekGroups.forEach { (bucketIdx, label, weekSessions) ->
+          var expanded by remember(bucketIdx) { mutableStateOf(bucketIdx == 0) }
+          val earned = formatAnalyticsDuration(weekSessions.sumOf { it.earnedMinutesExact }.roundToInt())
+          val sched = formatAnalyticsDuration(weekSessions.sumOf { it.scheduledMinutes })
+          val ratings = weekSessions.mapNotNull { it.ratingPct }
+          val avgText = if (ratings.isNotEmpty()) " • ★${ratings.average().roundToInt()}%" else " • Unrated"
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(Color(0xFF0E131D))
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF93C5FD),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = "$earned / $sched$avgText",
+                  fontSize = 10.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Icon(
+                  imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                  contentDescription = null,
+                  tint = Color(0xFF64748B),
+                  modifier = Modifier.size(15.dp)
+                )
+              }
+            }
+            AnimatedVisibility(visible = expanded) {
+              Column(modifier = Modifier.padding(top = 4.dp)) {
+                weekSessions.forEach { s ->
+                  SessionBreakdownRow(session = s, showDatePrefix = true)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    AnalyticsTimeRange.THREE_MONTHS -> {
+      val dayMs = 86_400_000L
+      val monthGroups = remember(sessions, nowMillis) {
+        val buckets = listOf(
+          Triple(0, nowMillis - 30L * dayMs, nowMillis + 1L),
+          Triple(-1, nowMillis - 60L * dayMs, nowMillis - 30L * dayMs),
+          Triple(-2, nowMillis - 90L * dayMs, nowMillis - 60L * dayMs)
+        )
+        buckets.mapNotNull { (offset, startMs, endMs) ->
+          val matching = sessions.filter { it.taskEndMillis >= startMs && it.taskEndMillis < endMs }
+            .sortedByDescending { it.taskEndMillis }
+          if (matching.isEmpty()) null else {
+            val cal = Calendar.getInstance().apply {
+              timeInMillis = nowMillis
+              add(Calendar.MONTH, offset)
+            }
+            Triple(offset, monthFmt.format(cal.time), matching)
+          }
+        }
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        monthGroups.forEach { (offset, monthLabel, monthSessions) ->
+          var expanded by remember(offset) { mutableStateOf(offset == 0) }
+          val earned = formatAnalyticsDuration(monthSessions.sumOf { it.earnedMinutesExact }.roundToInt())
+          val sched = formatAnalyticsDuration(monthSessions.sumOf { it.scheduledMinutes })
+          val ratings = monthSessions.mapNotNull { it.ratingPct }
+          val avgText = if (ratings.isNotEmpty()) " • ★${ratings.average().roundToInt()}%" else " • Unrated"
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(Color(0xFF0E131D))
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = monthLabel,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF93C5FD),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = "$earned / $sched$avgText",
+                  fontSize = 10.sp,
+                  color = Color(0xFF94A3B8)
+                )
+                Icon(
+                  imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                  contentDescription = null,
+                  tint = Color(0xFF64748B),
+                  modifier = Modifier.size(15.dp)
+                )
+              }
+            }
+            AnimatedVisibility(visible = expanded) {
+              Column(modifier = Modifier.padding(top = 4.dp)) {
+                monthSessions.forEach { s ->
+                  SessionBreakdownRow(session = s, showDatePrefix = true)
+                }
+              }
+            }
+          }
         }
       }
     }

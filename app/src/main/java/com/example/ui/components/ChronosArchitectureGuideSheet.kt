@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -157,7 +158,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XVII • OFFICIAL ARCHITECTURAL SPECIFICATION (v2.1)",
+              text = "VOL. XVII • OFFICIAL ARCHITECTURAL SPECIFICATION (v2.4)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -484,29 +485,29 @@ fun ChronosArchitectureGuideSheet(
           ) {
             Column(modifier = Modifier.padding(12.dp)) {
               Text(
-                text = "1. ANCHOR | Slot(1-7) | Title | Start | Dur(0=Alert) | DND | Delay | Voice | Msg | [FriOverrides] | [Days(or NONE) | Sound | VoiceVol] | [EndTime=... | EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]",
-                color = Color(0xFF06B6D4),
+                text = "1. TASK: Title | [Priority] | Category | Start(9 AM / 09:00) | [Dur(45 / 1.20 / 1h 30m / 0m)] | [Voice] | [EndVoice] | [Days] | [Tags...]",
+                color = Color(0xFF34D399),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
               Text(
-                text = "2. TWIN | Pool | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=... | P2EndTime=... | P1EndMessage=... | P2EndMessage=... | Haptic=... | Pause=...]",
+                text = "2. SPLIT | [Pool] | P1Title | P1Start | [P1Dur|auto] | [P1Voice] | P2Title | P2Start | [P2Dur|auto] | [P2Voice] | Category | Days | [Tags...]",
                 color = Color(0xFF38BDF8),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
               Text(
-                text = "3. DYNAMIC | Name | Dur(0=Reminder) | Start | DND | Days | Voice | Msg | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndTime=... | EndMessage=... | AutoDelete=1..365 | Haptic=... | NotifTitle=... | RingtoneTitle=... | Pause=...]",
-                color = Color(0xFF34D399),
+                text = "3. ANCHOR | Slot(1-7) | Title | Start | [Dur(0=Alert)] | [Voice] | [EndVoice] | [Days(or NONE)] | [FriTitle=... | FriStart=... | FriDur=... | Tags...]",
+                color = Color(0xFF06B6D4),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
               Spacer(modifier = Modifier.height(8.dp))
               Text(
-                text = "Example:\nDeep Work | 90 | 09:30 | Y | Mon,Wed,Fri | Y | Focus session starting now | 15 | 0 | Y | work | 100 | Y | 5 | EndMessage=Focus session complete | Haptic=Y\nTake Vitamins | 0 | 08:00 | N | ALL | Y | Vitamin reminder | 0 | 0 | N | eating | 100 | Y | 0 | AutoDelete=7",
+                text = "Example:\nDeep Work | Priority | work | 9:30 AM | 1.30 | Focus starting now | Mon,Wed,Fri | DND=5 | Flex=15 | Haptic=Y\nDrink Water | general | 8 AM | 0m | Hydrate now | AutoDelete=7\nSPLIT | 120 | Study A | 7 AM | auto | Go A | Study B | 3 PM | auto | Go B | studying | ALL | DND=5",
                 color = Color(0xFFE2E8F0),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -518,7 +519,7 @@ fun ChronosArchitectureGuideSheet(
           Spacer(modifier = Modifier.height(8.dp))
 
           Text(
-            text = "100% Form Parity & Quick-Insert Chips: Supports optional Key=Value tags (EndTime=, Haptic=, NotifTitle=, NotifBody=, RingtoneTitle=, RingtoneUri=, Pause=today|Nd|forever) with lossless Backup export, horizontal Quick-Insert Chips, 0m Anchors, NONE Slot 5 days, and AutoDelete=<days> while preserving Trash across Replace All.",
+            text = "Smart Terminal v2.4 Parity: Accepts 12h/24h times, flexible durations (45, 45m, 1h 30m, strict 2-digit 1.20), optional shorthand tags (DND=5, Flex=15, Rest=5, Alert=Y, Vol=90, EndVoice=..., End=..., Del=14, Haptic=N, Pause=), standalone weekdays, lossless concise Backup export, and full backward compatibility with legacy TWIN/DYNAMIC scripts.",
             color = TextTertiary,
             fontSize = 11.sp,
             lineHeight = 15.sp
@@ -562,7 +563,7 @@ fun ChronosArchitectureGuideSheet(
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "Upon task completion, Chronos records an immutable completion snapshot and offers a 2-step focus rating from [0%] to [100%] in 25% increments. Within 24 hours of task completion you can freely edit your score (with 1-tap re-rate and safe cancel); between 24 hours and 7 days, missed sessions remain available in the 7-Day Focus Catch-Up Sheet for one final save that permanently locks with a 🔒 badge to preserve historical integrity.",
+                text = "Upon task completion, Chronos records an immutable completion snapshot and offers a unified 2-step focus rating from [0%] to [100%] in 25% increments. Within 24 hours of completion, editing an existing score uses the same deliberate 2-step confirmation flow (first tap previews [Save ✓], switching pills updates selection, second tap commits and syncs charts immediately, with safe [×] cancel). Between 24 hours and 7 days, missed sessions remain available in the 7-Day Focus Catch-Up Sheet for one final save that permanently locks with a 🔒 badge.",
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
@@ -571,14 +572,14 @@ fun ChronosArchitectureGuideSheet(
               Spacer(modifier = Modifier.height(10.dp))
 
               Text(
-                text = "🍩 24-Hour Circular Donut Dial",
+                text = "🍩 24-Hour Circular Donut Dial & Smooth Transitions",
                 color = Color(0xFF60A5FA),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "In Settings Analytics, the 24-Hour Donut Chart dynamically maps today's complete 1,440-minute circadian distribution: sleep (purple), fixed anchors (emerald), fluid twins (indigo), and dynamic focus tasks (cyan) with touch-to-inspect segment readouts.",
+                text = "In Settings Analytics, the Circular Donut Chart renders smoothly animated flat-capped vector slices across Day (circadian + earned breakdown) and Week/Month/3-Month modes with touch-to-inspect cards showing exact earned vs. scheduled hours and per-session focus breakdowns.",
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
@@ -587,14 +588,14 @@ fun ChronosArchitectureGuideSheet(
               Spacer(modifier = Modifier.height(10.dp))
 
               Text(
-                text = "📈 90-Day Pro Historical Analytics Engine (Zero Fake Data)",
+                text = "📈 Earned-Time Analytics & 90-Day Pro History",
                 color = Color(0xFFA78BFA),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "Computed off-main-thread across Day, Week, Month, and 3-Month horizons with a 2×2 Pro Metrics Grid (Focus Score + trend delta, Logged Time, Rated Sessions, Consistency), interactive segmented Category Donut slices, a 3-Month Trajectory strip, Top/Focus highlights, and bounded nested-scroll category bars.",
+                text = "Earned Focus Time computes exact Double precision across sessions (ScheduledMinutes × RatingPct / 100.0) with unrated tasks counting 0m earned until scored, rounded only at display time and formatted as Xh Ym. Surfaces a 2×2 Pro Metrics Grid (Focus Score + delta, Earned Time, Rated Sessions, Consistency), animated Category Progress bars, and expandable per-session history lists.",
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
@@ -697,15 +698,60 @@ fun ChronosArchitectureGuideSheet(
           )
         }
 
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // ==============================================================
+        // 15. EDITORIAL DISPATCH XIII: EARNED-TIME & SCROLL-GATED ENGINE
+        // ==============================================================
+        EditorialArticleCard(
+          dispatchNumber = "DISPATCH XIII",
+          title = "Earned-Time Telemetry & Scroll-Gated Vault Guard",
+          lead = "Exact Double Summation, Animated Charts & Accidental-Delete Protection",
+          icon = Icons.Default.Star,
+          accentColor = Color(0xFFF59E0B)
+        ) {
+          Text(
+            text = "v2.4 unifies focus scoring with real-time earned productivity telemetry and protects destructive backup erasure behind intentional gesture physics:\n\n" +
+              "• Real-Time 2-Step Rating Sync: Re-rating any completed task reuses exact completion window timestamps cleanly and updates Timeline, Catch-Up, Donut slices, Category Bars, and Pro KPIs instantaneously.\n" +
+              "• Smooth 60/120 FPS Chart Transitions: Both Category Donut sweeps (750ms ease-out) and Category Progress tracks (650ms ease-out) animate smoothly across Day, Week, Month, and 3-Month range switches.\n" +
+              "• Scroll-Gated Delete Backup Card: Hidden by default behind a subtle pull-down hint; requires scrolling to the bottom and pulling down deliberately past the edge to reveal the 5-second Delete Backup confirmation card, re-locking automatically when scrolling upward.",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+          )
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // ==============================================================
+        // 16. EDITORIAL DISPATCH XIV: SMART IME & FOCUS-AWARE MODALS
+        // ==============================================================
+        EditorialArticleCard(
+          dispatchNumber = "DISPATCH XIV",
+          title = "Smart IME Keyboard Handling & Sticky Studio Actions",
+          lead = "WindowInsets.ime Clearance, Auto-Scroll Focus & Pinned Save CTA",
+          icon = Icons.Default.Tune,
+          accentColor = Color(0xFFA78BFA)
+        ) {
+          Text(
+            text = "Task Studio, Split Twin cards, and Circadian Anchor sheets stay effortless to edit even on compact screens:\n\n" +
+              "• Automatic Focus Bring-Into-View: Every OutlinedTextField and numeric input observes live IME keyboard elevation and scrolls smoothly into view with generous bottom clearance so the cursor is never covered.\n" +
+              "• Sticky Bottom Save Footer: Primary Save actions remain pinned in a crisp Obsidian footer bar above the keyboard while the form body scrolls smoothly inside a single IME-padded container.",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+          )
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
 
         // ==============================================================
-        // 15. EDITORIAL COLOPHON (Footer)
+        // 17. EDITORIAL COLOPHON (Footer)
         // ==============================================================
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v2.1 • 100% PRIVATE • ZERO ANALYTICS",
+          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v2.4 • 100% PRIVATE • ZERO ANALYTICS",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),

@@ -3051,7 +3051,7 @@ class ExampleRobolectricTest {
     val parsed = ConsoleParser.parse(script)
     assertEquals(1, parsed.errorCount)
     val errorDiag = parsed.diagnostics.first { !it.isValid }
-    assertTrue(errorDiag.errorMessage.orEmpty().contains("use TWIN for Fluid Twins"))
+    assertTrue(errorDiag.errorMessage.orEmpty().contains("use SPLIT for Fluid Twins"))
 
     val anchor2 = parsed.parsedAnchors.first { it.slotNumber == 2 }
     assertEquals(75, anchor2.durationMinutes)
@@ -3205,14 +3205,17 @@ class ExampleRobolectricTest {
     )
 
     val week = summaries[com.example.ui.screens.AnalyticsTimeRange.WEEK]!!
-    assertEquals(90, week.totalLoggedMinutes) // t1(60m) + t4(30m), deduplicated
+    assertEquals(54, week.totalLoggedMinutes) // t1(60m @ 90% = 54m) + t4(unrated = 0m)
+    assertEquals(90, week.scheduledMinutes)
+    assertEquals(54.0, week.earnedMinutesExact, 0.001)
     assertEquals(2, week.totalSessionsCount)
     assertEquals(1, week.ratedSessionsCount)
     assertEquals(90, week.avgFocusRating)
     assertEquals(20, week.trendDeltaPct) // 90 vs prev week (70)
 
     val threeMo = summaries[com.example.ui.screens.AnalyticsTimeRange.THREE_MONTHS]!!
-    assertEquals(165, threeMo.totalLoggedMinutes) // 60 + 30 + 30 + 45
+    assertEquals(102, threeMo.totalLoggedMinutes) // 54 + 0 + 21 + 27
+    assertEquals(165, threeMo.scheduledMinutes)
     assertEquals(4, threeMo.totalSessionsCount)
     assertEquals(3, threeMo.monthlyTrajectory.size)
     assertEquals("work", threeMo.topCategory?.category?.id)
@@ -3359,6 +3362,141 @@ class ExampleRobolectricTest {
       tempPubBackup.delete()
       repo.getPrivateMirrorFile().delete()
       cacheDummy.delete()
+    }
+  }
+
+  @Test
+  fun `earnedTimeAnalytics computes exact Double summation zeroPercent inclusion and unrated exclusion`() {
+    val now = System.currentTimeMillis()
+    val todayKey = com.example.model.localDateIsoFromMillis(now - 3_600_000L)
+    val ratings = listOf(
+      com.example.model.TaskRatingRecord(
+        taskId = "e1",
+        taskTitle = "Sprint A",
+        category = "work",
+        durationMinutes = 25,
+        ratingPct = 50,
+        timestamp = now - 3_600_000L,
+        dateKey = todayKey
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "e2",
+        taskTitle = "Sprint B",
+        category = "work",
+        durationMinutes = 25,
+        ratingPct = 50,
+        timestamp = now - 2_400_000L,
+        dateKey = todayKey
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "e3",
+        taskTitle = "Zero Focus Block",
+        category = "studying",
+        durationMinutes = 40,
+        ratingPct = 0,
+        timestamp = now - 1_200_000L,
+        dateKey = todayKey
+      )
+    )
+    val occurrences = listOf(
+      com.example.model.CompletedTaskOccurrence(
+        taskId = "e4",
+        taskTitle = "Unrated Reading",
+        category = "reading",
+        durationMinutes = 30,
+        dateKey = todayKey,
+        taskStartMillis = now - 7_200_000L,
+        taskEndMillis = now - 5_400_000L
+      )
+    )
+
+    val summaries = com.example.ui.computeAnalyticsSummaries(
+      ratingHistory = ratings,
+      occurrences90d = occurrences,
+      baselineMillis = now - 2L * 86_400_000L,
+      nowMillis = now
+    )
+    val week = summaries[com.example.ui.screens.AnalyticsTimeRange.WEEK]!!
+
+    // Two 25m @ 50% sessions sum as Double 12.5 + 12.5 = 25.0 -> 25m (not 13+13=26)
+    val workCat = week.categoryItems.first { it.category.id == "work" }
+    assertEquals(25.0, workCat.earnedMinutesExact, 0.0001)
+    assertEquals(25, workCat.totalMinutes)
+    assertEquals(50, workCat.scheduledMinutes)
+    assertEquals(2, workCat.sessions.size)
+
+    // 0% contributes 0.0 earned minutes and counts in ratedSessionsCount & avgFocusRating: (50+50+0)/3 = 33
+    val studyCat = week.categoryItems.first { it.category.id == "studying" }
+    assertEquals(0.0, studyCat.earnedMinutesExact, 0.0001)
+    assertEquals(0, studyCat.totalMinutes)
+    assertEquals(0, studyCat.avgRating)
+
+    // Unrated contributes 0.0 earned, still counts in totalSessionsCount, excluded from avgFocusRating
+    val readCat = week.categoryItems.first { it.category.id == "reading" }
+    assertEquals(0.0, readCat.earnedMinutesExact, 0.0001)
+    assertEquals(30, readCat.scheduledMinutes)
+    assertEquals(null, readCat.avgRating)
+
+    assertEquals(25, week.totalLoggedMinutes)
+    assertEquals(120, week.scheduledMinutes)
+    assertEquals(4, week.totalSessionsCount)
+    assertEquals(3, week.ratedSessionsCount)
+    assertEquals(33, week.avgFocusRating)
+  }
+
+  @Test
+  fun `viewModel recordTaskRating reuses stored taskEndMillis and updates analyticsSummaries immediately`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("rating_sync_")
+    val repo = RoutineRepository(app, tempPubBackup)
+    val task = RoutineTask(
+      id = "sync_task_1",
+      title = "Focused Coding",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 300,
+      originalStartTimeMinute = 300,
+      durationMinutes = 60,
+      originalDurationMinutes = 60,
+      category = "work",
+      selectedDays = RoutineDay.allDays()
+    )
+    repo.saveAnchors(SchedulerEngine.createDefaultAnchors(360))
+    repo.saveDynamicTasks(listOf(task))
+
+    fun pumpUntil(maxWaitMs: Long = 2500L, predicate: () -> Boolean) {
+      val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+      val deadline = System.currentTimeMillis() + maxWaitMs
+      while (!predicate() && System.currentTimeMillis() < deadline) {
+        mainLooper.idle()
+        if (!predicate()) Thread.sleep(20)
+      }
+      mainLooper.idle()
+    }
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      pumpUntil { vm.dynamicTasks.value.any { it.id == "sync_task_1" } }
+
+      val fixedEndMs = System.currentTimeMillis() - 60_000L
+      vm.recordTaskRating(task = task, ratingPct = 50, taskEndMillisOverride = fixedEndMs)
+      pumpUntil { vm.taskRatingHistory.value.any { it.taskId == "sync_task_1" && it.ratingPct == 50 } }
+
+      // Now edit without override: must reuse stored taskEndMillis and update both history & analyticsSummaries
+      vm.recordTaskRating(task = task, ratingPct = 100, taskEndMillisOverride = null)
+      pumpUntil {
+        vm.taskRatingHistory.value.any { it.taskId == "sync_task_1" && it.ratingPct == 100 } &&
+          (vm.analyticsSummaries.value[com.example.ui.screens.AnalyticsTimeRange.WEEK]?.totalLoggedMinutes == 60)
+      }
+
+      val record = vm.taskRatingHistory.value.first { it.taskId == "sync_task_1" }
+      assertEquals(100, record.ratingPct)
+      assertEquals(fixedEndMs, record.taskEndMillis)
+      assertEquals(60, vm.analyticsSummaries.value[com.example.ui.screens.AnalyticsTimeRange.WEEK]?.totalLoggedMinutes)
+      assertTrue(vm.completedOccurrences7d.value.any { it.taskId == "sync_task_1" })
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
     }
   }
 }

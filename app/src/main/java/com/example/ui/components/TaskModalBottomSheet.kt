@@ -37,10 +37,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1223,6 +1226,7 @@ fun TaskModalBottomSheet(
     sheetState = sheetState,
     sheetGesturesEnabled = false, // CRITICAL: Completely disables drag & swipe-to-dismiss gestures
     dragHandle = null,             // Eliminates the gesture-consuming default drag handle
+    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     containerColor = Color(0xFF080A0F), // True AMOLED Deep Dark
     contentColor = TextPrimary,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -1299,16 +1303,23 @@ fun TaskModalBottomSheet(
       }
     }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    val formScrollState = rememberScrollState()
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .navigationBarsPadding()
+    ) {
       @OptIn(ExperimentalFoundationApi::class)
       CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         Column(
           modifier = Modifier
             .fillMaxWidth()
+            .weight(1f, fill = false)
             .nestedScroll(consumeNestedScrollConnection)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(formScrollState)
             .padding(horizontal = 20.dp, vertical = 6.dp)
-            .padding(bottom = 112.dp) // Room for sticky bottom bar
+            .padding(bottom = 16.dp)
         ) {
           // Plain, static, non-draggable visual indicator pill
           Box(
@@ -1662,7 +1673,10 @@ fun TaskModalBottomSheet(
               value = title,
               onValueChange = { title = it },
               placeholder = { Text("Task name", color = Color(0xFF475569)) },
-              modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
+              modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewOnFocus()
+                .testTag("task_title_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Color(0xFF0A0F1D),
                 unfocusedContainerColor = Color(0xFF0A0F1D),
@@ -2234,6 +2248,7 @@ fun TaskModalBottomSheet(
                           modifier = Modifier
                             .widthIn(min = 18.dp, max = 26.dp)
                             .focusRequester(flexFocusRequester)
+                            .bringIntoViewOnFocus()
                             .testTag("custom_flexibility_input")
                         )
                         Spacer(modifier = Modifier.width(1.dp))
@@ -2378,6 +2393,7 @@ fun TaskModalBottomSheet(
                           modifier = Modifier
                             .widthIn(min = 18.dp, max = 26.dp)
                             .focusRequester(bufferFocusRequester)
+                            .bringIntoViewOnFocus()
                             .testTag("custom_buffer_input")
                         )
                         Spacer(modifier = Modifier.width(2.dp))
@@ -2565,13 +2581,11 @@ fun TaskModalBottomSheet(
       }
 
       // ==============================================================
-      // 7. STICKY BOTTOM ACTION BAR (Over Frosted Glass Surface)
+      // 7. STICKY BOTTOM ACTION BAR (Pinned Above IME & Nav Bar)
       // ==============================================================
       Surface(
-        modifier = Modifier
-          .align(Alignment.BottomCenter)
-          .fillMaxWidth(),
-        color = Color(0xFF080A0F).copy(alpha = 0.95f),
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFF080A0F).copy(alpha = 0.96f),
         border = BorderStroke(1.dp, Color(0xFF1E2C45))
       ) {
         Row(
@@ -3164,7 +3178,10 @@ private fun AnchorEditSection(
         value = fridayTitle,
         onValueChange = onFridayTitleChange,
         placeholder = { Text("Friday anchor name", color = Color(0xFF475569)) },
-        modifier = Modifier.fillMaxWidth().testTag("friday_task_title_input"),
+        modifier = Modifier
+          .fillMaxWidth()
+          .bringIntoViewOnFocus()
+          .testTag("friday_task_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF0A0F1D),
           unfocusedContainerColor = Color(0xFF0A0F1D),
@@ -3287,7 +3304,10 @@ private fun AnchorEditSection(
         value = title,
         onValueChange = onTitleChange,
         placeholder = { Text("Anchor name", color = Color(0xFF475569)) },
-        modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
+        modifier = Modifier
+          .fillMaxWidth()
+          .bringIntoViewOnFocus()
+          .testTag("task_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF0A0F1D),
           unfocusedContainerColor = Color(0xFF0A0F1D),
@@ -3795,6 +3815,7 @@ private fun LuxuryTimeDurationRow(
               modifier = Modifier
                 .widthIn(min = 22.dp, max = 32.dp)
                 .focusRequester(hoursFocusRequester)
+                .bringIntoViewOnFocus()
                 .testTag(hoursTestTag),
               decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.Center) {
@@ -3882,6 +3903,7 @@ private fun LuxuryTimeDurationRow(
               modifier = Modifier
                 .widthIn(min = 22.dp, max = 32.dp)
                 .focusRequester(minsFocusRequester)
+                .bringIntoViewOnFocus()
                 .testTag(minsTestTag),
               decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.Center) {
@@ -3977,6 +3999,7 @@ private fun LuxuryTimeDurationRow(
                 modifier = Modifier
                   .widthIn(min = 22.dp, max = 38.dp)
                   .focusRequester(safetyFocusRequester)
+                  .bringIntoViewOnFocus()
                   .testTag(safetyFloorTestTag),
                 decorationBox = { innerTextField ->
                   Box(contentAlignment = Alignment.Center) {
@@ -4203,6 +4226,7 @@ private fun LuxuryVoiceStudioCard(
               cursorBrush = SolidColor(accentColor),
               modifier = Modifier
                 .fillMaxWidth()
+                .bringIntoViewOnFocus()
                 .testTag(messageTestTag)
             )
           }
@@ -4284,6 +4308,7 @@ private fun LuxuryVoiceStudioCard(
                 cursorBrush = SolidColor(accentColor),
                 modifier = Modifier
                   .fillMaxWidth()
+                  .bringIntoViewOnFocus()
                   .then(if (endMessageTestTag != null) Modifier.testTag(endMessageTestTag) else Modifier)
               )
             }
@@ -4680,6 +4705,7 @@ private fun LuxuryTaskAutoDeleteCard(
                 modifier = Modifier
                   .widthIn(min = 20.dp, max = 32.dp)
                   .focusRequester(daysFocusRequester)
+                  .bringIntoViewOnFocus()
                   .testTag("auto_delete_days_input")
               )
               Spacer(modifier = Modifier.width(2.dp))
@@ -4946,6 +4972,7 @@ private fun LuxuryHardwareGrid(
                   modifier = Modifier
                     .widthIn(min = 18.dp, max = 26.dp)
                     .focusRequester(delayFocusRequester)
+                    .bringIntoViewOnFocus()
                     .testTag("anchor_dnd_delay_input")
                 )
                 Spacer(modifier = Modifier.width(2.dp))
@@ -5114,7 +5141,10 @@ private fun DualSessionCard(
         value = title,
         onValueChange = onTitleChange,
         placeholder = { Text("Session $sessionNumber name", color = TextTertiary) },
-        modifier = Modifier.fillMaxWidth().testTag("session_${sessionNumber}_title_input"),
+        modifier = Modifier
+          .fillMaxWidth()
+          .bringIntoViewOnFocus()
+          .testTag("session_${sessionNumber}_title_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedContainerColor = Color(0xFF070B13),
           unfocusedContainerColor = Color(0xFF070B13),

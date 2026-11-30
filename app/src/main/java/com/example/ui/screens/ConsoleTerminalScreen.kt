@@ -357,7 +357,7 @@ fun ConsoleTerminalScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "CLI GRAMMAR GUIDE (v2)",
+              text = "CLI GRAMMAR GUIDE (v2.4)",
               color = Color(0xFF67E8F9),
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
@@ -378,31 +378,32 @@ fun ConsoleTerminalScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = "1. ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m/auto) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Msg | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)] | [EndTime=HH:mm | FriEndTime=HH:mm | Haptic=Y/N | EndMessage=... | FriEndMessage=...]",
+              text = "1. TASK / 0m REMINDER: Name | [P1/P2] | Category | Start | [Dur] | [Voice] | [EndVoice] | [Days] | [Tags]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=HH:mm | P2EndTime=HH:mm | P1EndMessage=... | P2EndMessage=...]",
+              text = "2. SPLIT: SPLIT | [P1/P2] | Category | [Pool/auto] | P1Title | P1Start | [P1Dur/auto] | [P1Voice] | P2Title | P2Start | [P2Dur/auto] | [P2Voice] | [Days] | [Tags]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "3. DYNAMIC | Name | Dur(0m=Reminder/auto) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Msg | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [Vol | Sound | Delay] | [EndTime=HH:mm | Haptic=Y/N | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=TODAY|INDEF|N | EndMessage=... | AutoDelete=1..365]",
+              text = "3. ANCHOR: ANCHOR | Slot(1-7) | Title | Start | [Dur/auto] | [Voice] | [Days] | [DND=5 | FriTitle=... | FriStart=... | FriDur=...]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "Tip: Use NONE for empty optional fields, Key=Value overrides in any order, and # or // for comments.",
+              text = "Shorthands: Time (9 AM, 14:15) • Dur (45, 1h 30m, 1.20 = 1h20m, auto) • Tags (DND=5, Flex=10, Rest=5, Alert=N, Vol=80, Haptic=N, Del=7, End=5 PM, Pause=TODAY). Legacy v2 syntax also supported.",
               color = Color(0xFF67E8F9),
               fontFamily = FontFamily.Monospace,
-              fontSize = 10.sp
+              fontSize = 10.sp,
+              lineHeight = 14.sp
             )
           }
         }
@@ -486,31 +487,13 @@ fun ConsoleTerminalScreen(
       val endPos = cursor + (if (prefixNeedsNewline) 1 else 0) + template.length
       consoleTextFieldValue = TextFieldValue(newText, TextRange(endPos))
     }
-    val insertInlineTag: (String) -> Unit = { tag ->
-      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-      val cur = consoleTextFieldValue.text
-      val cursor = consoleTextFieldValue.selection.start.coerceIn(0, cur.length)
-      val lineStart = if (cursor == 0) 0 else cur.lastIndexOf('\n', cursor - 1).let { if (it < 0) 0 else it + 1 }
-      val lineBeforeCursor = cur.substring(lineStart, cursor).trimEnd()
-      val formattedTag = when {
-        lineBeforeCursor.isEmpty() -> tag
-        lineBeforeCursor.endsWith("|") -> " $tag"
-        else -> " | $tag"
-      }
-      val newText = cur.substring(0, cursor) + formattedTag + cur.substring(cursor)
-      val endPos = cursor + formattedTag.length
-      consoleTextFieldValue = TextFieldValue(newText, TextRange(endPos))
-    }
 
     val quickInsertChips = remember {
       listOf(
-        Triple("quick_insert_task", "+ Task", true to "Deep Focus | 45 | 08:00 | N | ALL | Y | Time for deep focus | 0 | 0 | N | work"),
-        Triple("quick_insert_reminder", "+ Reminder 0m", true to "Vitamin Dose | 0 | 09:00 | N | ALL | Y | Take vitamins | 0 | 0 | N | general | AutoDelete=7"),
-        Triple("quick_insert_twin", "+ Twin", true to "TWIN | 60 | Twin Part 1 | 08:00 | 30 | Y | Twin Part 2 | 16:00 | 30 | Y | N | ALL | 10 | 0 | general"),
-        Triple("quick_insert_anchor", "+ Anchor", true to "ANCHOR | 2 | Focus Block | 07:30 | 60 | Y | 0 | Y | Anchor starting now"),
-        Triple("quick_insert_endtime", "+ EndTime=", false to "EndTime=10:30"),
-        Triple("quick_insert_haptic", "+ Haptic=N", false to "Haptic=N"),
-        Triple("quick_insert_pause", "+ Pause=TODAY", false to "Pause=TODAY")
+        Triple("quick_insert_task", "+ Task", "Deep Focus | work | 9 AM | 45 | Time for deep focus"),
+        Triple("quick_insert_reminder", "+ 0m Reminder", "Vitamin Dose | eating | 9 AM | 0 | Take vitamins | Del=7"),
+        Triple("quick_insert_split", "+ Split", "SPLIT | work | 2.00 | Sprint Part 1 | 9 AM | 1.00 | Sprint Part 2 | 4 PM | 1.00 | DND=5"),
+        Triple("quick_insert_anchor", "+ Anchor", "ANCHOR | 2 | Focus Block | 7:30 AM | 1.00 | Anchor starting now | DND=0")
       )
     }
 
@@ -521,12 +504,9 @@ fun ConsoleTerminalScreen(
         .testTag("terminal_quick_insert_row"),
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      items(quickInsertChips, key = { it.first }) { (tagId, label, actionSpec) ->
-        val (isTemplate, payload) = actionSpec
+      items(quickInsertChips, key = { it.first }) { (tagId, label, payload) ->
         Surface(
-          onClick = {
-            if (isTemplate) insertTemplateLine(payload) else insertInlineTag(payload)
-          },
+          onClick = { insertTemplateLine(payload) },
           shape = RoundedCornerShape(10.dp),
           color = Color(0xFF101827),
           border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.38f)),
@@ -685,7 +665,7 @@ fun ConsoleTerminalScreen(
           ) {
             if (consoleText.isEmpty()) {
               Text(
-                text = "# Enter dynamic routine tasks or 0m fixed reminders here...\n# Syntax: Name | Duration(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [EndMessage=... | AutoDelete=1..365]\n# Tap 'Backup' in header to load routine script.",
+                text = "# Enter dynamic tasks, 0m reminders, SPLIT twins, or ANCHOR overrides...\n# Example: Deep Focus | P1 | work | 9 AM | 1.20 | Focus time | DND=5 | Sat,Sun\n# Example: Take Vitamins | eating | 8 AM | 0 | Take vitamins | Del=7\n# Tap 'Backup' in header to export your live schedule.",
                 color = TextTertiary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,

@@ -331,3 +331,12 @@ fun computeCompletedTaskEndMillis(
   }
   return candidateEndMillis
 }
+
+fun formatAnalyticsDuration(minutes: Int): String {
+  val safe = minutes.coerceAtLeast(0)
+  if (safe < 60) return "${safe}m"
+  val h = safe / 60
+  val rem = safe % 60
+  return if (rem == 0) "${h}h" else "${h}h ${rem}m"
+}
+
