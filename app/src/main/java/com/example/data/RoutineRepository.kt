@@ -41,12 +41,24 @@ data class BackupConflictState(
   val dynamicTaskCount: Int
 )
 
+@androidx.compose.runtime.Immutable
+data class BackupDiffSummary(
+  val localDynamicCount: Int = 0,
+  val localAnchorCount: Int = 7,
+  val localRatingCount: Int = 0,
+  val publicDynamicCount: Int = 0,
+  val publicAnchorCount: Int = 7,
+  val publicRatingCount: Int = 0,
+  val publicTimestamp: Long? = null
+)
+
 data class BackupVaultStatus(
   val publicBackupExists: Boolean,
   val privateMirrorExists: Boolean,
   val lastBackupTimestamp: Long?,
   val publicBackupPath: String,
-  val isPublicIntegrityValid: Boolean
+  val isPublicIntegrityValid: Boolean,
+  val diffSummary: BackupDiffSummary? = null
 )
 
 class RoutineRepository internal constructor(
@@ -465,7 +477,7 @@ class RoutineRepository internal constructor(
       }
     }
 
-    val occurrenceCutoff = nowMillis - SEVEN_DAYS_MILLIS
+    val occurrenceCutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
     val occurrencesArray = serializeCompletedOccurrencesToJsonArray(
       completedOccurrencesList.filter { it.taskEndMillis > occurrenceCutoff && it.taskEndMillis <= nowMillis }
     )
@@ -854,13 +866,39 @@ class RoutineRepository internal constructor(
     val lastTs = prefs.getLong(KEY_LAST_BACKUP_TS, 0L).takeIf { it > 0L }
       ?: publicParsed?.timestamp
       ?: privateParsed?.timestamp
+    val localDynamicCount = getDynamicTasks().count { !it.isDeleted }
+    val localAnchorCount = getAnchors().size
+    val localRatingCount = getTaskRatingHistory().size
+    val pubPayload = publicParsed?.payload
+    val pubDynArr = pubPayload?.optJSONArray("dynamicTasks")
+    var pubDynCount = 0
+    if (pubDynArr != null) {
+      for (i in 0 until pubDynArr.length()) {
+        val obj = pubDynArr.optJSONObject(i) ?: continue
+        if (!obj.optBoolean("isDeleted", false)) pubDynCount++
+      }
+    }
+    val pubAnchorCount = pubPayload?.optJSONArray("anchors")?.length()
+      ?: publicParsed?.anchorsCount
+      ?: 0
+    val pubRatingCount = pubPayload?.optJSONArray("ratingHistory")?.length() ?: 0
+    val diffSummary = BackupDiffSummary(
+      localDynamicCount = localDynamicCount,
+      localAnchorCount = localAnchorCount,
+      localRatingCount = localRatingCount,
+      publicDynamicCount = pubDynCount,
+      publicAnchorCount = pubAnchorCount,
+      publicRatingCount = pubRatingCount,
+      publicTimestamp = publicParsed?.timestamp
+    )
     return BackupVaultStatus(
       publicBackupExists = publicExists,
       privateMirrorExists = privateExists,
       lastBackupTimestamp = lastTs,
       publicBackupPath = testPublicBackupFileOverride?.absolutePath
         ?: "Documents/$CANONICAL_BACKUP_DIR/$CANONICAL_BACKUP_FILE",
-      isPublicIntegrityValid = publicParsed != null
+      isPublicIntegrityValid = publicParsed != null,
+      diffSummary = diffSummary
     )
   }
 
@@ -899,7 +937,7 @@ class RoutineRepository internal constructor(
       }
     }
 
-    val occurrencesList = getCompletedOccurrences7d()
+    val occurrencesList = getCompletedOccurrences90d()
 
     return buildCanonicalPayloadJson(
       sleepDurationMinutes = sleepDuration,
@@ -1148,11 +1186,11 @@ class RoutineRepository internal constructor(
     }
   }
 
-  fun getCompletedOccurrences7d(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
+  fun getCompletedOccurrences90d(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
     val rawJson = prefs.getString(KEY_COMPLETED_OCCURRENCES, null) ?: return emptyList()
     return try {
       val parsed = parseCompletedOccurrencesFromJsonArray(JSONArray(rawJson))
-      val cutoff = nowMillis - SEVEN_DAYS_MILLIS
+      val cutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
       val valid = parsed.filter { it.taskEndMillis > cutoff && it.taskEndMillis <= nowMillis }
         .sortedByDescending { it.taskEndMillis }
       if (valid.size != parsed.size) {
@@ -1164,6 +1202,11 @@ class RoutineRepository internal constructor(
     }
   }
 
+  fun getCompletedOccurrences7d(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
+    val cutoff7d = nowMillis - SEVEN_DAYS_MILLIS
+    return getCompletedOccurrences90d(nowMillis).filter { it.taskEndMillis > cutoff7d }
+  }
+
   fun recordTaskOccurrenceCompleted(
     task: RoutineTask,
     taskStartMillis: Long,
@@ -1173,7 +1216,7 @@ class RoutineRepository internal constructor(
     if (task.isDeleted || task.isCurrentlyPaused(taskStartMillis)) {
       return getCompletedOccurrences7d(nowMillis)
     }
-    if (taskEndMillis > nowMillis || (nowMillis - taskEndMillis) >= SEVEN_DAYS_MILLIS) {
+    if (taskEndMillis > nowMillis || (nowMillis - taskEndMillis) >= RATING_HISTORY_THRESHOLD_MILLIS) {
       return getCompletedOccurrences7d(nowMillis)
     }
     val dateKey = localDateIsoFromMillis(taskEndMillis)
@@ -1188,7 +1231,7 @@ class RoutineRepository internal constructor(
       slotNumber = task.slotNumber,
       isFluidTwin = task.isFluidTwin
     )
-    val existing = getCompletedOccurrences7d(nowMillis)
+    val existing = getCompletedOccurrences90d(nowMillis)
     val byKey = LinkedHashMap<String, CompletedTaskOccurrence>(existing.size + 1)
     for (item in existing) {
       byKey[item.occurrenceKey] = item
@@ -1197,9 +1240,11 @@ class RoutineRepository internal constructor(
       byKey[occurrence.occurrenceKey] = occurrence
       val updated = byKey.values.sortedByDescending { it.taskEndMillis }
       saveCompletedOccurrencesMirrorOnly(updated)
-      return updated
+      val cutoff7d = nowMillis - SEVEN_DAYS_MILLIS
+      return updated.filter { it.taskEndMillis > cutoff7d }
     }
-    return existing
+    val cutoff7d = nowMillis - SEVEN_DAYS_MILLIS
+    return existing.filter { it.taskEndMillis > cutoff7d }
   }
 
   fun backfillCompletedOccurrences(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
@@ -1207,7 +1252,7 @@ class RoutineRepository internal constructor(
     val anchors = getAnchors()
     val activeDynamics = getDynamicTasks().filter { !it.isDeleted }
     val bufferMinutes = getBufferMinutes()
-    val existing = getCompletedOccurrences7d(nowMillis)
+    val existing = getCompletedOccurrences90d(nowMillis)
     val byKey = LinkedHashMap<String, CompletedTaskOccurrence>(existing.size + 32)
     for (item in existing) {
       byKey[item.occurrenceKey] = item
@@ -1271,7 +1316,8 @@ class RoutineRepository internal constructor(
     if (changed) {
       saveCompletedOccurrencesMirrorOnly(result)
     }
-    return result
+    val cutoff7d = nowMillis - SEVEN_DAYS_MILLIS
+    return result.filter { it.taskEndMillis > cutoff7d }
   }
 
   fun getTaskRatingHistory(): List<TaskRatingRecord> {

@@ -981,6 +981,7 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("overview_type_paused").assertIsDisplayed()
 
     // Paused task stays visible in Overview with >= 60m formatting ("1h 15m")
+    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
     composeTestRule.onNodeWithTag("overview_task_row_ov_paused_long").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("1h 15m").performScrollTo().assertIsDisplayed()
 
@@ -1001,6 +1002,7 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("overview_type_filter_row").performScrollTo().performScrollToNode(hasTestTag("overview_type_reminders"))
     composeTestRule.onNodeWithTag("overview_type_reminders").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
     composeTestRule.onNodeWithTag("overview_task_row_ov_zero_rem").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("overview_task_row_ov_paused_long").assertDoesNotExist()
   }
@@ -1100,11 +1102,20 @@ class TaskModalBottomSheetUiTest {
           hasBackupStoragePermission = hasPermission,
           backupVaultStatus = com.example.data.BackupVaultStatus(
             publicBackupExists = syncState == com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS ||
-              syncState == com.example.data.BackupSyncState.IDENTICAL,
+              syncState == com.example.data.BackupSyncState.IDENTICAL ||
+              syncState == com.example.data.BackupSyncState.DIFF_DETECTED,
             privateMirrorExists = true,
             lastBackupTimestamp = null,
             publicBackupPath = "Documents/Chronos/chronos_backup.json",
-            isPublicIntegrityValid = true
+            isPublicIntegrityValid = true,
+            diffSummary = com.example.data.BackupDiffSummary(
+              localDynamicCount = 2,
+              localAnchorCount = 7,
+              localRatingCount = 1,
+              publicDynamicCount = 3,
+              publicAnchorCount = 7,
+              publicRatingCount = 2
+            )
           ),
           backupSyncState = syncState,
           onRequestBackupStoragePermission = { requestStorageClicked++ },
@@ -1126,22 +1137,47 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
     assertEquals(1, requestStorageClicked)
 
-    // 2. Permission granted + LOCAL_DATA_NO_BACKUP -> shows Backup Now
+    // 2. Permission granted + LOCAL_DATA_NO_BACKUP -> shows Backup to Storage
     hasPermission = true
     syncState = com.example.data.BackupSyncState.LOCAL_DATA_NO_BACKUP
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Backup to Storage").assertIsDisplayed()
     composeTestRule.onNodeWithTag("backup_vault_now_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("restore_backup_vault_button").assertDoesNotExist()
     assertEquals(1, backupNowClicked)
 
-    // 3. NO_LOCAL_DATA_BACKUP_EXISTS -> shows Restore Backup
+    // 3. NO_LOCAL_DATA_BACKUP_EXISTS -> shows storage summary + Restore from Storage
     syncState = com.example.data.BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Storage: 3 tasks • 2 ratings").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Restore from Storage").assertIsDisplayed()
     composeTestRule.onNodeWithTag("restore_backup_vault_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("backup_vault_now_button").assertDoesNotExist()
     assertEquals(1, restoreClicked)
 
-    // 4. IDENTICAL -> shows Synced status and neither action button
+    // 4. DIFF_DETECTED -> shows comparison box + confirmation dialogs for Update Storage and Restore & Replace
+    syncState = com.example.data.BackupSyncState.DIFF_DETECTED
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("App: 2 tasks • 1 ratings").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Storage: 3 tasks • 2 ratings").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Update Storage").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Restore & Replace").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("backup_vault_now_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_update_storage_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_update_storage_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(2, backupNowClicked)
+
+    composeTestRule.onNodeWithTag("restore_backup_vault_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_restore_replace_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_restore_replace_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(2, restoreClicked)
+
+    // 5. IDENTICAL -> shows Synced status and neither action button
     syncState = com.example.data.BackupSyncState.IDENTICAL
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Synced • Up to date").performScrollTo().assertIsDisplayed()
@@ -1235,6 +1271,7 @@ class TaskModalBottomSheetUiTest {
     // Select Paused filter, then resume the task so pausedCount drops to 0 -> must auto-reset to "all"
     composeTestRule.onNodeWithTag("overview_type_paused").performScrollTo().performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
     composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
 
     dynamicList = listOf(pausedTask.copy(isPausedIndefinitely = false))
@@ -1242,6 +1279,7 @@ class TaskModalBottomSheetUiTest {
 
     composeTestRule.onNodeWithTag("overview_type_paused").assertDoesNotExist()
     // Anchors and the resumed task are visible again because filter auto-reset to "all"
+    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
     composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_1").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
   }
@@ -1653,6 +1691,121 @@ class TaskModalBottomSheetUiTest {
       .performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("rating_catch_up_sheet").assertIsDisplayed()
+  }
+
+  @Test
+  fun `settingsScreen renders nested scroll toggles, 90d pro metrics, trajectory strip, and highlights`() {
+    val now = System.currentTimeMillis()
+    val dayMs = 86_400_000L
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val categories = listOf("work", "studying", "training", "reading", "goals")
+    val dynTasks = categories.mapIndexed { idx, cat ->
+      RoutineTask(
+        id = "pro_dyn_$idx",
+        title = "Task $cat",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 480 + idx * 60,
+        durationMinutes = 45,
+        category = cat,
+        selectedDays = RoutineDay.allDays()
+      )
+    }
+    val ratings = listOf(
+      com.example.model.TaskRatingRecord(
+        taskId = "pro_dyn_0",
+        taskTitle = "Task work",
+        category = "work",
+        durationMinutes = 60,
+        ratingPct = 95,
+        timestamp = now - 5L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 5L * dayMs)
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "pro_dyn_1",
+        taskTitle = "Task studying",
+        category = "studying",
+        durationMinutes = 45,
+        ratingPct = 65,
+        timestamp = now - 35L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 35L * dayMs)
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "pro_dyn_2",
+        taskTitle = "Task training",
+        category = "training",
+        durationMinutes = 30,
+        ratingPct = 80,
+        timestamp = now - 70L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 70L * dayMs)
+      )
+    )
+    val summaries = com.example.ui.computeAnalyticsSummaries(
+      ratingHistory = ratings,
+      occurrences90d = emptyList(),
+      baselineMillis = now - 80L * dayMs,
+      nowMillis = now
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          scheduledTasks = anchors + dynTasks,
+          anchors = anchors,
+          dynamicTasks = dynTasks,
+          taskRatingHistory = ratings,
+          analyticsSummaries = summaries
+        )
+      }
+    }
+
+    // Overview box (>5 tasks) exposes toggle_overview_box_expand
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Collapse").assertIsDisplayed()
+
+    // Switch to PROGRESS_BARS (>4 categories) -> shows toggle_category_box_expand & Free Inter-Task Buffer in DAY mode
+    composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("toggle_category_box_expand").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Free Inter-Task Buffer").performScrollTo().assertIsDisplayed()
+
+    // Switch to THREE_MONTHS -> hides Free Inter-Task Buffer and shows Pro 2x2 grid + trajectory + highlights
+    composeTestRule.onNodeWithTag("filter_range_three_months").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Free Inter-Task Buffer").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("pro_analytics_metrics_grid").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("FOCUS SCORE").assertIsDisplayed()
+    composeTestRule.onNodeWithText("LOGGED TIME").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("three_month_trajectory_strip").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("category_highlights_pill").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `consoleTerminalScreen quick insert chips append snippet and tags into editor`() {
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.ConsoleTerminalScreen(
+          anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360),
+          onApplyTasks = { _, _, _, _, _ -> }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("terminal_quick_insert_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_task").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("terminal_quick_insert_row")
+      .performScrollToNode(hasTestTag("quick_insert_haptic"))
+    composeTestRule.onNodeWithTag("quick_insert_haptic").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("console_text_input")
+      .assertIsDisplayed()
+      .assert(hasText("Deep Focus | 45", substring = true))
+      .assert(hasText("Haptic=N", substring = true))
   }
 }
 

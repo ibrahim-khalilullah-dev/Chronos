@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +94,8 @@ fun AutomationCenterScreen(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
+  var showUpdateStorageConfirm by remember { mutableStateOf(false) }
+  var showRestoreReplaceConfirm by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier
@@ -219,6 +223,26 @@ fun AutomationCenterScreen(
             Text("Select Backup Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         } else if (backupSyncState == BackupSyncState.NO_LOCAL_DATA_BACKUP_EXISTS) {
+          val diff = backupVaultStatus?.diffSummary
+          if (diff != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+              color = Color(0xFF0A1424),
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("backup_vault_diff_summary")
+            ) {
+              Text(
+                text = "Storage: ${diff.publicDynamicCount} tasks • ${diff.publicRatingCount} ratings",
+                color = Color(0xFF7DD3FC),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+              )
+            }
+          }
           Spacer(modifier = Modifier.height(12.dp))
           Button(
             onClick = onRestoreBackupNow,
@@ -231,7 +255,7 @@ fun AutomationCenterScreen(
               .fillMaxWidth()
               .testTag("restore_backup_vault_button")
           ) {
-            Text("Restore Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Restore from Storage", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         } else if (backupSyncState == BackupSyncState.LOCAL_DATA_NO_BACKUP) {
           Spacer(modifier = Modifier.height(12.dp))
@@ -244,20 +268,50 @@ fun AutomationCenterScreen(
               .testTag("backup_vault_now_button")
           ) {
             Text(
-              text = "Backup Now",
+              text = "Backup to Storage",
               color = Color(0xFF67E8F9),
               fontWeight = FontWeight.Bold,
               fontSize = 12.sp
             )
           }
         } else if (backupSyncState == BackupSyncState.DIFF_DETECTED) {
+          val diff = backupVaultStatus?.diffSummary
+          if (diff != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+              color = Color(0xFF0B111D),
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("backup_vault_diff_summary")
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+              ) {
+                Text(
+                  text = "App: ${diff.localDynamicCount} tasks • ${diff.localRatingCount} ratings",
+                  color = Color(0xFF67E8F9),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                  text = "Storage: ${diff.publicDynamicCount} tasks • ${diff.publicRatingCount} ratings",
+                  color = WarningAmber,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+            }
+          }
           Spacer(modifier = Modifier.height(12.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
             OutlinedButton(
-              onClick = { onTriggerBackupNow { } },
+              onClick = { showUpdateStorageConfirm = true },
               shape = RoundedCornerShape(12.dp),
               border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f)),
               modifier = Modifier
@@ -265,14 +319,14 @@ fun AutomationCenterScreen(
                 .testTag("backup_vault_now_button")
             ) {
               Text(
-                text = "Backup Now",
+                text = "Update Storage",
                 color = Color(0xFF67E8F9),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
               )
             }
             OutlinedButton(
-              onClick = onRestoreBackupNow,
+              onClick = { showRestoreReplaceConfirm = true },
               shape = RoundedCornerShape(12.dp),
               border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
               modifier = Modifier
@@ -280,7 +334,7 @@ fun AutomationCenterScreen(
                 .testTag("restore_backup_vault_button")
             ) {
               Text(
-                text = "Restore",
+                text = "Restore & Replace",
                 color = WarningAmber,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
@@ -562,5 +616,103 @@ fun AutomationCenterScreen(
     }
 
     Spacer(modifier = Modifier.height(30.dp))
+  }
+
+  if (showUpdateStorageConfirm) {
+    val diff = backupVaultStatus?.diffSummary
+    AlertDialog(
+      onDismissRequest = { showUpdateStorageConfirm = false },
+      modifier = Modifier.testTag("confirm_update_storage_dialog"),
+      containerColor = Color(0xFF121620),
+      titleContentColor = TextPrimary,
+      textContentColor = TextSecondary,
+      title = {
+        Text(
+          text = "Update Storage Backup?",
+          fontWeight = FontWeight.Bold,
+          fontSize = 16.sp
+        )
+      },
+      text = {
+        val comparison = if (diff != null) {
+          "App (${diff.localDynamicCount} tasks, ${diff.localRatingCount} ratings) will replace Storage (${diff.publicDynamicCount} tasks, ${diff.publicRatingCount} ratings).\n\n"
+        } else ""
+        Text(
+          text = "${comparison}This updates chronos_backup.json in your selected Storage folder with your current app routine and 90-day focus history.",
+          fontSize = 13.sp,
+          lineHeight = 18.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showUpdateStorageConfirm = false
+            onTriggerBackupNow { }
+          },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFF06B6D4),
+            contentColor = Color.Black
+          ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.testTag("confirm_update_storage_button")
+        ) {
+          Text("Update Storage", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showUpdateStorageConfirm = false }) {
+          Text("Cancel", color = TextSecondary, fontSize = 12.sp)
+        }
+      }
+    )
+  }
+
+  if (showRestoreReplaceConfirm) {
+    val diff = backupVaultStatus?.diffSummary
+    AlertDialog(
+      onDismissRequest = { showRestoreReplaceConfirm = false },
+      modifier = Modifier.testTag("confirm_restore_replace_dialog"),
+      containerColor = Color(0xFF121620),
+      titleContentColor = TextPrimary,
+      textContentColor = TextSecondary,
+      title = {
+        Text(
+          text = "Restore & Replace App Data?",
+          fontWeight = FontWeight.Bold,
+          fontSize = 16.sp
+        )
+      },
+      text = {
+        val comparison = if (diff != null) {
+          "Storage (${diff.publicDynamicCount} tasks, ${diff.publicRatingCount} ratings) will replace App (${diff.localDynamicCount} tasks, ${diff.localRatingCount} ratings).\n\n"
+        } else ""
+        Text(
+          text = "${comparison}Your current local routine and focus ratings will be overwritten by the backup stored in your selected folder.",
+          fontSize = 13.sp,
+          lineHeight = 18.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showRestoreReplaceConfirm = false
+            onRestoreBackupNow()
+          },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = WarningAmber,
+            contentColor = Color.Black
+          ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.testTag("confirm_restore_replace_button")
+        ) {
+          Text("Restore & Replace", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showRestoreReplaceConfirm = false }) {
+          Text("Cancel", color = TextSecondary, fontSize = 12.sp)
+        }
+      }
+    )
   }
 }

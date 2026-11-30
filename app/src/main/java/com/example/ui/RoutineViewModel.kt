@@ -14,6 +14,7 @@ import com.example.engine.SchedulerEngine
 import com.example.engine.SmartAutoPlaceProposal
 import com.example.engine.VerticalDropTarget
 import com.example.model.CompletedTaskOccurrence
+import com.example.model.RATING_CATCHUP_WINDOW_MILLIS
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskRatingRecord
@@ -27,6 +28,10 @@ import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
 import com.example.ui.components.FluidTwinSaveRequest
 import com.example.ui.components.taskRatingCacheKey
+import com.example.ui.screens.AnalyticsCategory
+import com.example.ui.screens.AnalyticsTimeRange
+import com.example.ui.screens.resolveOccurrenceCategory
+import com.example.ui.screens.resolveRecordCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,8 +50,225 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+
+@androidx.compose.runtime.Immutable
+data class CategoryAnalyticsItem(
+  val category: AnalyticsCategory,
+  val totalMinutes: Int,
+  val percentage: Float,
+  val sessionsCount: Int,
+  val ratedCount: Int,
+  val avgRating: Int?
+)
+
+@androidx.compose.runtime.Immutable
+data class MonthlyProgressPoint(
+  val label: String,
+  val totalMinutes: Int,
+  val sessionsCount: Int,
+  val avgRating: Int?
+)
+
+@androidx.compose.runtime.Immutable
+data class RangeAnalyticsSummary(
+  val range: AnalyticsTimeRange,
+  val totalLoggedMinutes: Int = 0,
+  val totalSessionsCount: Int = 0,
+  val ratedSessionsCount: Int = 0,
+  val avgFocusRating: Int? = null,
+  val trendDeltaPct: Int? = null,
+  val consistencyPct: Int = 0,
+  val categoryItems: List<CategoryAnalyticsItem> = emptyList(),
+  val topCategory: CategoryAnalyticsItem? = null,
+  val focusNeededCategory: CategoryAnalyticsItem? = null,
+  val monthlyTrajectory: List<MonthlyProgressPoint> = emptyList()
+)
+
+private data class UnifiedAnalyticsSession(
+  val key: String,
+  val category: AnalyticsCategory,
+  val durationMinutes: Int,
+  val dateKey: String,
+  val ratingPct: Int?,
+  val timestamp: Long
+)
+
+fun computeAnalyticsSummaries(
+  ratingHistory: List<TaskRatingRecord>,
+  occurrences90d: List<CompletedTaskOccurrence>,
+  baselineMillis: Long,
+  nowMillis: Long = System.currentTimeMillis()
+): Map<AnalyticsTimeRange, RangeAnalyticsSummary> {
+  val dayMillis = 86_400_000L
+  val monthFormatter = SimpleDateFormat("MMM", Locale.US)
+
+  fun buildSummary(range: AnalyticsTimeRange, windowDays: Long): RangeAnalyticsSummary {
+    val cutoff = nowMillis - windowDays * dayMillis
+    val occInWindow = occurrences90d.filter { it.taskEndMillis >= cutoff }
+    val ratingsInWindow = ratingHistory.filter { it.timestamp >= cutoff }
+
+    val ratingsByKey = HashMap<String, TaskRatingRecord>(ratingsInWindow.size * 2)
+    for (r in ratingsInWindow) {
+      val k = "${r.taskId}_${r.dateKey}"
+      val existing = ratingsByKey[k]
+      if (existing == null || r.ratedAtMillis >= existing.ratedAtMillis) {
+        ratingsByKey[k] = r
+      }
+    }
+
+    val sessions = ArrayList<UnifiedAnalyticsSession>(occInWindow.size + ratingsInWindow.size)
+    val seenKeys = HashSet<String>(occInWindow.size * 2)
+    for (occ in occInWindow) {
+      val k = occ.occurrenceKey
+      seenKeys.add(k)
+      sessions.add(
+        UnifiedAnalyticsSession(
+          key = k,
+          category = resolveOccurrenceCategory(occ),
+          durationMinutes = occ.durationMinutes.coerceAtLeast(0),
+          dateKey = occ.dateKey,
+          ratingPct = ratingsByKey[k]?.ratingPct,
+          timestamp = occ.taskEndMillis
+        )
+      )
+    }
+    for (r in ratingsInWindow) {
+      val k = "${r.taskId}_${r.dateKey}"
+      if (seenKeys.add(k)) {
+        sessions.add(
+          UnifiedAnalyticsSession(
+            key = k,
+            category = resolveRecordCategory(r),
+            durationMinutes = r.durationMinutes.coerceAtLeast(0),
+            dateKey = r.dateKey,
+            ratingPct = r.ratingPct,
+            timestamp = r.timestamp
+          )
+        )
+      }
+    }
+
+    val totalSessionsCount = sessions.size
+    val totalLoggedMinutes = sessions.sumOf { it.durationMinutes }
+    val ratedSessionsCount = ratingsInWindow.size
+    val avgFocusRating = if (ratingsInWindow.isNotEmpty()) {
+      ratingsInWindow.map { it.ratingPct }.average().toInt()
+    } else null
+
+    val trendDeltaPct: Int? = when (range) {
+      AnalyticsTimeRange.DAY -> null
+      AnalyticsTimeRange.WEEK -> {
+        val prevRatings = ratingHistory.filter {
+          it.timestamp >= nowMillis - 14L * dayMillis && it.timestamp < cutoff
+        }
+        if (avgFocusRating != null && prevRatings.isNotEmpty()) {
+          avgFocusRating - prevRatings.map { it.ratingPct }.average().toInt()
+        } else null
+      }
+      AnalyticsTimeRange.MONTH -> {
+        val prevRatings = ratingHistory.filter {
+          it.timestamp >= nowMillis - 60L * dayMillis && it.timestamp < cutoff
+        }
+        if (avgFocusRating != null && prevRatings.isNotEmpty()) {
+          avgFocusRating - prevRatings.map { it.ratingPct }.average().toInt()
+        } else null
+      }
+      AnalyticsTimeRange.THREE_MONTHS -> {
+        val midpoint = nowMillis - 45L * dayMillis
+        val recentHalf = ratingsInWindow.filter { it.timestamp >= midpoint }
+        val earlierHalf = ratingsInWindow.filter { it.timestamp < midpoint }
+        if (recentHalf.isNotEmpty() && earlierHalf.isNotEmpty()) {
+          recentHalf.map { it.ratingPct }.average().toInt() -
+            earlierHalf.map { it.ratingPct }.average().toInt()
+        } else null
+      }
+    }
+
+    val activeDaysCount = sessions.map { it.dateKey }.distinct().size
+    val daysSinceBaseline = (((nowMillis - baselineMillis).coerceAtLeast(0L)) / dayMillis).toInt() + 1
+    val denomDays = minOf(windowDays.toInt(), daysSinceBaseline.coerceAtLeast(1))
+    val consistencyPct = if (activeDaysCount == 0) 0 else {
+      ((activeDaysCount.toFloat() / denomDays.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    }
+
+    val grouped = sessions.groupBy { it.category.id }
+    val categoryItems = grouped.values.mapNotNull { group ->
+      val cat = group.firstOrNull()?.category ?: return@mapNotNull null
+      val catMins = group.sumOf { it.durationMinutes }
+      val pct = when {
+        totalLoggedMinutes > 0 -> (catMins.toFloat() / totalLoggedMinutes.toFloat()) * 100f
+        totalSessionsCount > 0 -> (group.size.toFloat() / totalSessionsCount.toFloat()) * 100f
+        else -> 0f
+      }
+      val catRatings = group.mapNotNull { it.ratingPct }
+      CategoryAnalyticsItem(
+        category = cat,
+        totalMinutes = catMins,
+        percentage = pct,
+        sessionsCount = group.size,
+        ratedCount = catRatings.size,
+        avgRating = if (catRatings.isNotEmpty()) catRatings.average().toInt() else null
+      )
+    }.sortedWith(compareByDescending<CategoryAnalyticsItem> { it.totalMinutes }.thenByDescending { it.sessionsCount })
+
+    val ratedCategories = categoryItems.filter { it.avgRating != null }
+    val topCategory = ratedCategories.maxWithOrNull(
+      compareBy<CategoryAnalyticsItem> { it.avgRating ?: -1 }.thenBy { it.totalMinutes }
+    ) ?: categoryItems.firstOrNull()
+    val focusNeededCategory = ratedCategories
+      .filter { it.category.id != topCategory?.category?.id }
+      .minWithOrNull(
+        compareBy<CategoryAnalyticsItem> { it.avgRating ?: Int.MAX_VALUE }.thenByDescending { it.totalMinutes }
+      )
+
+    val monthlyTrajectory = if (range == AnalyticsTimeRange.THREE_MONTHS) {
+      val bucketWindows = listOf(
+        Triple(-2, nowMillis - 90L * dayMillis, nowMillis - 60L * dayMillis),
+        Triple(-1, nowMillis - 60L * dayMillis, nowMillis - 30L * dayMillis),
+        Triple(0, nowMillis - 30L * dayMillis, nowMillis + 1L)
+      )
+      bucketWindows.map { (monthOffset, startMs, endMs) ->
+        val labelCal = Calendar.getInstance().apply {
+          timeInMillis = nowMillis
+          add(Calendar.MONTH, monthOffset)
+        }
+        val bucketSessions = sessions.filter { it.timestamp >= startMs && it.timestamp < endMs }
+        val bucketRatings = ratingsInWindow.filter { it.timestamp >= startMs && it.timestamp < endMs }
+        MonthlyProgressPoint(
+          label = monthFormatter.format(labelCal.time),
+          totalMinutes = bucketSessions.sumOf { it.durationMinutes },
+          sessionsCount = bucketSessions.size,
+          avgRating = if (bucketRatings.isNotEmpty()) bucketRatings.map { it.ratingPct }.average().toInt() else null
+        )
+      }
+    } else emptyList()
+
+    return RangeAnalyticsSummary(
+      range = range,
+      totalLoggedMinutes = totalLoggedMinutes,
+      totalSessionsCount = totalSessionsCount,
+      ratedSessionsCount = ratedSessionsCount,
+      avgFocusRating = avgFocusRating,
+      trendDeltaPct = trendDeltaPct,
+      consistencyPct = consistencyPct,
+      categoryItems = categoryItems,
+      topCategory = topCategory,
+      focusNeededCategory = focusNeededCategory,
+      monthlyTrajectory = monthlyTrajectory
+    )
+  }
+
+  return mapOf(
+    AnalyticsTimeRange.WEEK to buildSummary(AnalyticsTimeRange.WEEK, 7L),
+    AnalyticsTimeRange.MONTH to buildSummary(AnalyticsTimeRange.MONTH, 30L),
+    AnalyticsTimeRange.THREE_MONTHS to buildSummary(AnalyticsTimeRange.THREE_MONTHS, 90L)
+  )
+}
 
 enum class NavigationTab(val title: String) {
   TIMELINE("Timeline"),
@@ -108,11 +330,16 @@ class RoutineViewModel internal constructor(
   private val _taskRatingHistory = MutableStateFlow(repository.getTaskRatingHistory())
   val taskRatingHistory: StateFlow<List<TaskRatingRecord>> = _taskRatingHistory.asStateFlow()
 
-  private val _completedOccurrences7d = MutableStateFlow(repository.getCompletedOccurrences7d())
-  val completedOccurrences7d: StateFlow<List<CompletedTaskOccurrence>> = _completedOccurrences7d.asStateFlow()
+  private val _completedOccurrences90d = MutableStateFlow(repository.getCompletedOccurrences90d())
+  val completedOccurrences7d: StateFlow<List<CompletedTaskOccurrence>> = _completedOccurrences90d
+    .map { list ->
+      val cutoff7d = System.currentTimeMillis() - RATING_CATCHUP_WINDOW_MILLIS
+      list.filter { it.taskEndMillis > cutoff7d }
+    }
+    .stateIn(viewModelScope, SharingStarted.Eagerly, repository.getCompletedOccurrences7d())
 
   val pendingCatchUpCount: StateFlow<Int> = combine(
-    _completedOccurrences7d,
+    completedOccurrences7d,
     _taskRatingHistory
   ) { occurrences, ratings ->
     val ratedKeys = HashSet<String>(ratings.size * 2)
@@ -152,6 +379,22 @@ class RoutineViewModel internal constructor(
 
   private val _todayDateKey = MutableStateFlow(currentLocalDateIso())
   val todayDateKey: StateFlow<String> = _todayDateKey.asStateFlow()
+
+  val analyticsSummaries: StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>> = combine(
+    _taskRatingHistory,
+    _completedOccurrences90d,
+    _todayDateKey
+  ) { ratings, occurrences90d, _ ->
+    val now = System.currentTimeMillis()
+    val baseline = repository.getOrInitRatingSystemBaselineMillis(now)
+    computeAnalyticsSummaries(
+      ratingHistory = ratings,
+      occurrences90d = occurrences90d,
+      baselineMillis = baseline,
+      nowMillis = now
+    )
+  }.flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
   private val _toastMessage = MutableStateFlow<String?>(null)
   val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -269,7 +512,8 @@ class RoutineViewModel internal constructor(
       repository.setLastActiveEpochDay(todayEpochDay)
     }
     lastKnownEpochDay = todayEpochDay
-    _completedOccurrences7d.value = repository.backfillCompletedOccurrences()
+    repository.backfillCompletedOccurrences()
+    _completedOccurrences90d.value = repository.getCompletedOccurrences90d()
     refreshBackupSyncStateSync()
   }
 
@@ -309,10 +553,11 @@ class RoutineViewModel internal constructor(
     syncBackupStorageOnResume()
     _currentMinute.value = getCurrentMinuteOfDay()
     viewModelScope.launch {
-      val backfilled = withContext(Dispatchers.IO) {
+      val refreshed90d = withContext(Dispatchers.IO) {
         repository.backfillCompletedOccurrences()
+        repository.getCompletedOccurrences90d()
       }
-      _completedOccurrences7d.value = backfilled
+      _completedOccurrences90d.value = refreshed90d
     }
     uiTickerJob?.cancel()
     uiTickerJob = viewModelScope.launch {
@@ -403,8 +648,9 @@ class RoutineViewModel internal constructor(
     }
     val freshOccurrences = withContext(Dispatchers.IO) {
       repository.backfillCompletedOccurrences()
+      repository.getCompletedOccurrences90d()
     }
-    _completedOccurrences7d.value = freshOccurrences
+    _completedOccurrences90d.value = freshOccurrences
   }
 
   fun checkAndAutoRestoreVault(): Boolean {
@@ -429,7 +675,8 @@ class RoutineViewModel internal constructor(
     val todayKey = currentLocalDateIso()
     _todayDateKey.value = todayKey
     syncTodayRatingCache(history, todayKey)
-    _completedOccurrences7d.value = repository.backfillCompletedOccurrences()
+    repository.backfillCompletedOccurrences()
+    _completedOccurrences90d.value = repository.getCompletedOccurrences90d()
     refreshBackupSyncStateSync()
   }
 
@@ -1425,8 +1672,9 @@ class RoutineViewModel internal constructor(
   fun syncBackupStorageOnResume() {
     refreshPermissionsNow()
     viewModelScope.launch {
-      val (occ, vault, syncState, conflict) = withContext(Dispatchers.IO) {
-        val o = repository.backfillCompletedOccurrences()
+      val (occ90d, vault, syncState, conflict) = withContext(Dispatchers.IO) {
+        repository.backfillCompletedOccurrences()
+        val o = repository.getCompletedOccurrences90d()
         val v = repository.getBackupVaultStatus()
         val s = repository.evaluateBackupSyncState()
         val c = if (AutomationManager.hasBackupStoragePermission(getApplication())) {
@@ -1437,7 +1685,7 @@ class RoutineViewModel internal constructor(
         listOf(o, v, s, c)
       }
       @Suppress("UNCHECKED_CAST")
-      _completedOccurrences7d.value = occ as List<CompletedTaskOccurrence>
+      _completedOccurrences90d.value = occ90d as List<CompletedTaskOccurrence>
       _backupVaultStatus.value = vault as BackupVaultStatus
       _backupSyncState.value = syncState as BackupSyncState
       _backupConflict.value = conflict as BackupConflictState?
@@ -1529,7 +1777,10 @@ class RoutineViewModel internal constructor(
     _isHomeBackupSkipped.value = true
   }
 
-  fun triggerManualBackupNow(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+  fun triggerManualBackupNow(
+    navigateToTimeline: Boolean = true,
+    onResult: (Boolean, String) -> Unit = { _, _ -> }
+  ) {
     viewModelScope.launch {
       val (ok, status, syncState) = withContext(Dispatchers.IO) {
         val written = repository.writePublicBackupNow()
@@ -1549,7 +1800,10 @@ class RoutineViewModel internal constructor(
         "Backup failed"
       }
       if (ok && status.publicBackupExists) {
-        selectTab(NavigationTab.TIMELINE)
+        _backupConflict.value = null
+        if (navigateToTimeline) {
+          selectTab(NavigationTab.TIMELINE)
+        }
         showToast("Backup updated")
       } else {
         showToast(msg)
@@ -1558,7 +1812,10 @@ class RoutineViewModel internal constructor(
     }
   }
 
-  fun restoreBackupFromPublicVault(onResult: (Boolean) -> Unit = {}) {
+  fun restoreBackupFromPublicVault(
+    navigateToTimeline: Boolean = true,
+    onResult: (Boolean) -> Unit = {}
+  ) {
     viewModelScope.launch {
       val restored = withContext(Dispatchers.IO) {
         val ok = repository.restoreFromPublicBackupNow()
@@ -1570,7 +1827,10 @@ class RoutineViewModel internal constructor(
       if (restored) {
         clearPendingPreviewSnapshots()
         refreshFromRepository()
-        selectTab(NavigationTab.TIMELINE)
+        _backupConflict.value = null
+        if (navigateToTimeline) {
+          selectTab(NavigationTab.TIMELINE)
+        }
         showToast("Routine & history restored")
       } else {
         refreshBackupSyncStateAsync()

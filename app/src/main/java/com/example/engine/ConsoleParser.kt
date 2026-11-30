@@ -176,8 +176,14 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           continue
         }
 
-        val duration = rawTokens[4].toIntOrNull()
-        if (duration == null || duration < 0) {
+        val rawDurTok = rawTokens[4].trim()
+        val hasRawEndTimeTag = (6 until rawTokens.size).any { idx ->
+          val t = rawTokens[idx].trim()
+          t.startsWith("EndTime=", ignoreCase = true) || t.startsWith("End=", ignoreCase = true)
+        }
+        var duration = rawDurTok.toIntOrNull()
+        val isAutoDurToken = rawDurTok.equals("auto", ignoreCase = true) || rawDurTok == "-"
+        if ((duration == null || duration < 0) && !(isAutoDurToken && hasRawEndTimeTag)) {
           diagnostics.add(
             ConsoleLineDiagnostic(
               lineNumber = lineNum,
@@ -190,26 +196,26 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         }
 
         val dndToken = rawTokens.getOrNull(5)?.uppercase() ?: "N"
-        val enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
+        var enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
 
-        // Disambiguate token 6: can be DndDelay (0..25) or Voice (Y/N)
+        // Disambiguate token 6: can be DndDelay (0..25) or Voice (Y/N), skipping if named Key=Value
         var dndDelayMinutes = 0
         var isVoiceEnabled = true
         var message = "$title starting now."
         var nextIdx = 6
 
-        if (rawTokens.size > 6) {
+        if (rawTokens.size > 6 && !isKnownNamedTag(rawTokens[6])) {
           val tok6 = rawTokens[6]
           val parsedDelay = tok6.toIntOrNull()
           if (parsedDelay != null) {
             dndDelayMinutes = parsedDelay.coerceIn(0, 25)
             nextIdx = 7
-            if (rawTokens.size > nextIdx) {
+            if (rawTokens.size > nextIdx && !isKnownNamedTag(rawTokens[nextIdx])) {
               val voiceTok = rawTokens[nextIdx].uppercase()
               isVoiceEnabled = voiceTok in setOf("Y", "YES", "TRUE", "1")
               nextIdx++
             }
-            if (rawTokens.size > nextIdx) {
+            if (rawTokens.size > nextIdx && !isKnownNamedTag(rawTokens[nextIdx])) {
               message = rawTokens[nextIdx]
               nextIdx++
             }
@@ -218,7 +224,7 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
             val voiceTok = tok6.uppercase()
             isVoiceEnabled = voiceTok in setOf("Y", "YES", "TRUE", "1")
             nextIdx = 7
-            if (rawTokens.size > nextIdx) {
+            if (rawTokens.size > nextIdx && !isKnownNamedTag(rawTokens[nextIdx])) {
               message = rawTokens[nextIdx]
               nextIdx++
             }
@@ -231,14 +237,18 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         var friDur: Int? = null
         var friVoice: String? = null
 
-        if (slot == 3 && rawTokens.size > nextIdx) {
+        if (slot == 3 && rawTokens.size > nextIdx && !isKnownNamedTag(rawTokens[nextIdx])) {
           val maybeFriStart = rawTokens.getOrNull(nextIdx + 1)?.let { RoutineTask.parseTime24(it) }
           if (maybeFriStart != null) {
             friTitle = rawTokens.getOrNull(nextIdx)?.takeIf { it.isNotBlank() }
             friStart = maybeFriStart
             val rawFriDurStr = rawTokens.getOrNull(nextIdx + 2)
             val parsedFriDur = rawFriDurStr?.toIntOrNull()
-            if (rawFriDurStr != null && (parsedFriDur == null || parsedFriDur < 0)) {
+            val hasFriEndTag = (nextIdx + 3 until rawTokens.size).any { idx ->
+              rawTokens[idx].trim().startsWith("FriEndTime=", ignoreCase = true)
+            }
+            val isFriAuto = rawFriDurStr != null && (rawFriDurStr.equals("auto", ignoreCase = true) || rawFriDurStr == "-")
+            if (rawFriDurStr != null && (parsedFriDur == null || parsedFriDur < 0) && !(isFriAuto && hasFriEndTag)) {
               diagnostics.add(
                 ConsoleLineDiagnostic(
                   lineNumber = lineNum,
@@ -250,26 +260,53 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
               continue
             }
             friDur = parsedFriDur
-            friVoice = if (rawTokens.size > nextIdx + 3) rawTokens[nextIdx + 3] else null
-            nextIdx += 4
+            friVoice = if (rawTokens.size > nextIdx + 3 && !isKnownNamedTag(rawTokens[nextIdx + 3])) {
+              nextIdx += 4
+              rawTokens[nextIdx - 1]
+            } else {
+              nextIdx += 3
+              null
+            }
           }
         }
 
-        // Extract named EndMessage= / FriEndMessage= tokens anywhere in trailing anchor tokens
-        var namedEndVoice: String? = null
-        var namedFriEndVoice: String? = null
-        val anchorTrailing = mutableListOf<String>()
-        for (i in nextIdx until rawTokens.size) {
-          val tok = rawTokens[i]
-          val trimmedTok = tok.trim()
-          when {
-            trimmedTok.startsWith("FriEndMessage=", ignoreCase = true) -> {
-              namedFriEndVoice = trimmedTok.substringAfter("=").trim()
-            }
-            trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
-              namedEndVoice = trimmedTok.substringAfter("=").trim()
-            }
-            else -> anchorTrailing.add(tok)
+        // Extract named Key=Value tokens anywhere in trailing anchor tokens
+        val (namedTags, anchorTrailing) = extractNamedTags(rawTokens.subList(nextIdx.coerceAtMost(rawTokens.size), rawTokens.size))
+        val namedEndVoice = namedTags["endmessage"]
+        val namedFriEndVoice = namedTags["friendmessage"]
+
+        val endTimeError = resolveNamedEndTimeDuration(namedTags, listOf("endtime", "end"), startMinutes ?: 0)
+        if (endTimeError.errorMessage != null) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = endTimeError.errorMessage
+            )
+          )
+          continue
+        }
+        if (endTimeError.computedDuration != null) {
+          duration = endTimeError.computedDuration
+        }
+        val finalAnchorDur = duration ?: 0
+
+        if (slot == 3 && namedTags.containsKey("friendtime")) {
+          val friEndRes = resolveNamedEndTimeDuration(namedTags, listOf("friendtime"), friStart ?: 750)
+          if (friEndRes.errorMessage != null) {
+            diagnostics.add(
+              ConsoleLineDiagnostic(
+                lineNumber = lineNum,
+                rawLine = rawLine,
+                isValid = false,
+                errorMessage = friEndRes.errorMessage
+              )
+            )
+            continue
+          }
+          if (friEndRes.computedDuration != null) {
+            friDur = friEndRes.computedDuration
           }
         }
 
@@ -337,14 +374,58 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           tailIdx++
         }
 
+        // Named overrides for ANCHOR
+        namedTags["dnd"]?.let { enableDnd = parseBoolTag(it, enableDnd) }
+        namedTags["dnddelay"]?.toIntOrNull()?.let { dndDelayMinutes = it.coerceIn(0, 25) }
+        namedTags["voice"]?.let { isVoiceEnabled = parseBoolTag(it, isVoiceEnabled) }
+        namedTags["days"]?.let { dTok ->
+          if (slot == 5 && dTok.equals("NONE", ignoreCase = true)) {
+            selectedDays = emptySet()
+          } else {
+            val parsed = parseDaysToken(dTok)
+            if (parsed.isEmpty()) {
+              diagnostics.add(
+                ConsoleLineDiagnostic(
+                  lineNumber = lineNum,
+                  rawLine = rawLine,
+                  isValid = false,
+                  errorMessage = "No valid days in '$dTok'. Use Sat,Sun,Mon,Tue,Wed,Thu,Fri or ALL"
+                )
+              )
+              continue
+            }
+            selectedDays = parsed
+          }
+        }
+        namedTags["sound"]?.let { isSoundAlertEnabled = parseBoolTag(it, isSoundAlertEnabled) }
+        namedTags["vol"]?.toIntOrNull()?.let { voiceVolume = it.coerceIn(0, 100) / 100f }
+
+        val enableHaptic = namedTags["haptic"]?.let { parseBoolTag(it, true) } ?: true
+        val notifTitle = namedTags["notiftitle"] ?: ""
+        val notifBody = namedTags["notifbody"] ?: ""
+        val ringtoneTitle = namedTags["ringtone"] ?: namedTags["ringtonetitle"]
+        val ringtoneUri = namedTags["ringtoneuri"]
+        val pauseParse = parsePauseTag(namedTags["pause"])
+        if (pauseParse.errorMessage != null) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = pauseParse.errorMessage
+            )
+          )
+          continue
+        }
+
         val anchorType = when (slot) {
           1 -> TaskType.ANCHOR_SLEEP
           5 -> TaskType.ANCHOR_ELASTIC
           else -> TaskType.ANCHOR_STANDARD
         }
 
-        val isRegularZero = duration == 0
-        val hasTimedFriday = slot == 3 && (friDur ?: duration) > 0
+        val isRegularZero = finalAnchorDur == 0
+        val hasTimedFriday = slot == 3 && (friDur ?: finalAnchorDur) > 0
         val effectiveEnableDnd = if (isRegularZero && !hasTimedFriday) false else enableDnd
         val effectiveDndDelay = if (effectiveEnableDnd) dndDelayMinutes.coerceIn(0, 25) else 0
         val effectiveEndVoice = if (isRegularZero) "" else endVoiceMessage
@@ -356,14 +437,22 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           type = anchorType,
           slotNumber = slot,
           startTimeMinute = startMinutes ?: 0,
-          durationMinutes = duration,
-          originalDurationMinutes = if (slot == 5 && duration == 0) 0 else null,
+          durationMinutes = finalAnchorDur,
+          originalDurationMinutes = if (slot == 5 && finalAnchorDur == 0) 0 else null,
           voiceMessage = message,
           enableDnd = effectiveEnableDnd,
           dndDelayMinutes = effectiveDndDelay,
+          enableHaptic = enableHaptic,
           isVoiceEnabled = isVoiceEnabled,
           voiceVolume = voiceVolume,
           isSoundAlertEnabled = isSoundAlertEnabled,
+          customNotificationTitle = notifTitle,
+          customNotificationBody = notifBody,
+          customRingtoneTitle = ringtoneTitle?.takeIf { it.isNotBlank() },
+          customRingtoneUri = ringtoneUri?.takeIf { it.isNotBlank() },
+          isPausedTodayOnly = pauseParse.isPausedTodayOnly,
+          isPausedIndefinitely = pauseParse.isPausedIndefinitely,
+          pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
           selectedDays = selectedDays,
           fridayTitle = friTitle,
           fridayStartTimeMinute = friStart,
@@ -460,10 +549,26 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
 
         val p2Voice = rawTokens[9]
 
-        val dndToken = rawTokens.getOrNull(10)?.uppercase() ?: "N"
-        val enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
+        val (twinNamedTags, twinTailTokens) = extractNamedTags(
+          if (rawTokens.size > 12) rawTokens.subList(12, rawTokens.size) else emptyList()
+        )
+        // Also scan tokens 10..11 in case trailing optional positionals were omitted and Key=Value started early
+        val earlyTwinTags = mutableMapOf<String, String>()
+        if (rawTokens.size > 10 && isKnownNamedTag(rawTokens[10])) {
+          val (extra, _) = extractNamedTags(listOf(rawTokens[10]))
+          earlyTwinTags.putAll(extra)
+        }
+        if (rawTokens.size > 11 && isKnownNamedTag(rawTokens[11])) {
+          val (extra, _) = extractNamedTags(listOf(rawTokens[11]))
+          earlyTwinTags.putAll(extra)
+        }
+        val mergedTwinTags = earlyTwinTags + twinNamedTags
 
-        val daysToken = rawTokens.getOrNull(11)?.takeIf { it.isNotBlank() } ?: "ALL"
+        val dndToken = if (rawTokens.size > 10 && !isKnownNamedTag(rawTokens[10])) rawTokens[10].uppercase() else "N"
+        var enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
+        mergedTwinTags["dnd"]?.let { enableDnd = parseBoolTag(it, enableDnd) }
+
+        val daysToken = if (rawTokens.size > 11 && !isKnownNamedTag(rawTokens[11])) rawTokens[11].takeIf { it.isNotBlank() } ?: "ALL" else (mergedTwinTags["days"] ?: "ALL")
         val parsedDays = parseDaysToken(daysToken)
         if (parsedDays.isEmpty()) {
           diagnostics.add(
@@ -477,46 +582,78 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           continue
         }
 
-        var namedP1EndVoice: String? = null
-        var namedP2EndVoice: String? = null
-        val twinTailTokens = mutableListOf<String>()
-        for (i in 12 until rawTokens.size) {
-          val tok = rawTokens[i]
-          val trimmedTok = tok.trim()
-          when {
-            trimmedTok.startsWith("P1EndMessage=", ignoreCase = true) -> {
-              namedP1EndVoice = trimmedTok.substringAfter("=").trim()
-            }
-            trimmedTok.startsWith("P2EndMessage=", ignoreCase = true) -> {
-              namedP2EndVoice = trimmedTok.substringAfter("=").trim()
-            }
-            trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
-              if (namedP1EndVoice == null) {
-                namedP1EndVoice = trimmedTok.substringAfter("=").trim()
-              } else if (namedP2EndVoice == null) {
-                namedP2EndVoice = trimmedTok.substringAfter("=").trim()
-              }
-            }
-            else -> twinTailTokens.add(tok)
-          }
+        val p1EndTimeRes = resolveNamedEndTimeDuration(mergedTwinTags, listOf("p1endtime"), p1Start)
+        if (p1EndTimeRes.errorMessage != null) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = p1EndTimeRes.errorMessage
+            )
+          )
+          continue
+        }
+        val finalP1Dur = p1EndTimeRes.computedDuration ?: p1Dur
+        if (finalP1Dur < 1) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = "Part 1 duration from P1EndTime must be at least 1m."
+            )
+          )
+          continue
         }
 
-        val flex = twinTailTokens.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
-        val rest = twinTailTokens.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
-        val category = twinTailTokens.getOrNull(2)?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+        val p2EndTimeRes = resolveNamedEndTimeDuration(mergedTwinTags, listOf("p2endtime"), p2Start)
+        if (p2EndTimeRes.errorMessage != null) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = p2EndTimeRes.errorMessage
+            )
+          )
+          continue
+        }
+        val finalP2Dur = p2EndTimeRes.computedDuration ?: p2Dur
+        if (finalP2Dur < 1) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = "Part 2 duration from P2EndTime must be at least 1m."
+            )
+          )
+          continue
+        }
+
+        val namedP1EndVoice = mergedTwinTags["p1endmessage"] ?: mergedTwinTags["endmessage"]
+        val namedP2EndVoice = mergedTwinTags["p2endmessage"]
+
+        var flex = twinTailTokens.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
+        mergedTwinTags["flex"]?.toIntOrNull()?.let { flex = it.coerceIn(0, 30) }
+        var rest = twinTailTokens.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 30) ?: 0
+        mergedTwinTags["rest"]?.toIntOrNull()?.let { rest = it.coerceIn(0, 30) }
+        var category = twinTailTokens.getOrNull(2)?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+        mergedTwinTags["category"]?.takeIf { it.isNotBlank() }?.let { category = it.trim().lowercase() }
 
         val p1SafetyTok = twinTailTokens.getOrNull(3)?.trim()
         val p1Safety = if (p1SafetyTok.isNullOrEmpty()) {
           0
         } else {
           val parsed = p1SafetyTok.toIntOrNull()
-          if (parsed == null || parsed < 0 || parsed > p1Dur) {
+          if (parsed == null || parsed < 0 || parsed > finalP1Dur) {
             diagnostics.add(
               ConsoleLineDiagnostic(
                 lineNumber = lineNum,
                 rawLine = rawLine,
                 isValid = false,
-                errorMessage = "Part 1 safety floor '$p1SafetyTok' cannot exceed Part 1 duration (${p1Dur}m)."
+                errorMessage = "Part 1 safety floor '$p1SafetyTok' cannot exceed Part 1 duration (${finalP1Dur}m)."
               )
             )
             continue
@@ -529,13 +666,13 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           0
         } else {
           val parsed = p2SafetyTok.toIntOrNull()
-          if (parsed == null || parsed < 0 || parsed > p2Dur) {
+          if (parsed == null || parsed < 0 || parsed > finalP2Dur) {
             diagnostics.add(
               ConsoleLineDiagnostic(
                 lineNumber = lineNum,
                 rawLine = rawLine,
                 isValid = false,
-                errorMessage = "Part 2 safety floor '$p2SafetyTok' cannot exceed Part 2 duration (${p2Dur}m)."
+                errorMessage = "Part 2 safety floor '$p2SafetyTok' cannot exceed Part 2 duration (${finalP2Dur}m)."
               )
             )
             continue
@@ -543,23 +680,47 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           parsed
         }
 
-        val p1VoiceEnabled = twinTailTokens.getOrNull(5)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        var p1VoiceEnabled = twinTailTokens.getOrNull(5)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val p2VoiceEnabled = twinTailTokens.getOrNull(6)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        (mergedTwinTags["p1voice"] ?: mergedTwinTags["voice"])?.let { p1VoiceEnabled = parseBoolTag(it, p1VoiceEnabled) }
+        var p2VoiceEnabled = twinTailTokens.getOrNull(6)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val p1Vol = twinTailTokens.getOrNull(7)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
-        val p2Vol = twinTailTokens.getOrNull(8)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
-        val isSoundEnabled = twinTailTokens.getOrNull(9)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
+        (mergedTwinTags["p2voice"] ?: mergedTwinTags["voice"])?.let { p2VoiceEnabled = parseBoolTag(it, p2VoiceEnabled) }
+        var p1Vol = twinTailTokens.getOrNull(7)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
+        (mergedTwinTags["p1vol"] ?: mergedTwinTags["vol"])?.toIntOrNull()?.let { p1Vol = it.coerceIn(0, 100) / 100f }
+        var p2Vol = twinTailTokens.getOrNull(8)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
+        (mergedTwinTags["p2vol"] ?: mergedTwinTags["vol"])?.toIntOrNull()?.let { p2Vol = it.coerceIn(0, 100) / 100f }
+        var isSoundEnabled = twinTailTokens.getOrNull(9)?.takeIf { it.isNotBlank() }?.uppercase()?.let {
           it in setOf("Y", "YES", "TRUE", "1")
         } ?: true
-        val rawDndDelay = twinTailTokens.getOrNull(10)?.trim()?.toIntOrNull()?.coerceIn(0, 25) ?: 0
+        mergedTwinTags["sound"]?.let { isSoundEnabled = parseBoolTag(it, isSoundEnabled) }
+        var rawDndDelay = twinTailTokens.getOrNull(10)?.trim()?.toIntOrNull()?.coerceIn(0, 25) ?: 0
+        mergedTwinTags["dnddelay"]?.toIntOrNull()?.let { rawDndDelay = it.coerceIn(0, 25) }
         val dndDelayMinutes = if (enableDnd) rawDndDelay else 0
         val p1EndVoice = namedP1EndVoice ?: stripNamedMessagePrefix(twinTailTokens.getOrNull(11) ?: "", "P1EndMessage", "EndMessage")
         val p2EndVoice = namedP2EndVoice ?: stripNamedMessagePrefix(twinTailTokens.getOrNull(12) ?: "", "P2EndMessage", "EndMessage")
 
-        val totalPool = requestedPool.coerceAtLeast((p1Dur + p2Dur).coerceAtLeast(2))
+        val enableHaptic = mergedTwinTags["haptic"]?.let { parseBoolTag(it, true) } ?: true
+        val customNotifTitle = mergedTwinTags["notiftitle"]
+        val customNotifBody = mergedTwinTags["notifbody"]
+        val ringtoneTitle = (mergedTwinTags["ringtone"] ?: mergedTwinTags["ringtonetitle"])?.takeIf { it.isNotBlank() }
+        val ringtoneUri = mergedTwinTags["ringtoneuri"]?.takeIf { it.isNotBlank() }
+        val pauseParse = parsePauseTag(mergedTwinTags["pause"])
+        if (pauseParse.errorMessage != null) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = pauseParse.errorMessage
+            )
+          )
+          continue
+        }
+
+        val totalPool = requestedPool.coerceAtLeast((finalP1Dur + finalP2Dur).coerceAtLeast(2))
         val twinId = "fluid_${UUID.randomUUID().toString().take(8)}"
 
         val part1 = RoutineTask(
@@ -568,20 +729,25 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           type = TaskType.DYNAMIC,
           startTimeMinute = p1Start,
           originalStartTimeMinute = p1Start,
-          durationMinutes = p1Dur,
-          originalDurationMinutes = p1Dur,
+          durationMinutes = finalP1Dur,
+          originalDurationMinutes = finalP1Dur,
           voiceMessage = p1Voice,
           endVoiceMessage = p1EndVoice,
           enableDnd = enableDnd,
           dndDelayMinutes = dndDelayMinutes,
-          enableHaptic = true,
+          enableHaptic = enableHaptic,
           allowSplitting = false,
           selectedDays = parsedDays,
           isVoiceEnabled = p1VoiceEnabled,
           voiceVolume = p1Vol,
           isSoundAlertEnabled = isSoundEnabled,
-          customNotificationTitle = p1Title,
-          customNotificationBody = p1Voice,
+          customNotificationTitle = customNotifTitle ?: p1Title,
+          customNotificationBody = customNotifBody ?: p1Voice,
+          customRingtoneTitle = ringtoneTitle,
+          customRingtoneUri = ringtoneUri,
+          isPausedTodayOnly = pauseParse.isPausedTodayOnly,
+          isPausedIndefinitely = pauseParse.isPausedIndefinitely,
+          pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
           isFluidTwin = true,
           fluidTwinId = twinId,
           fluidTwinPart = 1,
@@ -600,20 +766,25 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           type = TaskType.DYNAMIC,
           startTimeMinute = p2Start,
           originalStartTimeMinute = p2Start,
-          durationMinutes = p2Dur,
-          originalDurationMinutes = p2Dur,
+          durationMinutes = finalP2Dur,
+          originalDurationMinutes = finalP2Dur,
           voiceMessage = p2Voice,
           endVoiceMessage = p2EndVoice,
           enableDnd = enableDnd,
           dndDelayMinutes = dndDelayMinutes,
-          enableHaptic = true,
+          enableHaptic = enableHaptic,
           allowSplitting = false,
           selectedDays = parsedDays,
           isVoiceEnabled = p2VoiceEnabled,
           voiceVolume = p2Vol,
           isSoundAlertEnabled = isSoundEnabled,
-          customNotificationTitle = p2Title,
-          customNotificationBody = p2Voice,
+          customNotificationTitle = customNotifTitle ?: p2Title,
+          customNotificationBody = customNotifBody ?: p2Voice,
+          customRingtoneTitle = ringtoneTitle,
+          customRingtoneUri = ringtoneUri,
+          isPausedTodayOnly = pauseParse.isPausedTodayOnly,
+          isPausedIndefinitely = pauseParse.isPausedIndefinitely,
+          pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
           isFluidTwin = true,
           fluidTwinId = twinId,
           fluidTwinPart = 2,
@@ -674,8 +845,14 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         continue
       }
 
-      val duration = tokens[1].toIntOrNull()
-      if (duration == null || duration < 0) {
+      val rawDynDurTok = tokens[1].trim()
+      val hasDynEndTimeTag = (3 until tokens.size).any { idx ->
+        val t = tokens[idx].trim()
+        t.startsWith("EndTime=", ignoreCase = true) || t.startsWith("End=", ignoreCase = true)
+      }
+      var duration = rawDynDurTok.toIntOrNull()
+      val isDynAutoDur = rawDynDurTok.equals("auto", ignoreCase = true) || rawDynDurTok == "-"
+      if ((duration == null || duration < 0) && !(isDynAutoDur && hasDynEndTimeTag)) {
         diagnostics.add(
           ConsoleLineDiagnostic(
             lineNumber = lineNum,
@@ -700,10 +877,29 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         continue
       }
 
-      val dndToken = tokens.getOrNull(3)?.uppercase() ?: "N"
-      val enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
+      // Extract named Key=Value tokens starting as early as index 3 (if optional positionals omitted)
+      val earlyDynPositional = mutableListOf<String>()
+      val earlyDynTagTokens = mutableListOf<String>()
+      for (idx in 3 until minOf(7, tokens.size)) {
+        if (isKnownNamedTag(tokens[idx])) {
+          earlyDynTagTokens.add(tokens[idx])
+        } else {
+          earlyDynPositional.add(tokens[idx])
+        }
+      }
+      val (earlyDynTags, _) = extractNamedTags(earlyDynTagTokens)
+      val (tailDynTags, dynamicTailTokens) = extractNamedTags(
+        if (tokens.size > 7) tokens.subList(7, tokens.size) else emptyList()
+      )
+      val dynNamedTags = earlyDynTags + tailDynTags
 
-      val daysToken = tokens.getOrNull(4)?.trim() ?: "ALL"
+      val dndToken = earlyDynPositional.getOrNull(0)?.uppercase() ?: "N"
+      var enableDnd = dndToken in setOf("Y", "YES", "TRUE", "1")
+      dynNamedTags["dnd"]?.let { enableDnd = parseBoolTag(it, enableDnd) }
+
+      val daysToken = earlyDynPositional.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+        ?: dynNamedTags["days"]
+        ?: "ALL"
       val parsedDays = parseDaysToken(daysToken)
       if (parsedDays.isEmpty()) {
         diagnostics.add(
@@ -721,83 +917,87 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
       var isVoiceEnabled = true
       var customMessage = "$name starting now."
 
-      if (tokens.size >= 7) {
-        val voiceToken = tokens[5].uppercase()
+      if (earlyDynPositional.size >= 4) {
+        val voiceToken = earlyDynPositional[2].uppercase()
         isVoiceEnabled = voiceToken in setOf("Y", "YES", "TRUE", "1")
-        customMessage = tokens[6]
-      } else if (tokens.size == 6) {
-        val t5Upper = tokens[5].uppercase()
+        customMessage = earlyDynPositional[3]
+      } else if (earlyDynPositional.size == 3) {
+        val t5Upper = earlyDynPositional[2].uppercase()
         if (t5Upper in setOf("Y", "N", "YES", "NO", "TRUE", "FALSE", "1", "0")) {
           isVoiceEnabled = t5Upper in setOf("Y", "YES", "TRUE", "1")
         } else {
           isVoiceEnabled = true
-          customMessage = tokens[5]
+          customMessage = earlyDynPositional[2]
         }
       }
+      dynNamedTags["voice"]?.let { isVoiceEnabled = parseBoolTag(it, isVoiceEnabled) }
 
-      var autoDeleteEnabled = false
-      var autoDeleteDays = 7
-      var invalidAutoDeleteValue: String? = null
-      var namedEndVoice: String? = null
-      val dynamicTailTokens = mutableListOf<String>()
-      for (idx in 7 until tokens.size) {
-        val tok = tokens[idx]
-        val trimmedTok = tok.trim()
-        when {
-          trimmedTok.startsWith("AutoDelete=", ignoreCase = true) -> {
-            val rawDays = trimmedTok.substringAfter("=").trim()
-            val parsedDays = rawDays.toIntOrNull()
-            if (parsedDays == null || parsedDays < 1) {
-              invalidAutoDeleteValue = rawDays
-            } else {
-              autoDeleteEnabled = true
-              autoDeleteDays = parsedDays.coerceIn(1, 365)
-            }
-          }
-          trimmedTok.startsWith("EndMessage=", ignoreCase = true) -> {
-            namedEndVoice = trimmedTok.substringAfter("=").trim()
-          }
-          else -> dynamicTailTokens.add(tok)
-        }
-      }
-      if (invalidAutoDeleteValue != null) {
+      val dynEndTimeRes = resolveNamedEndTimeDuration(dynNamedTags, listOf("endtime", "end"), startMinutes)
+      if (dynEndTimeRes.errorMessage != null) {
         diagnostics.add(
           ConsoleLineDiagnostic(
             lineNumber = lineNum,
             rawLine = rawLine,
             isValid = false,
-            errorMessage = "Invalid AutoDelete value '$invalidAutoDeleteValue'. Expected AutoDelete=<1..365>."
+            errorMessage = dynEndTimeRes.errorMessage
           )
         )
         continue
       }
+      if (dynEndTimeRes.computedDuration != null) {
+        duration = dynEndTimeRes.computedDuration
+      }
+      val resolvedDuration = duration ?: 0
 
-      // Flexibility (toleranceMinutes) & Rest Buffer (interTaskBufferMinutes) OR Exported Twin Tokens
+      var autoDeleteEnabled = false
+      var autoDeleteDays = 7
+      dynNamedTags["autodelete"]?.let { rawDays ->
+        val parsedDelDays = rawDays.toIntOrNull()
+        if (parsedDelDays == null || parsedDelDays < 1) {
+          diagnostics.add(
+            ConsoleLineDiagnostic(
+              lineNumber = lineNum,
+              rawLine = rawLine,
+              isValid = false,
+              errorMessage = "Invalid AutoDelete value '$rawDays'. Expected AutoDelete=<1..365>."
+            )
+          )
+          continue
+        }
+        autoDeleteEnabled = true
+        autoDeleteDays = parsedDelDays.coerceIn(1, 365)
+      }
+      val namedEndVoice = dynNamedTags["endmessage"]
+
+      // Flexibility (toleranceMinutes) & Rest Buffer (interTaskBufferMinutes) — reject legacy Y Fluid Twin trap
       var tolerance = 0
       var restBuffer = 0
-      var isFluidTwin = false
-      var fluidPart: Int? = null
-      var fluidPool: Int? = null
-      var ringtoneUri: String? = null
-      var ringtoneTitle: String? = null
-
       if (dynamicTailTokens.isNotEmpty()) {
-        val t7 = dynamicTailTokens[0]
-        if (t7.equals("Y", ignoreCase = true)) {
-          // Exported Fluid Twin format
-          isFluidTwin = true
-          fluidPart = dynamicTailTokens.getOrNull(1)?.toIntOrNull()
-          fluidPool = dynamicTailTokens.getOrNull(2)?.toIntOrNull()
-          ringtoneUri = dynamicTailTokens.getOrNull(3)?.takeIf { it != "DEFAULT" && it.isNotBlank() }
-          ringtoneTitle = dynamicTailTokens.getOrNull(4)?.takeIf { it != "Default" && it.isNotBlank() }
-        } else {
-          // Regular dynamic: Flexibility & RestBuffer
-          tolerance = t7.toIntOrNull()?.coerceIn(0, 30) ?: 0
-          if (dynamicTailTokens.size > 1) {
-            restBuffer = dynamicTailTokens[1].toIntOrNull()?.coerceIn(0, 30) ?: 0
+        val t7 = dynamicTailTokens[0].trim()
+        if (t7.isNotEmpty()) {
+          val parsedFlex = t7.toIntOrNull()
+          if (parsedFlex == null) {
+            diagnostics.add(
+              ConsoleLineDiagnostic(
+                lineNumber = lineNum,
+                rawLine = rawLine,
+                isValid = false,
+                errorMessage = "Invalid flexibility '$t7'. Expected 0–30 minutes (use TWIN for Fluid Twins)"
+              )
+            )
+            continue
+          }
+          tolerance = parsedFlex.coerceIn(0, 30)
+        }
+        if (dynamicTailTokens.size > 1) {
+          val rTok = dynamicTailTokens[1].trim()
+          if (rTok.isNotEmpty()) {
+            restBuffer = rTok.toIntOrNull()?.coerceIn(0, 30) ?: 0
           }
         }
       }
+      dynNamedTags["flex"]?.toIntOrNull()?.let { tolerance = it.coerceIn(0, 30) }
+      dynNamedTags["rest"]?.toIntOrNull()?.let { restBuffer = it.coerceIn(0, 30) }
 
       var isHighPriority = false
       var parsedCategory = "general"
@@ -805,38 +1005,61 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
       var parsedSoundEnabled = true
       var parsedDndDelayMinutes = 0
       var parsedEndVoiceMessage = namedEndVoice ?: ""
-      if (!isFluidTwin) {
-        if (dynamicTailTokens.size > 2) {
-          val prioToken = dynamicTailTokens[2].uppercase()
-          isHighPriority = prioToken in setOf("Y", "YES", "TRUE", "1")
-        }
-        if (dynamicTailTokens.size > 3) {
-          parsedCategory = dynamicTailTokens[3].trim().lowercase().ifBlank { "general" }
-        }
-        if (dynamicTailTokens.size > 4) {
-          val volInt = dynamicTailTokens[4].trim().toIntOrNull()
-          if (volInt != null) {
-            parsedVoiceVolume = volInt.coerceIn(0, 100) / 100f
-          }
-        }
-        if (dynamicTailTokens.size > 5) {
-          val soundTok = dynamicTailTokens[5].trim().uppercase()
-          if (soundTok.isNotBlank()) {
-            parsedSoundEnabled = soundTok in setOf("Y", "YES", "TRUE", "1")
-          }
-        }
-        if (dynamicTailTokens.size > 6) {
-          val delayInt = dynamicTailTokens[6].trim().toIntOrNull()
-          if (delayInt != null) {
-            parsedDndDelayMinutes = if (enableDnd) delayInt.coerceIn(0, 25) else 0
-          }
-        }
-        if (namedEndVoice == null && dynamicTailTokens.size > 7) {
-          parsedEndVoiceMessage = stripNamedMessagePrefix(dynamicTailTokens[7], "EndMessage")
+      if (dynamicTailTokens.size > 2) {
+        val prioToken = dynamicTailTokens[2].uppercase()
+        isHighPriority = prioToken in setOf("Y", "YES", "TRUE", "1")
+      }
+      dynNamedTags["priority"]?.let { isHighPriority = parseBoolTag(it, isHighPriority) }
+      if (dynamicTailTokens.size > 3) {
+        parsedCategory = dynamicTailTokens[3].trim().lowercase().ifBlank { "general" }
+      }
+      dynNamedTags["category"]?.takeIf { it.isNotBlank() }?.let { parsedCategory = it.trim().lowercase() }
+      if (dynamicTailTokens.size > 4) {
+        val volInt = dynamicTailTokens[4].trim().toIntOrNull()
+        if (volInt != null) {
+          parsedVoiceVolume = volInt.coerceIn(0, 100) / 100f
         }
       }
+      dynNamedTags["vol"]?.toIntOrNull()?.let { parsedVoiceVolume = it.coerceIn(0, 100) / 100f }
+      if (dynamicTailTokens.size > 5) {
+        val soundTok = dynamicTailTokens[5].trim().uppercase()
+        if (soundTok.isNotBlank()) {
+          parsedSoundEnabled = soundTok in setOf("Y", "YES", "TRUE", "1")
+        }
+      }
+      dynNamedTags["sound"]?.let { parsedSoundEnabled = parseBoolTag(it, parsedSoundEnabled) }
+      if (dynamicTailTokens.size > 6) {
+        val delayInt = dynamicTailTokens[6].trim().toIntOrNull()
+        if (delayInt != null) {
+          parsedDndDelayMinutes = if (enableDnd) delayInt.coerceIn(0, 25) else 0
+        }
+      }
+      dynNamedTags["dnddelay"]?.toIntOrNull()?.let {
+        parsedDndDelayMinutes = if (enableDnd) it.coerceIn(0, 25) else 0
+      }
+      if (namedEndVoice == null && dynamicTailTokens.size > 7) {
+        parsedEndVoiceMessage = stripNamedMessagePrefix(dynamicTailTokens[7], "EndMessage")
+      }
 
-      val isZeroDuration = duration == 0
+      val enableHaptic = dynNamedTags["haptic"]?.let { parseBoolTag(it, true) } ?: true
+      val notifTitle = dynNamedTags["notiftitle"] ?: name
+      val notifBody = dynNamedTags["notifbody"] ?: customMessage
+      val ringtoneTitle = (dynNamedTags["ringtone"] ?: dynNamedTags["ringtonetitle"])?.takeIf { it.isNotBlank() }
+      val ringtoneUri = dynNamedTags["ringtoneuri"]?.takeIf { it.isNotBlank() }
+      val pauseParse = parsePauseTag(dynNamedTags["pause"])
+      if (pauseParse.errorMessage != null) {
+        diagnostics.add(
+          ConsoleLineDiagnostic(
+            lineNumber = lineNum,
+            rawLine = rawLine,
+            isValid = false,
+            errorMessage = pauseParse.errorMessage
+          )
+        )
+        continue
+      }
+
+      val isZeroDuration = resolvedDuration == 0
       val finalEnableDnd = if (isZeroDuration) false else enableDnd
       val finalDndDelay = if (isZeroDuration || !finalEnableDnd) 0 else parsedDndDelayMinutes
       val finalTolerance = if (isZeroDuration) 0 else tolerance
@@ -856,27 +1079,26 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         type = TaskType.DYNAMIC,
         startTimeMinute = startMinutes,
         originalStartTimeMinute = startMinutes,
-        durationMinutes = duration,
-        originalDurationMinutes = duration,
+        durationMinutes = resolvedDuration,
+        originalDurationMinutes = resolvedDuration,
         voiceMessage = customMessage,
         endVoiceMessage = finalEndVoice,
         enableDnd = finalEnableDnd,
         dndDelayMinutes = finalDndDelay,
-        enableHaptic = true,
-        allowSplitting = !isFluidTwin,
+        enableHaptic = enableHaptic,
+        allowSplitting = true,
         isHighPriority = isHighPriority,
         selectedDays = parsedDays,
         isVoiceEnabled = isVoiceEnabled,
         voiceVolume = parsedVoiceVolume,
         isSoundAlertEnabled = parsedSoundEnabled,
-        customNotificationTitle = name,
-        customNotificationBody = customMessage,
-        isFluidTwin = isFluidTwin,
-        fluidTwinId = if (isFluidTwin) "twin_${name.replace(" ", "_")}" else null,
-        fluidTwinPart = fluidPart,
-        fluidTotalPoolMinutes = fluidPool,
+        customNotificationTitle = notifTitle,
+        customNotificationBody = notifBody,
         customRingtoneUri = ringtoneUri,
         customRingtoneTitle = ringtoneTitle,
+        isPausedTodayOnly = pauseParse.isPausedTodayOnly,
+        isPausedIndefinitely = pauseParse.isPausedIndefinitely,
+        pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
         toleranceMinutes = finalTolerance,
         customFlexibilityMinutes = finalTolerance,
         interTaskBufferMinutes = finalRestBuffer,
@@ -1063,6 +1285,11 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
           line += " | ${anchor.fridayEndVoiceMessage}"
         }
       }
+      line += formatOptionalTaskTags(
+        task = anchor,
+        defaultNotifTitle = "",
+        defaultNotifBody = ""
+      )
       sb.appendLine(line)
     }
 
@@ -1102,11 +1329,16 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
             val p1End = p1.endVoiceMessage
             val p2End = p2.endVoiceMessage
             val endSuffix = if (p1End.isNotEmpty() || p2End.isNotEmpty()) " | $p1End | $p2End" else ""
+            val tagSuffix = formatOptionalTaskTags(
+              task = p1,
+              defaultNotifTitle = p1.title,
+              defaultNotifBody = p1.voiceMessage
+            )
 
             sb.appendLine(
               "TWIN | $pool | ${p1.title} | $p1Start | $p1BirthDur | $p1VoiceMsg | " +
                 "${p2.title} | $p2Start | $p2BirthDur | $p2VoiceMsg | " +
-                "$dndStr | $daysStr | $flex | $rest | $cat | $p1Safety | $p2Safety | $p1VoiceStr | $p2VoiceStr | $p1VolPct | $p2VolPct | $soundStr | $dndDelay$endSuffix"
+                "$dndStr | $daysStr | $flex | $rest | $cat | $p1Safety | $p2Safety | $p1VoiceStr | $p2VoiceStr | $p1VolPct | $p2VolPct | $soundStr | $dndDelay$endSuffix$tagSuffix"
             )
             continue
           }
@@ -1132,12 +1364,152 @@ ANCHOR | 7 | এশার সালাত | 19:45 | 25 | Y | 5 | Y | এশা�
         } else {
           ""
         }
+        val tagSuffix = formatOptionalTaskTags(
+          task = task,
+          defaultNotifTitle = task.title,
+          defaultNotifBody = task.voiceMessage
+        )
 
-        sb.appendLine("$title | $duration | $timeStr | $dndStr | $daysStr | $voiceStr | $voiceMsg | $flex | $rest | $prioStr | $cat | $volPct | $soundStr | $dndDelay$endSuffix$autoDeleteSuffix")
+        sb.appendLine("$title | $duration | $timeStr | $dndStr | $daysStr | $voiceStr | $voiceMsg | $flex | $rest | $prioStr | $cat | $volPct | $soundStr | $dndDelay$endSuffix$autoDeleteSuffix$tagSuffix")
       }
     }
 
     return sb.toString().trimEnd()
+  }
+
+  private val KNOWN_NAMED_TAG_KEYS = setOf(
+    "endtime", "end", "p1endtime", "p2endtime", "friendtime",
+    "haptic", "notiftitle", "notifbody",
+    "ringtonetitle", "ringtoneuri", "ringtone",
+    "pause", "dnddelay", "flex", "rest", "priority", "category",
+    "vol", "p1vol", "p2vol", "sound", "dnd", "days",
+    "voice", "p1voice", "p2voice", "autodelete",
+    "endmessage", "friendmessage", "p1endmessage", "p2endmessage"
+  )
+
+  private fun isKnownNamedTag(rawToken: String): Boolean {
+    val eqIdx = rawToken.indexOf('=')
+    if (eqIdx <= 0) return false
+    val key = rawToken.substring(0, eqIdx).trim().lowercase()
+    return key in KNOWN_NAMED_TAG_KEYS
+  }
+
+  private fun extractNamedTags(tokens: List<String>): Pair<Map<String, String>, List<String>> {
+    val tags = linkedMapOf<String, String>()
+    val positional = mutableListOf<String>()
+    for (tok in tokens) {
+      val trimmed = tok.trim()
+      val eqIdx = trimmed.indexOf('=')
+      if (eqIdx > 0) {
+        val key = trimmed.substring(0, eqIdx).trim().lowercase()
+        if (key in KNOWN_NAMED_TAG_KEYS) {
+          tags[key] = trimmed.substring(eqIdx + 1).trim()
+          continue
+        }
+      }
+      positional.add(tok)
+    }
+    return tags to positional
+  }
+
+  private data class EndTimeResolution(
+    val computedDuration: Int? = null,
+    val errorMessage: String? = null
+  )
+
+  private fun resolveNamedEndTimeDuration(
+    tags: Map<String, String>,
+    keys: List<String>,
+    startMinutes: Int
+  ): EndTimeResolution {
+    for (key in keys) {
+      val raw = tags[key] ?: continue
+      val endMin = RoutineTask.parseTime24(raw)
+        ?: return EndTimeResolution(errorMessage = "Invalid ${key} '$raw'. Expected HH:mm.")
+      val dur = ((endMin - startMinutes) + 1440) % 1440
+      return EndTimeResolution(computedDuration = dur)
+    }
+    return EndTimeResolution()
+  }
+
+  private data class PauseTagResolution(
+    val isPausedTodayOnly: Boolean = false,
+    val isPausedIndefinitely: Boolean = false,
+    val pausedUntilDateMillis: Long? = null,
+    val errorMessage: String? = null
+  )
+
+  private fun parsePauseTag(rawPause: String?): PauseTagResolution {
+    if (rawPause.isNullOrBlank()) return PauseTagResolution()
+    val norm = rawPause.trim()
+    val upper = norm.uppercase()
+    return when {
+      upper == "N" || upper == "NONE" || upper == "NO" || upper == "FALSE" || upper == "0" ->
+        PauseTagResolution()
+      upper == "TODAY" -> {
+        val endOfToday = java.util.Calendar.getInstance().apply {
+          set(java.util.Calendar.HOUR_OF_DAY, 23)
+          set(java.util.Calendar.MINUTE, 59)
+          set(java.util.Calendar.SECOND, 59)
+          set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        PauseTagResolution(isPausedTodayOnly = true, pausedUntilDateMillis = endOfToday)
+      }
+      upper == "INDEF" || upper == "INDEFINITE" || upper == "INDEFINITELY" ->
+        PauseTagResolution(isPausedIndefinitely = true)
+      upper.startsWith("UNTIL:") -> {
+        val msStr = norm.substringAfter(":").trim()
+        val ms = msStr.toLongOrNull()
+        if (ms == null || ms <= 0L) {
+          PauseTagResolution(errorMessage = "Invalid Pause '$rawPause'. Expected TODAY, INDEF, UNTIL:<epochMillis>, or N.")
+        } else {
+          PauseTagResolution(pausedUntilDateMillis = ms)
+        }
+      }
+      else ->
+        PauseTagResolution(errorMessage = "Invalid Pause '$rawPause'. Expected TODAY, INDEF, UNTIL:<epochMillis>, or N.")
+    }
+  }
+
+  private fun parseBoolTag(raw: String, fallback: Boolean): Boolean {
+    val upper = raw.trim().uppercase()
+    return when (upper) {
+      "Y", "YES", "TRUE", "1" -> true
+      "N", "NO", "FALSE", "0" -> false
+      else -> fallback
+    }
+  }
+
+  private fun formatOptionalTaskTags(
+    task: RoutineTask,
+    defaultNotifTitle: String,
+    defaultNotifBody: String
+  ): String {
+    val parts = mutableListOf<String>()
+    if (!task.enableHaptic) {
+      parts.add("Haptic=N")
+    }
+    if (!task.customRingtoneUri.isNullOrBlank()) {
+      parts.add("RingtoneUri=${task.customRingtoneUri}")
+    }
+    if (!task.customRingtoneTitle.isNullOrBlank()) {
+      parts.add("RingtoneTitle=${task.customRingtoneTitle}")
+    }
+    if (task.customNotificationTitle.isNotBlank() && task.customNotificationTitle != defaultNotifTitle) {
+      parts.add("NotifTitle=${task.customNotificationTitle}")
+    }
+    if (task.customNotificationBody.isNotBlank() && task.customNotificationBody != defaultNotifBody) {
+      parts.add("NotifBody=${task.customNotificationBody}")
+    }
+    val nowMs = System.currentTimeMillis()
+    if (task.isPausedIndefinitely) {
+      parts.add("Pause=INDEF")
+    } else if (task.isPausedTodayOnly) {
+      parts.add("Pause=TODAY")
+    } else if (task.pausedUntilDateMillis != null && task.pausedUntilDateMillis > nowMs) {
+      parts.add("Pause=UNTIL:${task.pausedUntilDateMillis}")
+    }
+    return if (parts.isEmpty()) "" else " | " + parts.joinToString(" | ")
   }
 
   private fun stripNamedMessagePrefix(raw: String, vararg prefixes: String): String {

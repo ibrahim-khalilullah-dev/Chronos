@@ -2999,10 +2999,12 @@ class ExampleRobolectricTest {
       }
 
       vm.parkTaskInHoldShelf(normalTask.id)
-      for (i in 0..25) {
+      for (i in 0..40) {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        if (vm.parkedTasks.value.any { it.id == normalTask.id }) break
+        if (vm.parkedTasks.value.any { it.id == normalTask.id } &&
+          vm.scheduleResult.value.scheduledTasks.none { it.id == normalTask.id }
+        ) break
       }
       assertTrue(vm.hasPendingEdits.value)
       assertTrue(vm.parkedTasks.value.any { it.id == normalTask.id })
@@ -3034,6 +3036,233 @@ class ExampleRobolectricTest {
       assertTrue(vm.scheduleResult.value.scheduledTasks.any { it.id == hpTask.id })
     } finally {
       tempPubBackup.delete()
+    }
+  }
+
+  @Test
+  fun `consoleParser supports EndTime, Haptic, NotifTitle, Ringtone, Pause tags, lossless export, and rejects legacy Y flex`() {
+    val anchors = SchedulerEngine.createDefaultAnchors(360)
+    val script = """
+      ANCHOR | 2 | Morning Block | 07:30 | auto | Y | 5 | Y | Morning focus | EndTime=08:45 | Haptic=N
+      Focus Sprint | auto | 09:00 | N | Mon,Tue | Y | Start sprint | 10 | 5 | Y | work | 85 | Y | 0 | EndTime=10:15 | Haptic=N | NotifTitle=Sprint Alert | NotifBody=Heads down | RingtoneTitle=Chime | RingtoneUri=content://ringtone/1 | Pause=TODAY
+      Legacy Flex | 30 | 12:00 | N | ALL | Y | Bad flex | Y
+    """.trimIndent()
+
+    val parsed = ConsoleParser.parse(script)
+    assertEquals(1, parsed.errorCount)
+    val errorDiag = parsed.diagnostics.first { !it.isValid }
+    assertTrue(errorDiag.errorMessage.orEmpty().contains("use TWIN for Fluid Twins"))
+
+    val anchor2 = parsed.parsedAnchors.first { it.slotNumber == 2 }
+    assertEquals(75, anchor2.durationMinutes)
+    assertFalse(anchor2.enableHaptic)
+
+    val sprint = parsed.validTasks.first { it.title == "Focus Sprint" }
+    assertEquals(75, sprint.durationMinutes)
+    assertFalse(sprint.enableHaptic)
+    assertEquals("Sprint Alert", sprint.customNotificationTitle)
+    assertEquals("Heads down", sprint.customNotificationBody)
+    assertEquals("Chime", sprint.customRingtoneTitle)
+    assertEquals("content://ringtone/1", sprint.customRingtoneUri)
+    assertTrue(sprint.isPausedTodayOnly)
+
+    val exported = ConsoleParser.generateRoutineScript(
+      anchors = listOf(anchor2) + anchors.filter { it.slotNumber != 2 },
+      dynamicTasks = listOf(sprint),
+      sleepMinutes = 360,
+      bufferMinutes = 0
+    )
+    assertTrue(exported.contains("Haptic=N"))
+    assertTrue(exported.contains("NotifTitle=Sprint Alert"))
+    assertTrue(exported.contains("NotifBody=Heads down"))
+    assertTrue(exported.contains("RingtoneTitle=Chime"))
+    assertTrue(exported.contains("RingtoneUri=content://ringtone/1"))
+    assertTrue(exported.contains("Pause=TODAY"))
+
+    val reparsed = ConsoleParser.parse(exported)
+    assertEquals(0, reparsed.errorCount)
+    val reSprint = reparsed.validTasks.first { it.title == "Focus Sprint" }
+    assertEquals("Sprint Alert", reSprint.customNotificationTitle)
+    assertFalse(reSprint.enableHaptic)
+    assertTrue(reSprint.isPausedTodayOnly)
+  }
+
+  @Test
+  fun `routineRepository retains 90-day completedOccurrences in vault while filtering getCompletedOccurrences7d to 7 days`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("occ90d_")
+    val repo = RoutineRepository(app, tempPubBackup)
+
+    try {
+      val now = System.currentTimeMillis()
+      val dayMs = 86_400_000L
+      val task = RoutineTask(
+        id = "occ90_task",
+        title = "Deep Work 90d",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 540,
+        durationMinutes = 60,
+        category = "work",
+        selectedDays = RoutineDay.allDays(),
+        createdAtMillis = now - 60L * dayMs
+      )
+
+      // 45 days ago -> inside 90d, outside 7d
+      val end45 = now - 45L * dayMs
+      repo.recordTaskOccurrenceCompleted(task, end45 - 60L * 60_000L, end45, nowMillis = now)
+      // 3 days ago -> inside both 90d and 7d
+      val end3 = now - 3L * dayMs
+      repo.recordTaskOccurrenceCompleted(task, end3 - 60L * 60_000L, end3, nowMillis = now)
+      // 95 days ago -> outside 90d (auto-pruned)
+      val end95 = now - 95L * dayMs
+      repo.recordTaskOccurrenceCompleted(task, end95 - 60L * 60_000L, end95, nowMillis = now)
+
+      val occ90 = repo.getCompletedOccurrences90d(nowMillis = now)
+      val occ7 = repo.getCompletedOccurrences7d(nowMillis = now)
+
+      assertEquals(2, occ90.count { it.taskId == "occ90_task" })
+      assertEquals(1, occ7.count { it.taskId == "occ90_task" })
+
+      // Backfill does not wipe the 45-day occurrence
+      repo.saveAnchors(SchedulerEngine.createDefaultAnchors(360))
+      repo.saveDynamicTasks(listOf(task))
+      repo.backfillCompletedOccurrences(nowMillis = now)
+      val occ90AfterBackfill = repo.getCompletedOccurrences90d(nowMillis = now)
+      assertTrue(occ90AfterBackfill.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end45) < 1000L })
+
+      // Write backup & restore -> preserves 90d occurrences
+      assertTrue(repo.writePublicBackupNow())
+      app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+      assertTrue(repo.restoreFromPublicBackupNow())
+      val restored90 = repo.getCompletedOccurrences90d(nowMillis = now)
+      assertTrue(restored90.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end45) < 1000L })
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `routineViewModel analyticsSummaries computes 7d, 30d, and 90d summaries with trendDeltaPct and monthlyTrajectory`() {
+    val now = System.currentTimeMillis()
+    val dayMs = 86_400_000L
+    val ratings = listOf(
+      com.example.model.TaskRatingRecord(
+        taskId = "t1",
+        taskTitle = "Work Block",
+        category = "work",
+        durationMinutes = 60,
+        ratingPct = 90,
+        timestamp = now - 2L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 2L * dayMs)
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "t2",
+        taskTitle = "Study Block",
+        category = "studying",
+        durationMinutes = 30,
+        ratingPct = 70,
+        timestamp = now - 10L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 10L * dayMs)
+      ),
+      com.example.model.TaskRatingRecord(
+        taskId = "t3",
+        taskTitle = "Gym",
+        category = "training",
+        durationMinutes = 45,
+        ratingPct = 60,
+        timestamp = now - 70L * dayMs,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 70L * dayMs)
+      )
+    )
+    val occurrences = listOf(
+      com.example.model.CompletedTaskOccurrence(
+        taskId = "t1",
+        taskTitle = "Work Block",
+        category = "work",
+        durationMinutes = 60,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 2L * dayMs),
+        taskStartMillis = now - 2L * dayMs - 3_600_000L,
+        taskEndMillis = now - 2L * dayMs
+      ),
+      com.example.model.CompletedTaskOccurrence(
+        taskId = "t4",
+        taskTitle = "Unrated Reading",
+        category = "reading",
+        durationMinutes = 30,
+        dateKey = com.example.model.localDateIsoFromMillis(now - 4L * dayMs),
+        taskStartMillis = now - 4L * dayMs - 1_800_000L,
+        taskEndMillis = now - 4L * dayMs
+      )
+    )
+
+    val summaries = com.example.ui.computeAnalyticsSummaries(
+      ratingHistory = ratings,
+      occurrences90d = occurrences,
+      baselineMillis = now - 85L * dayMs,
+      nowMillis = now
+    )
+
+    val week = summaries[com.example.ui.screens.AnalyticsTimeRange.WEEK]!!
+    assertEquals(90, week.totalLoggedMinutes) // t1(60m) + t4(30m), deduplicated
+    assertEquals(2, week.totalSessionsCount)
+    assertEquals(1, week.ratedSessionsCount)
+    assertEquals(90, week.avgFocusRating)
+    assertEquals(20, week.trendDeltaPct) // 90 vs prev week (70)
+
+    val threeMo = summaries[com.example.ui.screens.AnalyticsTimeRange.THREE_MONTHS]!!
+    assertEquals(165, threeMo.totalLoggedMinutes) // 60 + 30 + 30 + 45
+    assertEquals(4, threeMo.totalSessionsCount)
+    assertEquals(3, threeMo.monthlyTrajectory.size)
+    assertEquals("work", threeMo.topCategory?.category?.id)
+    assertEquals("training", threeMo.focusNeededCategory?.category?.id)
+  }
+
+  @Test
+  fun `routineViewModel triggerManualBackupNow with navigateToTimeline false stays on AUTOMATION tab`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    grantTestSafBackupTree(app)
+    val tempPubBackup = newTempPublicBackupFile("stay_auto_")
+    val repo = RoutineRepository(app, tempPubBackup)
+    repo.getPublicBackupFile().delete()
+    repo.getPrivateMirrorFile().delete()
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      vm.selectTab(com.example.ui.NavigationTab.AUTOMATION)
+      vm.saveDynamicTask(
+        RoutineTask(
+          id = "stay_auto_task",
+          title = "Stay Task",
+          type = TaskType.DYNAMIC,
+          startTimeMinute = 500,
+          durationMinutes = 30,
+          selectedDays = RoutineDay.allDays()
+        )
+      )
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (vm.dynamicTasks.value.isNotEmpty()) break
+      }
+
+      var callbackMsg: String? = null
+      vm.triggerManualBackupNow(navigateToTimeline = false) { _, msg ->
+        callbackMsg = msg
+      }
+      for (i in 0..30) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (callbackMsg != null) break
+      }
+
+      assertEquals("Backup updated", callbackMsg)
+      assertEquals(com.example.ui.NavigationTab.AUTOMATION, vm.activeTab.value)
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
     }
   }
 }

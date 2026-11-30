@@ -15,19 +15,23 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -107,6 +111,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.ScheduleImpactItem
@@ -118,9 +124,11 @@ import com.example.model.TaskRatingRecord
 import com.example.model.TaskType
 import com.example.model.currentLocalDateIso
 import com.example.service.AutomationManager
+import com.example.ui.RangeAnalyticsSummary
 import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.taskRatingCache
 import com.example.ui.components.taskRatingCacheKey
+import com.example.ui.computeAnalyticsSummaries
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DomainStyle
@@ -138,6 +146,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -233,6 +242,50 @@ fun resolveRecordCategory(record: TaskRatingRecord): AnalyticsCategory {
   }
 }
 
+fun resolveOccurrenceCategory(occurrence: CompletedTaskOccurrence): AnalyticsCategory {
+  if (occurrence.slotNumber == 1) {
+    return ANALYTICS_CATEGORIES["sleep"]!!
+  }
+  if (occurrence.slotNumber == 5) {
+    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
+  }
+  val catId = occurrence.category.trim().lowercase()
+  if (catId == "rest buffer" || catId == "anchor_elastic") {
+    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
+  }
+  if (catId == "anchor" || catId == "anchor_standard") {
+    return ANALYTICS_CATEGORIES["anchor_standard"]!!
+  }
+  if (ANALYTICS_CATEGORIES.containsKey(catId)) {
+    return ANALYTICS_CATEGORIES[catId]!!
+  }
+  val titleLower = occurrence.taskTitle.lowercase()
+  return when {
+    titleLower.contains("sleep") || titleLower.contains("bed") || titleLower.contains("nap") ->
+      ANALYTICS_CATEGORIES["sleep"]!!
+    titleLower.contains("work") || titleLower.contains("code") || titleLower.contains("job") ->
+      ANALYTICS_CATEGORIES["work"]!!
+    titleLower.contains("study") || titleLower.contains("learn") || titleLower.contains("exam") ->
+      ANALYTICS_CATEGORIES["studying"]!!
+    titleLower.contains("break") || titleLower.contains("coffee") || titleLower.contains("tea") ->
+      ANALYTICS_CATEGORIES["break"]!!
+    titleLower.contains("train") || titleLower.contains("gym") || titleLower.contains("run") || titleLower.contains("workout") ->
+      ANALYTICS_CATEGORIES["training"]!!
+    titleLower.contains("eat") || titleLower.contains("lunch") || titleLower.contains("dinner") || titleLower.contains("breakfast") || titleLower.contains("meal") ->
+      ANALYTICS_CATEGORIES["eating"]!!
+    titleLower.contains("read") || titleLower.contains("book") ->
+      ANALYTICS_CATEGORIES["reading"]!!
+    titleLower.contains("goal") ->
+      ANALYTICS_CATEGORIES["goals"]!!
+    titleLower.contains("family") || titleLower.contains("home") ->
+      ANALYTICS_CATEGORIES["family"]!!
+    occurrence.slotNumber != null || occurrence.category.contains("ANCHOR", ignoreCase = true) ->
+      ANALYTICS_CATEGORIES["anchor_standard"]!!
+    else ->
+      ANALYTICS_CATEGORIES["general"]!!
+  }
+}
+
 enum class AnalyticsTimeRange(val label: String, val headerLabel: String) {
   DAY("Day", "TODAY 24H"),
   WEEK("Week", "WEEK TOTAL"),
@@ -294,6 +347,7 @@ fun SettingsScreen(
   onSmartAutoPlace: ((onNoChanges: () -> Unit) -> Unit)? = null,
   onCommitPendingEdits: (() -> Unit)? = null,
   onDiscardPendingEdits: (() -> Unit)? = null,
+  analyticsSummaries: Map<AnalyticsTimeRange, RangeAnalyticsSummary> = emptyMap(),
   modifier: Modifier = Modifier
 ) {
   // Expanded category in PROGRESS_BARS view
@@ -305,6 +359,11 @@ fun SettingsScreen(
   var selectedRange by remember { mutableStateOf(AnalyticsTimeRange.DAY) }
   var viewMode by remember { mutableStateOf(AnalyticsViewMode.DONUT_CHART) }
   var inspectedTaskId by remember { mutableStateOf<String?>(null) }
+  var inspectedCategoryId by remember { mutableStateOf<String?>(null) }
+  var isCategoryBoxExpanded by remember { mutableStateOf(false) }
+  var isOverviewBoxExpanded by remember { mutableStateOf(false) }
+  val categoryListScrollState = rememberScrollState()
+  val overviewListScrollState = rememberScrollState()
 
   // Effective tasks to visualize
   val effectiveTasks = remember(scheduledTasks, slot1Task, slot2Task) {
@@ -331,13 +390,32 @@ fun SettingsScreen(
     }
   }
 
+  val effectiveAnalyticsSummaries = remember(analyticsSummaries, taskRatingHistory, completedOccurrences7d) {
+    if (analyticsSummaries.isNotEmpty()) {
+      analyticsSummaries
+    } else {
+      val now = System.currentTimeMillis()
+      computeAnalyticsSummaries(
+        ratingHistory = taskRatingHistory,
+        occurrences90d = completedOccurrences7d,
+        baselineMillis = now - 7L * 86_400_000L,
+        nowMillis = now
+      )
+    }
+  }
+  val activeHistoricalSummary = effectiveAnalyticsSummaries[selectedRange]
+
   // Check if historical data exists for non-DAY modes
-  val hasHistoricalData = remember(rangeFilteredHistory, selectedRange) {
-    if (selectedRange == AnalyticsTimeRange.DAY) true else rangeFilteredHistory.isNotEmpty()
+  val hasHistoricalData = remember(activeHistoricalSummary, rangeFilteredHistory, selectedRange) {
+    if (selectedRange == AnalyticsTimeRange.DAY) {
+      true
+    } else {
+      (activeHistoricalSummary?.totalSessionsCount ?: 0) > 0 || rangeFilteredHistory.isNotEmpty()
+    }
   }
 
-  // Aggregated Categories (pure user-rating driven for historical modes; scheduled routine for Day mode)
-  val categoryAggregates = remember(effectiveTasks, selectedRange, rangeFilteredHistory, todayDateKey) {
+  // Aggregated Categories (90d occurrence + rating summaries for historical modes; scheduled routine for Day mode)
+  val categoryAggregates = remember(effectiveTasks, selectedRange, activeHistoricalSummary, rangeFilteredHistory, todayDateKey) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
       val totalTimePool = 1440
       val grouped = effectiveTasks.groupBy { resolveTaskCategory(it) }
@@ -355,31 +433,45 @@ fun SettingsScreen(
         )
       }.sortedByDescending { it.totalMinutes }
     } else {
-      val totalTimePool = rangeFilteredHistory.sumOf { it.durationMinutes }
-      val grouped = rangeFilteredHistory.groupBy { resolveRecordCategory(it) }
-      grouped.map { (category, records) ->
-        val totalMins = records.sumOf { it.durationMinutes }
-        val pct = if (totalTimePool > 0) (totalMins.toFloat() / totalTimePool.toFloat()) * 100f else 0f
-        val ratings = records.map { it.ratingPct }
-        val avgRating = if (ratings.isNotEmpty()) ratings.average().toInt() else null
-        CategoryAggregate(
-          category = category,
-          totalMinutes = totalMins,
-          percentage = pct,
-          taskCount = records.size,
-          avgRating = avgRating
-        )
-      }.sortedByDescending { it.totalMinutes }
+      val summaryItems = activeHistoricalSummary?.categoryItems
+      if (!summaryItems.isNullOrEmpty()) {
+        summaryItems.map { item ->
+          CategoryAggregate(
+            category = item.category,
+            totalMinutes = item.totalMinutes,
+            percentage = item.percentage,
+            taskCount = item.sessionsCount,
+            avgRating = item.avgRating
+          )
+        }
+      } else {
+        val totalTimePool = rangeFilteredHistory.sumOf { it.durationMinutes }
+        val grouped = rangeFilteredHistory.groupBy { resolveRecordCategory(it) }
+        grouped.map { (category, records) ->
+          val totalMins = records.sumOf { it.durationMinutes }
+          val pct = if (totalTimePool > 0) (totalMins.toFloat() / totalTimePool.toFloat()) * 100f else 0f
+          val ratings = records.map { it.ratingPct }
+          val avgRating = if (ratings.isNotEmpty()) ratings.average().toInt() else null
+          CategoryAggregate(
+            category = category,
+            totalMinutes = totalMins,
+            percentage = pct,
+            taskCount = records.size,
+            avgRating = avgRating
+          )
+        }.sortedByDescending { it.totalMinutes }
+      }
     }
   }
 
   // Overall Focus Rating average from all tasks with ratings
-  val overallAvgRating = remember(selectedRange, effectiveTasks, rangeFilteredHistory, todayDateKey) {
+  val overallAvgRating = remember(selectedRange, effectiveTasks, activeHistoricalSummary, rangeFilteredHistory, todayDateKey) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
       val ratings = effectiveTasks.mapNotNull { taskRatingCache[taskRatingCacheKey(it.id, todayDateKey)] }
       if (ratings.isNotEmpty()) ratings.average().toInt() else null
     } else {
-      if (rangeFilteredHistory.isNotEmpty()) rangeFilteredHistory.map { it.ratingPct }.average().toInt() else null
+      activeHistoricalSummary?.avgFocusRating
+        ?: if (rangeFilteredHistory.isNotEmpty()) rangeFilteredHistory.map { it.ratingPct }.average().toInt() else null
     }
   }
 
@@ -724,6 +816,7 @@ fun SettingsScreen(
                 .clickable {
                   selectedRange = range
                   inspectedTaskId = null
+                  inspectedCategoryId = null
                 }
                 .padding(vertical = 8.dp)
                 .testTag("filter_range_${range.name.lowercase()}"),
@@ -801,6 +894,11 @@ fun SettingsScreen(
           // VIEW 1: 24-HOUR CIRCULAR DONUT CHART CANVAS
           // ==========================================================
           if (viewMode == AnalyticsViewMode.DONUT_CHART) {
+            val inspectedCategoryAgg = remember(inspectedCategoryId, categoryAggregates, selectedRange) {
+              if (selectedRange == AnalyticsTimeRange.DAY) null
+              else categoryAggregates.firstOrNull { it.category.id == inspectedCategoryId }
+            }
+
             Box(
               modifier = Modifier
                 .fillMaxWidth()
@@ -810,7 +908,7 @@ fun SettingsScreen(
             Canvas(
               modifier = Modifier
                 .size(270.dp)
-                .pointerInput(effectiveTasks) {
+                .pointerInput(effectiveTasks, selectedRange, categoryAggregates) {
                   detectTapGestures { tapOffset ->
                     val centerX = size.width / 2f
                     val centerY = size.height / 2f
@@ -823,25 +921,36 @@ fun SettingsScreen(
                     val innerR = (chartDiameterPx / 2f) - (strokePx / 2f)
 
                     if (dist in (innerR - 10f)..(outerR + 10f)) {
-                      // Tap inside donut ring: calculate angle from 00:00 (top, -90 deg)
                       val rawAngle = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 90.0 + 360.0) % 360.0
-                      val tapMinute = ((rawAngle / 360.0) * 1440.0).toInt() % 1440
-
-                      // Find matching task
-                      val matched = effectiveTasks.firstOrNull { t ->
-                        val start = t.startTimeMinute
-                        val end = (start + t.durationMinutes)
-                        if (end <= 1440) {
-                          tapMinute in start until end
-                        } else {
-                          // Spans midnight
-                          tapMinute >= start || tapMinute < (end % 1440)
+                      if (selectedRange == AnalyticsTimeRange.DAY) {
+                        val tapMinute = ((rawAngle / 360.0) * 1440.0).toInt() % 1440
+                        val matched = effectiveTasks.firstOrNull { t ->
+                          val start = t.startTimeMinute
+                          val end = (start + t.durationMinutes)
+                          if (end <= 1440) {
+                            tapMinute in start until end
+                          } else {
+                            tapMinute >= start || tapMinute < (end % 1440)
+                          }
                         }
+                        inspectedTaskId = if (inspectedTaskId == matched?.id) null else matched?.id
+                      } else {
+                        var accumDeg = 0.0
+                        var matchedCatId: String? = null
+                        val totalPct = categoryAggregates.sumOf { it.percentage.toDouble() }.coerceAtLeast(1.0)
+                        for (agg in categoryAggregates) {
+                          val sweep = ((agg.percentage.toDouble() / totalPct) * 360.0).coerceAtLeast(1.0)
+                          if (rawAngle >= accumDeg && rawAngle < accumDeg + sweep) {
+                            matchedCatId = agg.category.id
+                            break
+                          }
+                          accumDeg += sweep
+                        }
+                        inspectedCategoryId = if (inspectedCategoryId == matchedCatId) null else matchedCatId
                       }
-                      inspectedTaskId = if (inspectedTaskId == matched?.id) null else matched?.id
                     } else {
-                      // Tapped in hole or outside ring: unselect
                       inspectedTaskId = null
+                      inspectedCategoryId = null
                     }
                   }
                 }
@@ -919,7 +1028,6 @@ fun SettingsScreen(
                     )
                   )
 
-                  // Highlight border when inspected
                   if (isSelected) {
                     drawArc(
                       color = Color.White,
@@ -934,21 +1042,44 @@ fun SettingsScreen(
                 }
               } else {
                 var currentAngle = -90f
+                val sliceGapDeg = if (categoryAggregates.size > 1) 2f else 0f
+                val totalPct = categoryAggregates.sumOf { it.percentage.toDouble() }.toFloat().coerceAtLeast(1f)
                 categoryAggregates.forEach { agg ->
-                  val sweepAngle = ((agg.percentage / 100f) * 360f).coerceAtLeast(1f)
+                  val rawSweep = ((agg.percentage / totalPct) * 360f).coerceAtLeast(1f)
+                  val drawSweep = (rawSweep - sliceGapDeg).coerceAtLeast(1f)
+                  val isSelected = agg.category.id == inspectedCategoryId
+                  val effectiveStroke = if (isSelected) strokeWidthPx + 6.dp.toPx() else strokeWidthPx
+                  val effectiveColor = if (inspectedCategoryId == null || isSelected) {
+                    agg.category.color
+                  } else {
+                    agg.category.color.copy(alpha = 0.35f)
+                  }
+
                   drawArc(
-                    color = agg.category.color,
+                    color = effectiveColor,
                     startAngle = currentAngle,
-                    sweepAngle = sweepAngle,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(
-                      width = strokeWidthPx,
-                      cap = if (sweepAngle > 8f) StrokeCap.Round else StrokeCap.Butt
+                      width = effectiveStroke,
+                      cap = if (drawSweep > 8f) StrokeCap.Round else StrokeCap.Butt
                     )
                   )
-                  currentAngle += sweepAngle
+
+                  if (isSelected) {
+                    drawArc(
+                      color = Color.White,
+                      startAngle = currentAngle,
+                      sweepAngle = drawSweep,
+                      useCenter = false,
+                      topLeft = topLeft,
+                      size = arcSize,
+                      style = Stroke(width = 2.dp.toPx())
+                    )
+                  }
+                  currentAngle += rawSweep
                 }
               }
             }
@@ -989,6 +1120,33 @@ fun SettingsScreen(
                   fontSize = 10.sp,
                   color = Color(0xFF94A3B8)
                 )
+              } else if (inspectedCategoryAgg != null && selectedRange != AnalyticsTimeRange.DAY) {
+                val cat = inspectedCategoryAgg.category
+                Text(
+                  text = "${cat.icon} ${cat.name}",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = cat.color,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val h = inspectedCategoryAgg.totalMinutes / 60
+                val m = inspectedCategoryAgg.totalMinutes % 60
+                Text(
+                  text = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m",
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.Black,
+                  color = Color.White
+                )
+                val ratingSuffix = inspectedCategoryAgg.avgRating?.let { " • ★$it%" } ?: ""
+                Text(
+                  text = "${inspectedCategoryAgg.taskCount} Logged • ${inspectedCategoryAgg.percentage.roundToInt()}%$ratingSuffix",
+                  fontSize = 9.5.sp,
+                  color = Color(0xFF94A3B8),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
               } else {
                 Text(
                   text = selectedRange.headerLabel,
@@ -1000,7 +1158,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 val isHistorical = selectedRange != AnalyticsTimeRange.DAY
                 val displayMinutes = if (isHistorical) {
-                  rangeFilteredHistory.sumOf { it.durationMinutes }
+                  activeHistoricalSummary?.totalLoggedMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
                 } else {
                   totalScheduledDayMinutes
                 }
@@ -1013,13 +1171,32 @@ fun SettingsScreen(
                   color = Color.White
                 )
                 if (isHistorical) {
-                  val completedCount = rangeFilteredHistory.size
+                  val completedCount = activeHistoricalSummary?.totalSessionsCount ?: rangeFilteredHistory.size
+                  val avgLabel = overallAvgRating?.let { " • ★$it%" } ?: ""
                   Text(
-                    text = if (completedCount > 0) "$completedCount Logged" else "0 Logged",
-                    fontSize = 10.sp,
+                    text = "${completedCount} Logged$avgLabel",
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFF10B981)
+                    color = Color(0xFF10B981),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                   )
+                  val delta = activeHistoricalSummary?.trendDeltaPct
+                  if (delta != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val deltaColor = when {
+                      delta > 0 -> Color(0xFF10B981)
+                      delta < 0 -> DangerRed
+                      else -> Color(0xFF94A3B8)
+                    }
+                    val deltaText = if (delta > 0) "▲ +$delta%" else if (delta < 0) "▼ $delta%" else "0% vs prev"
+                    Text(
+                      text = deltaText,
+                      fontSize = 9.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = deltaColor
+                    )
+                  }
                 } else {
                   val activePct = ((totalScheduledDayMinutes.toFloat() / 1440f) * 100f).toInt()
                   Text(
@@ -1091,10 +1268,76 @@ fun SettingsScreen(
             }
           }
 
-          if (inspectedTask == null) {
+          AnimatedVisibility(visible = inspectedCategoryAgg != null) {
+            inspectedCategoryAgg?.let { agg ->
+              val cat = agg.category
+              val h = agg.totalMinutes / 60
+              val m = agg.totalMinutes % 60
+              val durStr = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m"
+              Spacer(modifier = Modifier.height(10.dp))
+              Surface(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .border(1.5.dp, cat.color.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
+                  .testTag("inspected_category_card"),
+                color = Color(0xFF161C28)
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Text(text = cat.icon, fontSize = 18.sp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                      Text(
+                        text = cat.name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      val ratingText = agg.avgRating?.let { " • ★ $it%" } ?: ""
+                      Text(
+                        text = "$durStr • ${agg.taskCount} sessions • ${String.format("%.1f", agg.percentage)}%$ratingText",
+                        fontSize = 11.sp,
+                        color = cat.color
+                      )
+                    }
+                  }
+
+                  IconButton(
+                    onClick = { inspectedCategoryId = null },
+                    modifier = Modifier.size(28.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Close,
+                      contentDescription = "Clear Category Inspection",
+                      tint = TextSecondary,
+                      modifier = Modifier.size(16.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          if (inspectedTask == null && inspectedCategoryAgg == null) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = "Tap on any circular dial segment to inspect duration and time",
+              text = if (selectedRange == AnalyticsTimeRange.DAY) {
+                "Tap on any circular dial segment to inspect duration and time"
+              } else {
+                "Tap any category slice to inspect logged time & focus score"
+              },
               fontSize = 11.sp,
               color = Color(0xFF64748B),
               textAlign = TextAlign.Center,
@@ -1125,7 +1368,42 @@ fun SettingsScreen(
                 )
               }
             } else {
-              categoryAggregates.forEach { item ->
+              if (categoryAggregates.size > 4) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.End
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF161B26),
+                    border = BorderStroke(1.dp, Color(0xFF283548)),
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .clickable { isCategoryBoxExpanded = !isCategoryBoxExpanded }
+                      .testTag("toggle_category_box_expand")
+                  ) {
+                    Text(
+                      text = if (isCategoryBoxExpanded) "Collapse Categories" else "Show All (${categoryAggregates.size})",
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = Color(0xFF67E8F9),
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                  }
+                }
+              }
+              NestedScrollListBox(
+                scrollState = categoryListScrollState,
+                maxHeight = 310.dp,
+                isExpanded = isCategoryBoxExpanded,
+                scrimColor = Color(0xFF121620),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                  categoryAggregates.forEach { item ->
                 val isExpanded = expandedCategoryId == item.category.id
                 Column(
                   modifier = Modifier
@@ -1325,60 +1603,64 @@ fun SettingsScreen(
                     }
                   }
                 }
+                }
+              }
               }
 
-              // Free Unscheduled Gap Bar
-              val freeMinutes = (1440 - totalScheduledDayMinutes).coerceAtLeast(0)
-              val freePct = (freeMinutes.toFloat() / 1440f) * 100f
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(Color(0xFF161B26).copy(alpha = 0.6f))
-                  .border(1.dp, Color(0xFF1F2637), RoundedCornerShape(12.dp))
-                  .padding(12.dp)
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+              // Free Unscheduled Gap Bar (DAY mode only)
+              if (selectedRange == AnalyticsTimeRange.DAY) {
+                val freeMinutes = (1440 - totalScheduledDayMinutes).coerceAtLeast(0)
+                val freePct = (freeMinutes.toFloat() / 1440f) * 100f
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF161B26).copy(alpha = 0.6f))
+                    .border(1.dp, Color(0xFF1F2637), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
                 ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "⚡", fontSize = 16.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(text = "⚡", fontSize = 16.sp)
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(
+                        text = "Free Inter-Task Buffer",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                      )
+                    }
+
+                    val freeH = freeMinutes / 60
+                    val freeM = freeMinutes % 60
                     Text(
-                      text = "Free Inter-Task Buffer",
-                      fontSize = 13.sp,
-                      fontWeight = FontWeight.Medium,
-                      color = TextSecondary
+                      text = "${freeH}h ${freeM}m • ${String.format("%.1f", freePct)}%",
+                      fontSize = 12.sp,
+                      color = Color(0xFF64748B)
                     )
                   }
 
-                  val freeH = freeMinutes / 60
-                  val freeM = freeMinutes % 60
-                  Text(
-                    text = "${freeH}h ${freeM}m • ${String.format("%.1f", freePct)}%",
-                    fontSize = 12.sp,
-                    color = Color(0xFF64748B)
-                  )
-                }
+                  Spacer(modifier = Modifier.height(8.dp))
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF222B3D))
-                ) {
                   Box(
                     modifier = Modifier
-                      .fillMaxWidth(fraction = (freePct / 100f).coerceIn(0.01f, 1f))
+                      .fillMaxWidth()
                       .height(6.dp)
                       .clip(RoundedCornerShape(4.dp))
-                      .background(Color(0xFF475569))
-                  )
+                      .background(Color(0xFF222B3D))
+                  ) {
+                    Box(
+                      modifier = Modifier
+                        .fillMaxWidth(fraction = (freePct / 100f).coerceIn(0.01f, 1f))
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF475569))
+                    )
+                  }
                 }
               }
             }
@@ -1387,15 +1669,27 @@ fun SettingsScreen(
       }
 
         // ==========================================================
-        // HISTORICAL METRIC SUMMARY (Week, Month, 3 Months mode)
+        // PRO HISTORICAL METRICS GRID + 3-MONTH TRAJECTORY + HIGHLIGHTS
         // ==========================================================
         if (selectedRange != AnalyticsTimeRange.DAY && hasHistoricalData) {
           Spacer(modifier = Modifier.height(14.dp))
+          val loggedMins = activeHistoricalSummary?.totalLoggedMinutes ?: rangeFilteredHistory.sumOf { it.durationMinutes }
+          val totalSess = activeHistoricalSummary?.totalSessionsCount ?: rangeFilteredHistory.size
+          val ratedSess = activeHistoricalSummary?.ratedSessionsCount ?: rangeFilteredHistory.size
+          val consistency = activeHistoricalSummary?.consistencyPct ?: 0
+          val trendDelta = activeHistoricalSummary?.trendDeltaPct
+          val loggedH = loggedMins / 60
+          val loggedM = loggedMins % 60
+          val loggedStr = if (loggedH > 0 && loggedM > 0) "${loggedH}h ${loggedM}m" else if (loggedH > 0) "${loggedH}h" else "${loggedM}m"
+
+          // Row 1 of 2x2 Pro Grid
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("pro_analytics_metrics_grid"),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            // Card A: Total Focus Rating
+            // Card 1: FOCUS SCORE
             Surface(
               modifier = Modifier
                 .weight(1f)
@@ -1405,31 +1699,40 @@ fun SettingsScreen(
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                  text = "AVG FOCUS RATING",
+                  text = "FOCUS SCORE",
                   fontSize = 9.sp,
                   fontWeight = FontWeight.Bold,
                   color = TextTertiary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier.size(16.dp)
-                  )
-                  Spacer(modifier = Modifier.width(4.dp))
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                   Text(
-                    text = if (overallAvgRating != null) "$overallAvgRating%" else "Unrated",
+                    text = if (overallAvgRating != null) "★ $overallAvgRating%" else "Unrated",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (overallAvgRating != null) Color(0xFFF59E0B) else TextSecondary
                   )
+                  if (trendDelta != null) {
+                    val deltaColor = when {
+                      trendDelta > 0 -> Color(0xFF10B981)
+                      trendDelta < 0 -> DangerRed
+                      else -> TextTertiary
+                    }
+                    Text(
+                      text = if (trendDelta > 0) "+$trendDelta%" else "$trendDelta%",
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = deltaColor
+                    )
+                  }
                 }
               }
             }
 
-            // Card B: Routine Efficiency & Timeframe
+            // Card 2: LOGGED TIME
             Surface(
               modifier = Modifier
                 .weight(1f)
@@ -1439,25 +1742,209 @@ fun SettingsScreen(
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                  text = when (selectedRange) {
-                    AnalyticsTimeRange.WEEK -> "7-DAY EFFICIENCY"
-                    AnalyticsTimeRange.MONTH -> "30-DAY EFFICIENCY"
-                    AnalyticsTimeRange.THREE_MONTHS -> "90-DAY EFFICIENCY"
-                    AnalyticsTimeRange.DAY -> "SCHEDULE EFFICIENCY"
-                  },
+                  text = "LOGGED TIME",
                   fontSize = 9.sp,
                   fontWeight = FontWeight.Bold,
                   color = TextTertiary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                val effPct = ((totalScheduledDayMinutes.toFloat() / 1440f) * 100f).toInt()
                 Text(
-                  text = "$effPct% Active",
+                  text = loggedStr,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFF38BDF8)
+                )
+                Text(
+                  text = "$totalSess sessions",
+                  fontSize = 10.sp,
+                  color = TextSecondary
+                )
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Row 2 of 2x2 Pro Grid
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            // Card 3: RATED SESSIONS
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, Color(0xFF1F2637), RoundedCornerShape(14.dp)),
+              color = Color(0xFF161B26)
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  text = "RATED SESSIONS",
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = TextTertiary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "$ratedSess / $totalSess",
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFFA5B4FC)
+                )
+                val cov = if (totalSess > 0) ((ratedSess * 100f) / totalSess).toInt().coerceIn(0, 100) else 0
+                Text(
+                  text = "$cov% rated",
+                  fontSize = 10.sp,
+                  color = TextSecondary
+                )
+              }
+            }
+
+            // Card 4: CONSISTENCY
+            Surface(
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, Color(0xFF1F2637), RoundedCornerShape(14.dp)),
+              color = Color(0xFF161B26)
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  text = "CONSISTENCY",
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = TextTertiary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "$consistency%",
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                   color = Color(0xFF10B981)
                 )
+                Text(
+                  text = "active days",
+                  fontSize = 10.sp,
+                  color = TextSecondary
+                )
               }
+            }
+          }
+
+          // 3-Month Trajectory Strip (THREE_MONTHS mode only)
+          val trajectory = activeHistoricalSummary?.monthlyTrajectory.orEmpty()
+          if (selectedRange == AnalyticsTimeRange.THREE_MONTHS && trajectory.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val maxMonthMins = trajectory.maxOfOrNull { it.totalMinutes }?.coerceAtLeast(1) ?: 1
+            Surface(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, Color(0xFF1F2637), RoundedCornerShape(14.dp))
+                .testTag("three_month_trajectory_strip"),
+              color = Color(0xFF161B26)
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  text = "3-MONTH TRAJECTORY",
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = TextTertiary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  trajectory.forEach { pt ->
+                    val mh = pt.totalMinutes / 60
+                    val mm = pt.totalMinutes % 60
+                    val mDur = if (mh > 0) "${mh}h ${mm}m" else "${mm}m"
+                    val fillFrac = if (pt.totalMinutes > 0) (pt.totalMinutes.toFloat() / maxMonthMins.toFloat()).coerceIn(0.12f, 1f) else 0.04f
+                    Column(
+                      modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0E131D))
+                        .padding(8.dp),
+                      verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Text(
+                          text = pt.label,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color.White
+                        )
+                        if (pt.avgRating != null) {
+                          Text(
+                            text = "★${pt.avgRating}%",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF59E0B)
+                          )
+                        }
+                      }
+                      Box(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .height(5.dp)
+                          .clip(RoundedCornerShape(3.dp))
+                          .background(Color(0xFF1E293B))
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .fillMaxWidth(fillFrac)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFF06B6D4))
+                        )
+                      }
+                      Text(
+                        text = "$mDur • ${pt.sessionsCount}",
+                        fontSize = 9.5.sp,
+                        color = Color(0xFF94A3B8)
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // Category Highlights Pill
+          val topCat = activeHistoricalSummary?.topCategory
+          val focusCat = activeHistoricalSummary?.focusNeededCategory
+          if (topCat != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val topText = "🏆 Top: ${topCat.category.icon} ${topCat.category.name}" +
+              (topCat.avgRating?.let { " ($it%)" } ?: "")
+            val focusText = if (focusCat != null) {
+              " • 💡 Focus: ${focusCat.category.icon} ${focusCat.category.name}" +
+                (focusCat.avgRating?.let { " ($it%)" } ?: "")
+            } else ""
+            Surface(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                .testTag("category_highlights_pill"),
+              color = Color(0xFF101624)
+            ) {
+              Text(
+                text = "$topText$focusText",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFCBD5E1),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+              )
             }
           }
         }
@@ -2113,6 +2600,10 @@ fun SettingsScreen(
         .fillMaxWidth()
         .testTag("routine_tasks_overview_section")
     ) {
+      LaunchedEffect(selectedOverviewDay, selectedOverviewType) {
+        overviewListScrollState.scrollTo(0)
+      }
+
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -2132,6 +2623,30 @@ fun SettingsScreen(
             .weight(1f)
             .padding(end = 8.dp)
         )
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          if (filteredOverviewTasks.size > 5) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = Color(0xFF161B26),
+              border = BorderStroke(1.dp, Color(0xFF283548)),
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { isOverviewBoxExpanded = !isOverviewBoxExpanded }
+                .testTag("toggle_overview_box_expand")
+            ) {
+              Text(
+                text = if (isOverviewBoxExpanded) "Collapse" else "Expand All (${filteredOverviewTasks.size})",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF67E8F9),
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+              )
+            }
+          }
 
         Box {
           Surface(
@@ -2199,6 +2714,7 @@ fun SettingsScreen(
               )
             }
           }
+        }
         }
       }
 
@@ -2284,8 +2800,15 @@ fun SettingsScreen(
             )
           }
         } else {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            filteredOverviewTasks.forEachIndexed { index, task ->
+          NestedScrollListBox(
+            scrollState = overviewListScrollState,
+            maxHeight = 420.dp,
+            isExpanded = isOverviewBoxExpanded,
+            scrimColor = Color(0xFF121620),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              filteredOverviewTasks.forEachIndexed { index, task ->
               key("${task.id}_$index") {
                 val domainStyle = RoutineDomainPalette.forTask(task)
                 val isPaused = task.isCurrentlyPaused(dayEvalMillis)
@@ -2517,6 +3040,7 @@ fun SettingsScreen(
                   )
                 }
               }
+            }
             }
           }
         }
@@ -2968,5 +3492,76 @@ fun SettingsScreen(
       shape = RoundedCornerShape(24.dp),
       modifier = Modifier.testTag("schedule_impact_dialog")
     )
+  }
+}
+
+@Composable
+private fun NestedScrollListBox(
+  scrollState: ScrollState,
+  maxHeight: Dp,
+  isExpanded: Boolean,
+  scrimColor: Color,
+  modifier: Modifier = Modifier,
+  content: @Composable ColumnScope.() -> Unit
+) {
+  Box(
+    modifier = modifier.let {
+      if (!isExpanded) it.heightIn(max = maxHeight) else it
+    }
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .let { if (!isExpanded) it.verticalScroll(scrollState) else it }
+        .padding(end = if (!isExpanded && scrollState.maxValue > 0) 8.dp else 0.dp),
+      content = content
+    )
+
+    if (!isExpanded && scrollState.canScrollBackward) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .fillMaxWidth()
+          .height(14.dp)
+          .background(Brush.verticalGradient(listOf(scrimColor, Color.Transparent)))
+      )
+    }
+    if (!isExpanded && scrollState.canScrollForward) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+          .height(14.dp)
+          .background(Brush.verticalGradient(listOf(Color.Transparent, scrimColor)))
+      )
+    }
+    if (!isExpanded && scrollState.maxValue > 0) {
+      Canvas(
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .width(3.dp)
+          .fillMaxHeight()
+          .padding(vertical = 6.dp)
+      ) {
+        val trackHeight = size.height
+        if (trackHeight > 0f) {
+          drawRoundRect(
+            color = Color(0xFF1E293B),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+          )
+          val maxScroll = scrollState.maxValue.toFloat().coerceAtLeast(1f)
+          val ratio = (trackHeight / (trackHeight + maxScroll)).coerceIn(0.18f, 0.85f)
+          val thumbHeight = (trackHeight * ratio).coerceAtLeast(18f)
+          val scrollFraction = (scrollState.value.toFloat() / maxScroll).coerceIn(0f, 1f)
+          val thumbTop = (trackHeight - thumbHeight) * scrollFraction
+          drawRoundRect(
+            color = Color(0xFF06B6D4),
+            topLeft = Offset(0f, thumbTop),
+            size = Size(size.width, thumbHeight),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+          )
+        }
+      }
+    }
   }
 }

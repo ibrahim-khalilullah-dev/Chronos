@@ -168,6 +168,7 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
   val isHomeBackupSkipped by viewModel.isHomeBackupSkipped.collectAsState()
   val parkedTasks by viewModel.parkedTasks.collectAsState()
   val todayDateKey by viewModel.todayDateKey.collectAsState()
+  val analyticsSummaries by viewModel.analyticsSummaries.collectAsState()
   val toastMessage by viewModel.toastMessage.collectAsState()
   val weeklyWorkloads by viewModel.weeklyWorkloads.collectAsState()
   val activeWorkloadTier = weeklyWorkloads[activeDay] ?: WorkloadTier.NO_WORK
@@ -501,9 +502,9 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
             backupSyncState = backupSyncState,
             onRequestBackupStoragePermission = requestBackupStorageAccess,
             onTriggerBackupNow = { onResult ->
-              viewModel.triggerManualBackupNow { _, msg -> onResult(msg) }
+              viewModel.triggerManualBackupNow(navigateToTimeline = false) { _, msg -> onResult(msg) }
             },
-            onRestoreBackupNow = { viewModel.restoreBackupFromPublicVault() }
+            onRestoreBackupNow = { viewModel.restoreBackupFromPublicVault(navigateToTimeline = false) }
           )
         }
 
@@ -572,7 +573,8 @@ fun MainScreen(viewModel: RoutineViewModel = viewModel()) {
               viewModel.previewSmartAutoPlace(onNoChanges)
             },
             onCommitPendingEdits = { viewModel.commitPendingEdits() },
-            onDiscardPendingEdits = { viewModel.discardPendingEdits() }
+            onDiscardPendingEdits = { viewModel.discardPendingEdits() },
+            analyticsSummaries = analyticsSummaries
           )
         }
 

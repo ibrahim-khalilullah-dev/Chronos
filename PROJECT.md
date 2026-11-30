@@ -1,11 +1,11 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 2.0 (`versionCode = 10`)  
+**Version:** 2.1 (`versionCode = 11`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
 **Architecture Pattern:** Clean Architecture + MVVM (Unidirectional Data Flow) + Reactive StateFlow + Mutex Concurrency  
-**Data Persistence:** SharedPreferences (Fast JSON serialization) + Play-Safe SAF (`OpenDocumentTree`) 4-State Smart-Diff SHA-256 Backup Vault (`chronos_backup.json` in user-selected `Documents/Chronos`) + Private Mirror + 24h/7d Locked Date-Scoped Ratings & Rolling 7d Snapshots + Auto-Delete Expiry Sweep  
+**Data Persistence:** SharedPreferences (Fast JSON serialization) + Play-Safe SAF (`OpenDocumentTree`) 3-State Dynamic Storage Backup Vault (`chronos_backup.json` with `BackupDiffSummary` & confirmation dialogs) + Private Mirror + 24h/7d Locked Date-Scoped Ratings & 90-Day `CompletedTaskOccurrence` Analytics Retention + Auto-Delete Expiry Sweep  
 **Hardware & System APIs:** AlarmManager (Single-Earliest `setAlarmClock()` Promotion + `setExactAndAllowWhileIdle()` 7-day horizon), `goAsync()` BroadcastReceivers, NotificationManager (Silent Channel `chronos_automation_silent_channel`, Priority DND Filter & single-reused `AutomaticZenRule` labeling), Lazy Self-Releasing `TextToSpeech` + `RingtoneManager` (`AudioAttributes.USAGE_ALARM` / `AudioManager.STREAM_ALARM` + `MediaPlayer` fallback), Power/Volume-Key Voice Stop, PowerManager (`25s` Partial WakeLock cap), VibratorManager  
 **Privacy & Network:** 100% Offline, Zero Cloud Dependencies, Zero Analytics, No Hardcoded Secrets  
 
@@ -67,23 +67,25 @@
 |    - Foreground-only 15s clock ticker + midnight rollover + auto-delete|
 |    - Non-destructive _pendingDraftTasks + pendingImpactDiff StateFlows |
 |    - 4-state BackupSyncState + weeklyWorkloads + 2s toast + dateKey    |
+|    - Off-main-thread analyticsSummaries (Day/Week/Month/3-Month)     |
 |                                                                        |
 |  Screens:                                                              |
 |    ├── TimelineScreen.kt        (Direct schedule rendering, SAF folder |
 |    │                             HomeOnboardingCard, Direct Swap, Hold |
 |    │                             & Park Shelf, Sacred Gold Fri, 7d)    |
-|    ├── AutomationCenterScreen.kt(SAF Backup Vault -> DND -> Battery)    |
-|    ├── SettingsScreen.kt        (24h Donut dial, 7d Ratings catch-up,   |
-|    │                             In-place pending bar, 32dp Edit/Pause)|
-|    ├── ConsoleTerminalScreen.kt (540dp Studio, collapsible v2 grammar, |
-|    │                             BasicTextField + task-based gutter)   |
+|    ├── AutomationCenterScreen.kt(3-state Backup Vault + diff summary + |
+|    │                             confirm dialogs -> DND -> Battery)    |
+|    ├── SettingsScreen.kt        (24h/Historical Donut, 2x2 Pro Grid,   |
+|    │                             3-Month Trajectory, NestedScrollBox)  |
+|    ├── ConsoleTerminalScreen.kt (540dp Studio, v2.1 Key=Value grammar, |
+|    │                             Quick-Insert Chips lazy row)          |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
 |                                                                        |
 |  Sheets & Components:                                                  |
 |    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 DomainPalette cats)|
 |    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, 0m Anchor mode) |
 |    ├── RatingCatchUpBottomSheet.kt (7d All/Unrated snapshot catch-up)  |
-|    ├── ChronosArchitectureGuideSheet.kt (VOL. XVI v2.0 Dispatches)     |
+|    ├── ChronosArchitectureGuideSheet.kt (VOL. XVII v2.1 Dispatches)    |
 |    └── OneUiCards.kt            (5-type card gradients, 24h/7d rating) |
 +-----------------------------------+------------------------------------+
                                     |
@@ -131,8 +133,8 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled R8-minified v2.0 release APK placed directly at the repository root (`versionCode = 10`, `versionName = "2.0"`).
-- **Key Specifications:** Distributed via GitHub Releases (`releases/latest/download/chronos.apk`) and raw GitHub CDN (`chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
+- **Purpose:** Compiled R8-minified v2.1 release APK placed directly at the repository root (`versionCode = 11`, `versionName = "2.1"`).
+- **Key Specifications:** Distributed via GitHub Releases (`releases/latest/download/chronos.apk`) and raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
 
 #### `/build.gradle.kts`
 - **Purpose:** Top-level project Gradle build script.
@@ -164,7 +166,7 @@
 - **Purpose:** Shell script utilizing ImageMagick `convert` to produce multi-density squircle and round launcher icons (`mdpi` to `xxxhdpi`).
 
 #### `/README.md`
-- **Purpose:** Public-facing comprehensive project documentation, v1.9 feature manual, 3-Step Safe Install Guide for Play Protect, and APK download portal.
+- **Purpose:** Public-facing comprehensive project documentation, v2.1 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
 
 #### `/PROJECT.md` (This File)
 - **Purpose:** Authoritative AI context map, architectural specification, and engineering blueprint.
@@ -181,7 +183,7 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 10 / `versionName`: `"2.0"`
+  - `versionCode`: 11 / `versionName`: `"2.1"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
   - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`), with `enableV1Signing = true`, `enableV2Signing = true`, and `enableV3Signing = true` explicitly enabled.
   - `buildTypes.release`: Enables `isDebuggable = false`, `isMinifyEnabled = true`, and `isShrinkResources = true`.
@@ -224,10 +226,10 @@
 #### `RoutineRepository.kt`
 - **Purpose:** Central data repository managing active routines, persistence in `SharedPreferences`, 0m Task Auto-Delete expiry sweeps, and the Android 7–16 Uninstall-Proof SHA-256 Backup Vault.
 - **Key Responsibilities:**
-  - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), 7d completed snapshots (`key_completed_occurrences_json`, excluded from SHA-256 sync-diff & `key_has_local_user_state`), rating baseline timestamp (`key_rating_system_baseline_millis`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`).
-  - Play-Safe SAF v2 SHA-256 Vault (`chronos_backup.json`): Uses Android Storage Access Framework (`OpenDocumentTree`, persisted `key_backup_tree_uri`) to atomically sync versioned v2 JSON envelopes with SHA-256 integrity checksums to the user-selected folder (`Documents/Chronos/chronos_backup.json`) and private `<filesDir>/Chronos/chronos_backup.json`, with zero broad storage permissions (`READ_EXTERNAL_STORAGE`/`WRITE_EXTERNAL_STORAGE`/`MANAGE_EXTERNAL_STORAGE` removed).
+  - Fast Memory-Mapped Storage: Stores JSON arrays for anchors (`key_anchors_json`), dynamic tasks (`key_dynamic_tasks_json`), ratings (`key_task_rating_history_json`), 90-day completed snapshots (`key_completed_occurrences_json`, excluded from SHA-256 sync-diff & `key_has_local_user_state`, with `getCompletedOccurrences90d()` for Pro Analytics and 7d-filtered `getCompletedOccurrences7d()` for Catch-Up), rating baseline timestamp (`key_rating_system_baseline_millis`), voice persona (`key_voice_preset_id`), and preferences in private `SharedPreferences` (`chronos_routine_prefs`).
+  - Play-Safe SAF v2 SHA-256 Vault (`chronos_backup.json`): Uses Android Storage Access Framework (`OpenDocumentTree`, persisted `key_backup_tree_uri`) to atomically sync versioned v2 JSON envelopes (including 90d `completedOccurrences` and SHA-256 integrity checksums) to the user-selected folder and private `<filesDir>/Chronos/chronos_backup.json`, exposing `BackupDiffSummary` (`localDynamicCount`, `localAnchorCount`, `localRatingCount`, `publicDynamicCount`, `publicAnchorCount`, `publicRatingCount`, `publicTimestamp`) on `BackupVaultStatus`.
   - Auto-Restore, Trash Purge Parity & Conflict Resolution: `checkAndAutoRestoreVault()` restores fresh installs automatically without clobbering `KEY_HAS_LOCAL_USER_STATE` (even when all dynamic tasks are purged), `purgeTaskPermanently()` / `purgeAllDeletedTasks()` immediately flush private mirror state, and `checkBackupConflict()` surfaces external backup timestamps when local data diverges.
-  - Auto-Delete, Trash & 24h/7d Locked Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`); `recordTaskRating()` enforces unlimited edits within 24h, single-rate locked writes in 24h–7d (`isLocked = true`), and 90-day analytics rollover; `backfillCompletedOccurrences()` + `recordTaskOccurrenceCompleted()` maintain rolling 7d snapshots gated by `createdAtMillis` and `KEY_RATING_SYSTEM_BASELINE_MILLIS`.
+  - Auto-Delete, Trash & 24h/7d Locked Ratings: `sweepExpiredAutoDeleteTasks()` softly moves expired 0m dynamic tasks to Trash (`PURGE_THRESHOLD_MILLIS = 30 days`); `recordTaskRating()` enforces unlimited edits within 24h, single-rate locked writes in 24h–7d (`isLocked = true`), and 90-day analytics rollover; `backfillCompletedOccurrences()` + `recordTaskOccurrenceCompleted()` preserve days 8–90 while populating rolling snapshots gated by `createdAtMillis` and `KEY_RATING_SYSTEM_BASELINE_MILLIS`.
 
 ---
 
@@ -256,10 +258,10 @@
 #### `ConsoleParser.kt`
 - **Purpose:** Grammatical bulk CLI interpreter converting plaintext monospace pipe scripts into strongly typed `RoutineTask` collections.
 - **Directives Supported:**
-  - `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | DndDelay(0-25) | Voice(Y/N) | Message | [FriOverrides] | [Days | Sound | VoiceVol]` (canonical `"anchor_slot_$slot"` IDs).
-  - `TWIN | TotalPool(m) | Part1Title | Part1Start | Part1Dur | Part1Voice | Part2Title | Part2Start | Part2Dur | Part2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay]`.
-  - `DYNAMIC | Name | Duration(m) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay]` (and prefix-free equivalent).
-- **Clean Headerless Backup Export (`generateRoutineScript()`):** Outputs purely live `ANCHOR`, `TWIN`, and `DYNAMIC` directives using each task's `originalStartTimeMinute` and `originalDurationMinutes` (`dndDelayMinutes` forced `0` when DND is off), while `parse()` populates both canonical birth fields cleanly.
+  - `ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | DndDelay(0-25) | Voice(Y/N) | Message | [FriOverrides] | [Days | Sound | VoiceVol] | [EndTime=... | EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=... | ...]` (canonical `"anchor_slot_$slot"` IDs).
+  - `TWIN | TotalPool(m) | Part1Title | Part1Start | Part1Dur | Part1Voice | Part2Title | Part2Start | Part2Dur | Part2Voice | DND(Y/N) | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=... | P2EndTime=... | P1EndMessage=... | P2EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]`.
+  - `DYNAMIC | Name | Duration(m) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Message | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndTime=... | EndMessage=... | AutoDelete=1..365 | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]` (and prefix-free equivalent; legacy `"Y"` flex fallback removed with explicit validation).
+- **Lossless Backup Export (`generateRoutineScript()`):** Outputs purely live `ANCHOR`, `TWIN`, and `DYNAMIC` directives using each task's `originalStartTimeMinute` and `originalDurationMinutes` alongside optional non-default `Key=Value` overrides, while `parse()` populates canonical birth fields cleanly.
 - **Diagnostics:** Emits `ConsoleLineDiagnostic` with line numbers and syntax validation messages.
 
 ---
@@ -297,7 +299,7 @@
 - **Purpose:** Root `ComponentActivity` configuring edge-to-edge window insets, runtime notification permissions, SAF `OpenDocumentTree` backup folder picker + Backup Conflict AlertDialog, One UI bottom navigation (`TIMELINE`, `CONSOLE`, `AUTOMATION`, `SETTINGS`, `TRASH`), Floating Speed-Dial menu, canonical task resolution, Hold/Park Shelf & Engine pending controls wiring, and hardware Volume Up/Down voice stop.
 
 #### `RoutineViewModel.kt`
-- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), in-place Engine edits & immediate Trash commits (`commitImmediately`), hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
+- **Purpose:** Core ViewModel orchestrating UI state, off-Main-Thread mutex mutations (`Dispatchers.IO` + `Dispatchers.Default`), distinct-sorted `rawScheduleResult` / `scheduleResult`, foreground-only 15s clock ticking, midnight rollover, non-destructive drag & Hold/Park Shelf state (`_parkedTaskIds`, `parkedTasks`, `_pendingDraftTasks`, `pendingImpactDiff`), off-main-thread `analyticsSummaries` (`StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>>` via `computeAnalyticsSummaries()`), `navigateToTimeline` control on backup/restore actions, in-place Engine edits & immediate Trash commits, hardened `purgePermanently`/`emptyTrash`, and full Slot 5 `0m Point Alert` persistence.
 
 #### `OneUiCards.kt` (`ui/components/`)
 - **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`).
@@ -308,7 +310,7 @@
 - **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
 
 #### `ChronosArchitectureGuideSheet.kt` (`ui/components/`)
-- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVI (`v2.0`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches.
+- **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVII (`v2.1`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches.
 
 #### `RatingCatchUpBottomSheet.kt` (`ui/components/`)
 - **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with `All`/`Unrated` filter chips and embedded `TaskCompletionRatingBar` (`resolveRatingWindowState`).
@@ -317,10 +319,10 @@
 - **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Play-safe SAF `"Select Backup Folder"` `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, Direct Swap center 40% card hover target, Top Drag-to-Hold drop zone + Holding Tray + Parked Commit Guard dialog, corner stopwatch net free-gap pills, and outer-container `PointerEventPass.Initial` drag scheduling.
 
 #### `SettingsScreen.kt` (`ui/screens/`)
-- **Features:** 24-Hour Circadian Donut Dial (`Canvas`), `⭐ 7d Ratings` catch-up pill inside `Circadian Distribution`, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine** with uniform `32.dp` Edit/Pause/Resume controls, in-place floating `pending_edits_header_controls` + `ScheduleImpactDialog`, and **Quantified Self 90-day Analytics**.
+- **Features:** Interactive 24-Hour & Historical Category Donut Dial (`Canvas` with `2f` gaps & `inspected_category_card`), bounded `NestedScrollListBox` containers (`310.dp` Category Progress + `420.dp` Routine Tasks Overview with `14.dp` fade scrims, `3.dp` cyan scrollbar, and Expand/Collapse toggles), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine**, and in-place floating `pending_edits_header_controls`.
 
 #### `ConsoleTerminalScreen.kt`, `AutomationCenterScreen.kt`, `TrashBinScreen.kt` (`ui/screens/`)
-- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, `DndDelay` TWIN syntax hint, ghost autocomplete & clean headerless backup; Play-safe SAF Backup-first Automation Center (`Select Backup Folder → DND Policy → Deep Sleep Whitelist → Exact Alarm`); 30-day soft-delete Trash Bin.
+- **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, horizontal `Quick-Insert Chips` `LazyRow` (`terminal_quick_insert_row`), `v2.1` `Key=Value` grammar guide, ghost autocomplete & lossless backup; 3-state Storage Backup Vault in Automation Center (`Restore from Storage`, `Backup to Storage`, `Update Storage`, `Restore & Replace`, `BackupDiffSummary` card, confirmation dialogs staying on Automation tab); 30-day soft-delete Trash Bin.
 
 #### `Color.kt`, `Theme.kt`, `Type.kt` (`ui/theme/`)
 - **Purpose:** Centralized Material Design 3 and Samsung One UI 8.5 theme definition with AMOLED Obsidian palette (`#0B0E14`).

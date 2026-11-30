@@ -157,7 +157,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XVI • OFFICIAL ARCHITECTURAL SPECIFICATION (v2.0)",
+              text = "VOL. XVII • OFFICIAL ARCHITECTURAL SPECIFICATION (v2.1)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -207,7 +207,7 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-          text = "An authoritative engineering specification on zero-encroachment anchors, 0m point-alert reminders, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, Direct Swap & Non-Destructive Hold/Park Shelf drag choreography, AutomaticZenRule system DND labeling, Alarm-stream TTS with hardware-button stop, and Play-safe SAF 4-state smart-diff SHA-256 backup vaults.",
+          text = "An authoritative engineering specification on zero-encroachment anchors, 0m point-alert reminders, reverse sleep math, elastic buffers, hydraulic Fluid Twins, Human-Level water-filling compression, Direct Swap & Hold/Park Shelf drag choreography, AutomaticZenRule system DND labeling, Alarm-stream TTS with hardware-button stop, Play-safe SAF 3-state Storage Backup Vault confirmation UX, Terminal Key=Value tag parity, and 90-day Pro Analytics.",
           fontSize = 12.sp,
           fontStyle = FontStyle.Italic,
           color = Color(0xFF94A3B8),
@@ -421,7 +421,7 @@ fun ChronosArchitectureGuideSheet(
           accentColor = Color(0xFFF59E0B)
         ) {
           Text(
-            text = "In the Engine tab (Routine Tasks Overview), Chronos defaults to All Days with a single streamlined filter bar (All, Anchors, Dynamic, Reminders, plus conditional Twins and Paused chips), uniform 32.dp Edit/Pause controls, and in-place pending confirmation controls (keeping you in Engine during edits and committing deletions straight to Trash):\n\n" +
+            text = "In the Engine tab (Routine Tasks Overview), Chronos defaults to All Days inside a bounded nested-scroll card (420dp max height with fade scrims, cyan scrollbar, and Expand All toggle) alongside a streamlined filter bar (All, Anchors, Dynamic, Reminders, plus conditional Twins and Paused chips), uniform 32.dp Edit/Pause controls, and in-place pending confirmation controls (keeping you in Engine during edits and committing deletions straight to Trash):\n\n" +
               "• Pause for Today Only / N Days / Indefinitely: Suspend any Anchor, Dynamic Task, or 0m Reminder without losing birth schedules; pausing liberates 100% of the scheduled interval.\n" +
               "• 0m Task Auto-Delete: 0m Fixed Reminders support an opt-in Auto-Delete countdown (1–365 days, default 7) that softly moves expired reminders into the Trash Bin on startup or foreground resume.",
             color = TextSecondary,
@@ -447,7 +447,7 @@ fun ChronosArchitectureGuideSheet(
               "• Single-Earliest setAlarmClock() Promotion + 7-Day Horizon: Only the single earliest upcoming alarm across Start, bounded Delayed DND (delay < duration), and DND-End uses AlarmManager.setAlarmClock() to pierce Deep Doze; remaining alarms across dayOffset -1..6 register cleanly via setExactAndAllowWhileIdle().\n" +
               "• Silent Notification Channel & USAGE_ALARM Playback: Foreground banners run on chronos_automation_silent_channel (setSound(null, null), enableVibration(false)) to eliminate double chimes, while custom user ringtones play via AudioAttributes.USAGE_ALARM with MediaPlayer fallback.\n" +
               "• Lazy Self-Releasing TTS & 25s WakeLock Cap: TextToSpeech(applicationContext) initializes strictly when isVoiceEnabled == true and stops/shuts down immediately on completion or 20s safety timeout.\n" +
-              "• Play-Safe SAF Folder-Picker Backup Vault: Uses Android Storage Access Framework (OpenDocumentTree via 'Select Backup Folder') with persisted read/write URI permissions to atomically sync a versioned SHA-256 verified chronos_backup.json envelope alongside a private mirror—zero broad storage permissions required—auto-restoring on fresh installs and surfacing external conflict dialogs safely.",
+              "• Play-Safe SAF 3-State Backup Vault: Uses Android Storage Access Framework (OpenDocumentTree via 'Select Backup Folder') with persisted read/write URI permissions to atomically sync a versioned SHA-256 verified chronos_backup.json envelope alongside a private mirror (including 90-day completion history), dynamically switching between Restore from Storage, Backup to Storage, and Update Storage / Restore & Replace with diff-summary confirmation dialogs while keeping you in Automation Center.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -484,21 +484,21 @@ fun ChronosArchitectureGuideSheet(
           ) {
             Column(modifier = Modifier.padding(12.dp)) {
               Text(
-                text = "1. ANCHOR | Slot(1-7) | Title | Start | Dur(0=Alert) | DND | Delay | Voice | Msg | [FriOverrides] | [Days(or NONE) | Sound | VoiceVol] | [EndMessage=... | FriEndMessage=...]",
+                text = "1. ANCHOR | Slot(1-7) | Title | Start | Dur(0=Alert) | DND | Delay | Voice | Msg | [FriOverrides] | [Days(or NONE) | Sound | VoiceVol] | [EndTime=... | EndMessage=... | Haptic=... | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=...]",
                 color = Color(0xFF06B6D4),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
               Text(
-                text = "2. TWIN | Pool | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay] | [P1EndMessage=... | P2EndMessage=...]",
+                text = "2. TWIN | Pool | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex | Rest | [Category | P1Safety | P2Safety | P1VoiceYN | P2VoiceYN | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=... | P2EndTime=... | P1EndMessage=... | P2EndMessage=... | Haptic=... | Pause=...]",
                 color = Color(0xFF38BDF8),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
               )
               Text(
-                text = "3. DYNAMIC | Name | Dur(0=Reminder) | Start | DND | Days | Voice | Msg | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndMessage=...] | [AutoDelete=1..365]",
+                text = "3. DYNAMIC | Name | Dur(0=Reminder) | Start | DND | Days | Voice | Msg | Flex | Rest | Priority | Category | [VoiceVol | Sound | DndDelay] | [EndTime=... | EndMessage=... | AutoDelete=1..365 | Haptic=... | NotifTitle=... | RingtoneTitle=... | Pause=...]",
                 color = Color(0xFF34D399),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -506,7 +506,7 @@ fun ChronosArchitectureGuideSheet(
               )
               Spacer(modifier = Modifier.height(8.dp))
               Text(
-                text = "Example:\nDeep Work | 90 | 09:30 | Y | Mon,Wed,Fri | Y | Focus session starting now | 15 | 0 | Y | work | 100 | Y | 5 | EndMessage=Focus session complete\nTake Vitamins | 0 | 08:00 | N | ALL | Y | Vitamin reminder | 0 | 0 | N | eating | 100 | Y | 0 | AutoDelete=7",
+                text = "Example:\nDeep Work | 90 | 09:30 | Y | Mon,Wed,Fri | Y | Focus session starting now | 15 | 0 | Y | work | 100 | Y | 5 | EndMessage=Focus session complete | Haptic=Y\nTake Vitamins | 0 | 08:00 | N | ALL | Y | Vitamin reminder | 0 | 0 | N | eating | 100 | Y | 0 | AutoDelete=7",
                 color = Color(0xFFE2E8F0),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
@@ -518,7 +518,7 @@ fun ChronosArchitectureGuideSheet(
           Spacer(modifier = Modifier.height(8.dp))
 
           Text(
-            text = "Ghost Autocomplete & Clean Backups: Supports optional EndMessage=/FriEndMessage=/P1EndMessage=/P2EndMessage= tags (cleanly stripped on re-export), 0m Anchors, NONE Slot 5 days, and AutoDelete=<days> on 0m Dynamic reminders while preserving Trash items across Replace All.",
+            text = "100% Form Parity & Quick-Insert Chips: Supports optional Key=Value tags (EndTime=, Haptic=, NotifTitle=, NotifBody=, RingtoneTitle=, RingtoneUri=, Pause=today|Nd|forever) with lossless Backup export, horizontal Quick-Insert Chips, 0m Anchors, NONE Slot 5 days, and AutoDelete=<days> while preserving Trash across Replace All.",
             color = TextTertiary,
             fontSize = 11.sp,
             lineHeight = 15.sp
@@ -587,14 +587,14 @@ fun ChronosArchitectureGuideSheet(
               Spacer(modifier = Modifier.height(10.dp))
 
               Text(
-                text = "📈 90-Day Historical Rating Engine (Zero Fake Data)",
+                text = "📈 90-Day Pro Historical Analytics Engine (Zero Fake Data)",
                 color = Color(0xFFA78BFA),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
               )
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = "The analytics engine calculates actual rolling metrics across Day, Week, Month, and 3-Month horizons strictly based on verified user ratings. Fresh installations present clean, uncluttered zero-state indicators without synthetic filler data.",
+                text = "Computed off-main-thread across Day, Week, Month, and 3-Month horizons with a 2×2 Pro Metrics Grid (Focus Score + trend delta, Logged Time, Rated Sessions, Consistency), interactive segmented Category Donut slices, a 3-Month Trajectory strip, Top/Focus highlights, and bounded nested-scroll category bars.",
                 color = Color(0xFFCBD5E1),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
@@ -705,7 +705,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v2.0 • 100% PRIVATE • ZERO ANALYTICS",
+          text = "PRINTED & COMPILED OFFLINE FOR SAMSUNG GALAXY A24 (SM-A245N) • HELIO G99 ENGINE\nCHRONOS DETERMINISTIC TIME SYSTEM v2.1 • 100% PRIVATE • ZERO ANALYTICS",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),

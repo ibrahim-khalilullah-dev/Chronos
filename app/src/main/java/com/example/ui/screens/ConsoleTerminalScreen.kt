@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -376,28 +378,28 @@ fun ConsoleTerminalScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = "1. ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Msg | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)] | [EndMessage=... | FriEndMessage=...]",
+              text = "1. ANCHOR | Slot(1-7) | Title | Start(HH:mm) | Dur(m/auto) | DND(Y/N) | Delay(0-25) | Voice(Y/N) | Msg | [FriTitle | FriStart | FriDur | FriMsg] | [Days | Sound(Y/N) | VoiceVol(0-100)] | [EndTime=HH:mm | FriEndTime=HH:mm | Haptic=Y/N | EndMessage=... | FriEndMessage=...]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound | DndDelay] | [P1EndMessage=... | P2EndMessage=...]",
+              text = "2. TWIN | Pool(m) | P1Title | P1Start | P1Dur | P1Voice | P2Title | P2Start | P2Dur | P2Voice | DND | Days | Flex(0-30) | Rest(0-30) | [Cat | P1Safe | P2Safe | P1V | P2V | P1Vol | P2Vol | Sound | DndDelay] | [P1EndTime=HH:mm | P2EndTime=HH:mm | P1EndMessage=... | P2EndMessage=...]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "3. DYNAMIC | Name | Dur(0m=Reminder) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Msg | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [Vol | Sound | Delay] | [EndMessage=... | AutoDelete=1..365]",
+              text = "3. DYNAMIC | Name | Dur(0m=Reminder/auto) | Start(HH:mm) | DND(Y/N) | Days | Voice(Y/N) | Msg | Flex(0-30) | Rest(0-30) | Priority(Y/N) | Category | [Vol | Sound | Delay] | [EndTime=HH:mm | Haptic=Y/N | NotifTitle=... | NotifBody=... | RingtoneTitle=... | RingtoneUri=... | Pause=TODAY|INDEF|N | EndMessage=... | AutoDelete=1..365]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "Tip: Use NONE for empty optional fields and # or // for comments.",
+              text = "Tip: Use NONE for empty optional fields, Key=Value overrides in any order, and # or // for comments.",
               color = Color(0xFF67E8F9),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp
@@ -466,6 +468,80 @@ fun ConsoleTerminalScreen(
         }
       }
       Spacer(modifier = Modifier.height(10.dp))
+    }
+
+    // Quick-Insert Snippet & Tag Chips
+    val insertTemplateLine: (String) -> Unit = { template ->
+      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      val cur = consoleTextFieldValue.text
+      val cursor = consoleTextFieldValue.selection.start.coerceIn(0, cur.length)
+      val prefixNeedsNewline = cursor > 0 && cur[cursor - 1] != '\n'
+      val suffixNeedsNewline = cursor < cur.length && cur[cursor] != '\n'
+      val snippet = buildString {
+        if (prefixNeedsNewline) append('\n')
+        append(template)
+        if (suffixNeedsNewline) append('\n')
+      }
+      val newText = cur.substring(0, cursor) + snippet + cur.substring(cursor)
+      val endPos = cursor + (if (prefixNeedsNewline) 1 else 0) + template.length
+      consoleTextFieldValue = TextFieldValue(newText, TextRange(endPos))
+    }
+    val insertInlineTag: (String) -> Unit = { tag ->
+      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      val cur = consoleTextFieldValue.text
+      val cursor = consoleTextFieldValue.selection.start.coerceIn(0, cur.length)
+      val lineStart = if (cursor == 0) 0 else cur.lastIndexOf('\n', cursor - 1).let { if (it < 0) 0 else it + 1 }
+      val lineBeforeCursor = cur.substring(lineStart, cursor).trimEnd()
+      val formattedTag = when {
+        lineBeforeCursor.isEmpty() -> tag
+        lineBeforeCursor.endsWith("|") -> " $tag"
+        else -> " | $tag"
+      }
+      val newText = cur.substring(0, cursor) + formattedTag + cur.substring(cursor)
+      val endPos = cursor + formattedTag.length
+      consoleTextFieldValue = TextFieldValue(newText, TextRange(endPos))
+    }
+
+    val quickInsertChips = remember {
+      listOf(
+        Triple("quick_insert_task", "+ Task", true to "Deep Focus | 45 | 08:00 | N | ALL | Y | Time for deep focus | 0 | 0 | N | work"),
+        Triple("quick_insert_reminder", "+ Reminder 0m", true to "Vitamin Dose | 0 | 09:00 | N | ALL | Y | Take vitamins | 0 | 0 | N | general | AutoDelete=7"),
+        Triple("quick_insert_twin", "+ Twin", true to "TWIN | 60 | Twin Part 1 | 08:00 | 30 | Y | Twin Part 2 | 16:00 | 30 | Y | N | ALL | 10 | 0 | general"),
+        Triple("quick_insert_anchor", "+ Anchor", true to "ANCHOR | 2 | Focus Block | 07:30 | 60 | Y | 0 | Y | Anchor starting now"),
+        Triple("quick_insert_endtime", "+ EndTime=", false to "EndTime=10:30"),
+        Triple("quick_insert_haptic", "+ Haptic=N", false to "Haptic=N"),
+        Triple("quick_insert_pause", "+ Pause=TODAY", false to "Pause=TODAY")
+      )
+    }
+
+    LazyRow(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 8.dp)
+        .testTag("terminal_quick_insert_row"),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      items(quickInsertChips, key = { it.first }) { (tagId, label, actionSpec) ->
+        val (isTemplate, payload) = actionSpec
+        Surface(
+          onClick = {
+            if (isTemplate) insertTemplateLine(payload) else insertInlineTag(payload)
+          },
+          shape = RoundedCornerShape(10.dp),
+          color = Color(0xFF101827),
+          border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.38f)),
+          modifier = Modifier.testTag(tagId)
+        ) {
+          Text(
+            text = label,
+            color = Color(0xFF67E8F9),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+          )
+        }
+      }
     }
 
     // ==============================================================
