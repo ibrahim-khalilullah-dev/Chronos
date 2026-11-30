@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -99,9 +102,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -146,7 +153,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -156,11 +165,12 @@ data class AnalyticsCategory(
   val id: String,
   val icon: String,
   val name: String,
-  val color: Color
+  val color: Color,
+  val vectorIcon: ImageVector = Icons.Filled.Bolt
 )
 
 private fun DomainStyle.toAnalyticsCategory(): AnalyticsCategory =
-  AnalyticsCategory(id = id, icon = icon, name = analyticsName, color = accentColor)
+  AnalyticsCategory(id = id, icon = icon, name = analyticsName, color = accentColor, vectorIcon = vectorIcon)
 
 val ANALYTICS_CATEGORIES: Map<String, AnalyticsCategory> =
   (RoutineDomainPalette.domains + RoutineDomainPalette.anchorElastic + RoutineDomainPalette.anchorStandard)
@@ -316,7 +326,7 @@ data class CategoryAggregate(
  * PHASE 5B / 6C / PART 2: 24-Hour Circular Donut & Dual-Mode Analytics Chart Engine in SettingsScreen.
  * Pure real-rating driven historical metrics & categorized overview list with task length counts.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   sleepDurationMinutes: Int = 420,
@@ -898,16 +908,20 @@ fun SettingsScreen(
               if (selectedRange == AnalyticsTimeRange.DAY) null
               else categoryAggregates.firstOrNull { it.category.id == inspectedCategoryId }
             }
+            val categoryPainters = ANALYTICS_CATEGORIES.mapValues { (_, cat) ->
+              rememberVectorPainter(image = cat.vectorIcon)
+            }
+            val fallbackPainter = rememberVectorPainter(image = Icons.Filled.Bolt)
 
             Box(
               modifier = Modifier
                 .fillMaxWidth()
-              .height(285.dp),
-            contentAlignment = Alignment.Center
-          ) {
+                .height(290.dp),
+              contentAlignment = Alignment.Center
+            ) {
             Canvas(
               modifier = Modifier
-                .size(270.dp)
+                .size(276.dp)
                 .pointerInput(effectiveTasks, selectedRange, categoryAggregates) {
                   detectTapGestures { tapOffset ->
                     val centerX = size.width / 2f
@@ -916,7 +930,7 @@ fun SettingsScreen(
                     val dy = tapOffset.y - centerY
                     val dist = sqrt(dx * dx + dy * dy)
                     val chartDiameterPx = size.width - 48.dp.toPx()
-                    val strokePx = 30.dp.toPx()
+                    val strokePx = 42.dp.toPx()
                     val outerR = (chartDiameterPx / 2f) + (strokePx / 2f)
                     val innerR = (chartDiameterPx / 2f) - (strokePx / 2f)
 
@@ -956,9 +970,11 @@ fun SettingsScreen(
                 }
                 .testTag("circular_donut_canvas")
             ) {
-              val strokeWidthPx = 28.dp.toPx()
+              val strokeWidthPx = 42.dp.toPx()
               val paddingPx = 24.dp.toPx()
               val chartDiameter = size.minDimension - paddingPx * 2
+              val midRadius = chartDiameter / 2f
+              val iconSizePx = 19.dp.toPx()
               val topLeft = Offset(
                 x = (size.width - chartDiameter) / 2f,
                 y = (size.height - chartDiameter) / 2f
@@ -978,18 +994,18 @@ fun SettingsScreen(
 
               // 2. Draw 24-hour dial hour markers (00h, 06h, 12h, 18h)
               val center = Offset(size.width / 2f, size.height / 2f)
-              val markerRadiusOuter = (chartDiameter / 2f) + (strokeWidthPx / 2f) + 4.dp.toPx()
-              val markerRadiusInner = markerRadiusOuter - 6.dp.toPx()
+              val markerRadiusOuter = (chartDiameter / 2f) + (strokeWidthPx / 2f) + 3.dp.toPx()
+              val markerRadiusInner = markerRadiusOuter - 5.dp.toPx()
 
               for (hour in listOf(0, 6, 12, 18)) {
                 val hourAngle = Math.toRadians((hour * 15.0 - 90.0))
                 val p1 = Offset(
-                  x = center.x + (markerRadiusInner * kotlin.math.cos(hourAngle)).toFloat(),
-                  y = center.y + (markerRadiusInner * kotlin.math.sin(hourAngle)).toFloat()
+                  x = center.x + (markerRadiusInner * cos(hourAngle)).toFloat(),
+                  y = center.y + (markerRadiusInner * sin(hourAngle)).toFloat()
                 )
                 val p2 = Offset(
-                  x = center.x + (markerRadiusOuter * kotlin.math.cos(hourAngle)).toFloat(),
-                  y = center.y + (markerRadiusOuter * kotlin.math.sin(hourAngle)).toFloat()
+                  x = center.x + (markerRadiusOuter * cos(hourAngle)).toFloat(),
+                  y = center.y + (markerRadiusOuter * sin(hourAngle)).toFloat()
                 )
                 drawLine(
                   color = Color(0xFF475569),
@@ -1007,8 +1023,10 @@ fun SettingsScreen(
                   val category = resolveTaskCategory(task)
                   val startAngle = ((task.startTimeMinute / 1440f) * 360f) - 90f
                   val sweepAngle = ((task.durationMinutes / 1440f) * 360f).coerceAtLeast(1f)
+                  val drawStart = if (sweepAngle > 3f) startAngle + 0.6f else startAngle
+                  val drawSweep = if (sweepAngle > 3f) sweepAngle - 1.2f else sweepAngle
 
-                  val effectiveStroke = if (isSelected) strokeWidthPx + 6.dp.toPx() else strokeWidthPx
+                  val effectiveStroke = if (isSelected) strokeWidthPx + 4.dp.toPx() else strokeWidthPx
                   val effectiveColor = if (inspectedTaskId == null || isSelected) {
                     category.color
                   } else {
@@ -1017,38 +1035,60 @@ fun SettingsScreen(
 
                   drawArc(
                     color = effectiveColor,
-                    startAngle = startAngle,
-                    sweepAngle = sweepAngle,
+                    startAngle = drawStart,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(
                       width = effectiveStroke,
-                      cap = if (sweepAngle > 4f) StrokeCap.Round else StrokeCap.Butt
+                      cap = StrokeCap.Butt
                     )
                   )
 
                   if (isSelected) {
-                    drawArc(
-                      color = Color.White,
-                      startAngle = startAngle,
-                      sweepAngle = sweepAngle,
-                      useCenter = false,
-                      topLeft = topLeft,
-                      size = arcSize,
-                      style = Stroke(width = 2.dp.toPx())
-                    )
+                    val outerArcRadius = midRadius + effectiveStroke / 2f - 1.dp.toPx()
+                    val innerArcRadius = midRadius - effectiveStroke / 2f + 1.dp.toPx()
+                    listOf(outerArcRadius, innerArcRadius).forEach { r ->
+                      drawArc(
+                        color = Color.White,
+                        startAngle = drawStart,
+                        sweepAngle = drawSweep,
+                        useCenter = false,
+                        topLeft = Offset(center.x - r, center.y - r),
+                        size = Size(r * 2f, r * 2f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Butt)
+                      )
+                    }
+                  }
+
+                  if (drawSweep >= 18f) {
+                    val midDeg = drawStart + drawSweep / 2f
+                    val rad = Math.toRadians(midDeg.toDouble())
+                    val iconCenterX = center.x + (midRadius * cos(rad)).toFloat()
+                    val iconCenterY = center.y + (midRadius * sin(rad)).toFloat()
+                    val painter = categoryPainters[category.id] ?: fallbackPainter
+                    val iconAlpha = if (inspectedTaskId == null || isSelected) 1f else 0.45f
+                    translate(left = iconCenterX - iconSizePx / 2f, top = iconCenterY - iconSizePx / 2f) {
+                      with(painter) {
+                        draw(
+                          size = Size(iconSizePx, iconSizePx),
+                          alpha = iconAlpha,
+                          colorFilter = ColorFilter.tint(Color.White)
+                        )
+                      }
+                    }
                   }
                 }
               } else {
                 var currentAngle = -90f
-                val sliceGapDeg = if (categoryAggregates.size > 1) 2f else 0f
+                val sliceGapDeg = if (categoryAggregates.size > 1) 2.5f else 0f
                 val totalPct = categoryAggregates.sumOf { it.percentage.toDouble() }.toFloat().coerceAtLeast(1f)
                 categoryAggregates.forEach { agg ->
-                  val rawSweep = ((agg.percentage / totalPct) * 360f).coerceAtLeast(1f)
-                  val drawSweep = (rawSweep - sliceGapDeg).coerceAtLeast(1f)
+                  val rawSweep = ((agg.percentage / totalPct) * 360f).coerceAtLeast(1.2f)
+                  val drawSweep = (rawSweep - sliceGapDeg).coerceAtLeast(1.2f)
                   val isSelected = agg.category.id == inspectedCategoryId
-                  val effectiveStroke = if (isSelected) strokeWidthPx + 6.dp.toPx() else strokeWidthPx
+                  val effectiveStroke = if (isSelected) strokeWidthPx + 4.dp.toPx() else strokeWidthPx
                   val effectiveColor = if (inspectedCategoryId == null || isSelected) {
                     agg.category.color
                   } else {
@@ -1064,20 +1104,42 @@ fun SettingsScreen(
                     size = arcSize,
                     style = Stroke(
                       width = effectiveStroke,
-                      cap = if (drawSweep > 8f) StrokeCap.Round else StrokeCap.Butt
+                      cap = StrokeCap.Butt
                     )
                   )
 
                   if (isSelected) {
-                    drawArc(
-                      color = Color.White,
-                      startAngle = currentAngle,
-                      sweepAngle = drawSweep,
-                      useCenter = false,
-                      topLeft = topLeft,
-                      size = arcSize,
-                      style = Stroke(width = 2.dp.toPx())
-                    )
+                    val outerArcRadius = midRadius + effectiveStroke / 2f - 1.dp.toPx()
+                    val innerArcRadius = midRadius - effectiveStroke / 2f + 1.dp.toPx()
+                    listOf(outerArcRadius, innerArcRadius).forEach { r ->
+                      drawArc(
+                        color = Color.White,
+                        startAngle = currentAngle,
+                        sweepAngle = drawSweep,
+                        useCenter = false,
+                        topLeft = Offset(center.x - r, center.y - r),
+                        size = Size(r * 2f, r * 2f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Butt)
+                      )
+                    }
+                  }
+
+                  if (drawSweep >= 18f) {
+                    val midDeg = currentAngle + drawSweep / 2f
+                    val rad = Math.toRadians(midDeg.toDouble())
+                    val iconCenterX = center.x + (midRadius * cos(rad)).toFloat()
+                    val iconCenterY = center.y + (midRadius * sin(rad)).toFloat()
+                    val painter = categoryPainters[agg.category.id] ?: fallbackPainter
+                    val iconAlpha = if (inspectedCategoryId == null || isSelected) 1f else 0.45f
+                    translate(left = iconCenterX - iconSizePx / 2f, top = iconCenterY - iconSizePx / 2f) {
+                      with(painter) {
+                        draw(
+                          size = Size(iconSizePx, iconSizePx),
+                          alpha = iconAlpha,
+                          colorFilter = ColorFilter.tint(Color.White)
+                        )
+                      }
+                    }
                   }
                   currentAngle += rawSweep
                 }
@@ -1097,14 +1159,25 @@ fun SettingsScreen(
             ) {
               if (inspectedTask != null && selectedRange == AnalyticsTimeRange.DAY) {
                 val cat = resolveTaskCategory(inspectedTask)
-                Text(
-                  text = "${cat.icon} ${cat.name}",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = cat.color,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Icon(
+                    imageVector = cat.vectorIcon,
+                    contentDescription = null,
+                    tint = cat.color,
+                    modifier = Modifier.size(13.dp)
+                  )
+                  Text(
+                    text = cat.name,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cat.color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 val h = inspectedTask.durationMinutes / 60
                 val m = inspectedTask.durationMinutes % 60
@@ -1122,14 +1195,25 @@ fun SettingsScreen(
                 )
               } else if (inspectedCategoryAgg != null && selectedRange != AnalyticsTimeRange.DAY) {
                 val cat = inspectedCategoryAgg.category
-                Text(
-                  text = "${cat.icon} ${cat.name}",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = cat.color,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Icon(
+                    imageVector = cat.vectorIcon,
+                    contentDescription = null,
+                    tint = cat.color,
+                    modifier = Modifier.size(13.dp)
+                  )
+                  Text(
+                    text = cat.name,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cat.color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 val h = inspectedCategoryAgg.totalMinutes / 60
                 val m = inspectedCategoryAgg.totalMinutes % 60
@@ -1233,7 +1317,20 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Text(text = cat.icon, fontSize = 18.sp)
+                    Box(
+                      modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(cat.color),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = cat.vectorIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                      )
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                       Text(
@@ -1294,7 +1391,20 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Text(text = cat.icon, fontSize = 18.sp)
+                    Box(
+                      modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(cat.color),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = cat.vectorIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                      )
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                       Text(
@@ -1368,7 +1478,7 @@ fun SettingsScreen(
                 )
               }
             } else {
-              if (categoryAggregates.size > 4) {
+              if (categoryAggregates.size > 5) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.End
@@ -1394,7 +1504,7 @@ fun SettingsScreen(
               }
               NestedScrollListBox(
                 scrollState = categoryListScrollState,
-                maxHeight = 310.dp,
+                maxHeight = 460.dp,
                 isExpanded = isCategoryBoxExpanded,
                 scrimColor = Color(0xFF121620),
                 modifier = Modifier.fillMaxWidth()
@@ -1428,7 +1538,20 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                   ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      Text(text = item.category.icon, fontSize = 16.sp)
+                      Box(
+                        modifier = Modifier
+                          .size(28.dp)
+                          .clip(CircleShape)
+                          .background(item.category.color),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = item.category.vectorIcon,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(15.dp)
+                        )
+                      }
                       Spacer(modifier = Modifier.width(8.dp))
                       Text(
                         text = item.category.name,
@@ -1625,7 +1748,20 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                   ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      Text(text = "⚡", fontSize = 16.sp)
+                      Box(
+                        modifier = Modifier
+                          .size(28.dp)
+                          .clip(CircleShape)
+                          .background(Color(0xFF334155)),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = Icons.Filled.Bolt,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(15.dp)
+                        )
+                      }
                       Spacer(modifier = Modifier.width(8.dp))
                       Text(
                         text = "Free Inter-Task Buffer",
@@ -1922,12 +2058,6 @@ fun SettingsScreen(
           val focusCat = activeHistoricalSummary?.focusNeededCategory
           if (topCat != null) {
             Spacer(modifier = Modifier.height(10.dp))
-            val topText = "🏆 Top: ${topCat.category.icon} ${topCat.category.name}" +
-              (topCat.avgRating?.let { " ($it%)" } ?: "")
-            val focusText = if (focusCat != null) {
-              " • 💡 Focus: ${focusCat.category.icon} ${focusCat.category.name}" +
-                (focusCat.avgRating?.let { " ($it%)" } ?: "")
-            } else ""
             Surface(
               modifier = Modifier
                 .fillMaxWidth()
@@ -1936,15 +2066,76 @@ fun SettingsScreen(
                 .testTag("category_highlights_pill"),
               color = Color(0xFF101624)
             ) {
-              Text(
-                text = "$topText$focusText",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFCBD5E1),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-              )
+              FlowRow(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Text(
+                    text = "Top:",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFBBF24)
+                  )
+                  Box(
+                    modifier = Modifier
+                      .size(16.dp)
+                      .clip(CircleShape)
+                      .background(topCat.category.color),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Icon(
+                      imageVector = topCat.category.vectorIcon,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(10.dp)
+                    )
+                  }
+                  Text(
+                    text = "${topCat.category.name}${topCat.avgRating?.let { " ($it%)" } ?: ""}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCBD5E1)
+                  )
+                }
+                if (focusCat != null) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                  ) {
+                    Text(
+                      text = "• Focus:",
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = Color(0xFF38BDF8)
+                    )
+                    Box(
+                      modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(focusCat.category.color),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = focusCat.category.vectorIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp)
+                      )
+                    }
+                    Text(
+                      text = "${focusCat.category.name}${focusCat.avgRating?.let { " ($it%)" } ?: ""}",
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = Color(0xFFCBD5E1)
+                    )
+                  }
+                }
+              }
             }
           }
         }
@@ -2628,7 +2819,7 @@ fun SettingsScreen(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          if (filteredOverviewTasks.size > 5) {
+          if (filteredOverviewTasks.size > 6) {
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = Color(0xFF161B26),
@@ -2802,7 +2993,7 @@ fun SettingsScreen(
         } else {
           NestedScrollListBox(
             scrollState = overviewListScrollState,
-            maxHeight = 420.dp,
+            maxHeight = 600.dp,
             isExpanded = isOverviewBoxExpanded,
             scrimColor = Color(0xFF121620),
             modifier = Modifier.fillMaxWidth()
@@ -2962,21 +3153,25 @@ fun SettingsScreen(
                     )
 
                     Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = domainStyle.containerColor(false),
-                      border = BorderStroke(1.dp, domainStyle.borderColor(false))
+                      shape = CircleShape,
+                      color = domainStyle.containerColor(false)
                     ) {
                       Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                       ) {
-                        Text(text = domainStyle.icon, fontSize = 10.sp)
+                        Icon(
+                          imageVector = domainStyle.vectorIcon,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(11.dp)
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                           text = domainStyle.analyticsName,
                           fontSize = 10.5.sp,
                           fontWeight = FontWeight.SemiBold,
-                          color = domainStyle.textColor(false),
+                          color = Color.White,
                           maxLines = 1
                         )
                       }

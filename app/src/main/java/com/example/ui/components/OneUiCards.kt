@@ -326,7 +326,7 @@ fun TaskCompletionRatingBar(
                 isEditingRating = false
                 pendingPct = null
               },
-              shape = RoundedCornerShape(10.dp),
+              shape = CircleShape,
               color = Color.Transparent,
               border = BorderStroke(
                 width = if (isCurrent) 1.5.dp else 1.dp,
@@ -347,7 +347,9 @@ fun TaskCompletionRatingBar(
                   text = "$pct%",
                   fontSize = 11.sp,
                   fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = ratingPillTextColor(pct, isCurrent)
+                  color = ratingPillTextColor(pct, isCurrent),
+                  maxLines = 1,
+                  softWrap = false
                 )
               }
             }
@@ -406,7 +408,7 @@ fun TaskCompletionRatingBar(
                   pendingPct = pct
                 }
               },
-              shape = RoundedCornerShape(10.dp),
+              shape = CircleShape,
               color = Color.Transparent,
               border = BorderStroke(
                 width = if (isPending) 1.5.dp else 1.dp,
@@ -427,7 +429,9 @@ fun TaskCompletionRatingBar(
                   text = if (isPending) "Save ✓" else "$pct%",
                   fontSize = 11.sp,
                   fontWeight = if (isPending) FontWeight.ExtraBold else FontWeight.SemiBold,
-                  color = ratingPillTextColor(pct, isPending)
+                  color = ratingPillTextColor(pct, isPending),
+                  maxLines = 1,
+                  softWrap = false
                 )
               }
             }
@@ -1043,22 +1047,29 @@ fun DynamicTaskCard(
           ) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(CircleShape)
                 .background(domainStyle.containerColor(false))
-                .border(
-                  BorderStroke(1.dp, domainStyle.borderColor(false)),
-                  RoundedCornerShape(6.dp)
-                )
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
                 .testTag("dynamic_task_category_badge_${task.id}")
             ) {
-              Text(
-                text = "${domainStyle.icon} ${domainStyle.title}",
-                color = domainStyle.textColor(false),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(
+                  imageVector = domainStyle.vectorIcon,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(11.dp)
+                )
+                Text(
+                  text = domainStyle.title,
+                  color = Color.White,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1
+                )
+              }
             }
             Text(
               text = when {

@@ -2696,4 +2696,29 @@ class ExampleUnitTest {
     assertEquals(1, pausedDiff.size)
     assertEquals("Paused / Removed", pausedDiff.first().statusChange)
   }
+
+  @Test
+  fun testV22RoutineDomainPaletteVectorIconsAndSolidColors() {
+    val domains = com.example.ui.theme.RoutineDomainPalette.domains
+    assertEquals(14, domains.size)
+    domains.forEach { domain ->
+      org.junit.Assert.assertTrue("Domain ${domain.id} should have empty legacy emoji icon", domain.icon.isEmpty())
+      org.junit.Assert.assertNotNull("Domain ${domain.id} must have a vectorIcon", domain.vectorIcon)
+      assertEquals(domain.accentColor, domain.containerColor(false))
+      assertEquals(domain.accentColor, domain.containerColor(true))
+      assertEquals(androidx.compose.ui.graphics.Color.White, domain.textColor(false))
+      assertEquals(androidx.compose.ui.graphics.Color.White, domain.textColor(true))
+      assertEquals(androidx.compose.ui.graphics.Color.Transparent, domain.borderColor(false))
+      assertEquals(androidx.compose.ui.graphics.Color.White, domain.borderColor(true))
+    }
+
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF0097A7), com.example.ui.theme.RoutineDomainPalette.forId("general").accentColor)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF856A5E), com.example.ui.theme.RoutineDomainPalette.forId("break").accentColor)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF5B35B2), com.example.ui.theme.RoutineDomainPalette.forId("studying").accentColor)
+    assertEquals(com.example.ui.theme.StudyingGlassesIcon, com.example.ui.theme.RoutineDomainPalette.forId("studying").vectorIcon)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF9026A8), com.example.ui.theme.RoutineDomainPalette.forId("work").accentColor)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF2285DA), com.example.ui.theme.RoutineDomainPalette.forId("sleep").accentColor)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF8B5CF6), com.example.ui.theme.RoutineDomainPalette.anchorElastic.accentColor)
+    assertEquals(androidx.compose.ui.graphics.Color(0xFF3B82F6), com.example.ui.theme.RoutineDomainPalette.anchorStandard.accentColor)
+  }
 }

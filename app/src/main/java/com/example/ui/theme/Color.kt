@@ -1,9 +1,31 @@
 package com.example.ui.theme
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Anchor
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
 import com.example.model.RoutineTask
 import com.example.model.TaskType
 import com.example.model.WorkloadTier
@@ -115,23 +137,77 @@ val PurpleAccent = Color(0xFFA855F7)
 val CyanAccent = Color(0xFF06B6D4)
 val BlueAccent = Color(0xFF3B82F6)
 
+val StudyingGlassesIcon: ImageVector by lazy {
+  ImageVector.Builder(
+    name = "StudyingGlasses",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+  ).apply {
+    // Left lens frame (rounded bottom D-shape)
+    path(
+      stroke = SolidColor(Color.White),
+      strokeLineWidth = 2.0f,
+      strokeLineCap = StrokeCap.Round,
+      strokeLineJoin = StrokeJoin.Round
+    ) {
+      moveTo(3.0f, 13.0f)
+      lineTo(10.0f, 13.0f)
+      lineTo(10.0f, 15.2f)
+      curveTo(10.0f, 17.5f, 8.4f, 19.0f, 6.5f, 19.0f)
+      curveTo(4.6f, 19.0f, 3.0f, 17.5f, 3.0f, 15.2f)
+      close()
+    }
+    // Right lens frame (rounded bottom D-shape)
+    path(
+      stroke = SolidColor(Color.White),
+      strokeLineWidth = 2.0f,
+      strokeLineCap = StrokeCap.Round,
+      strokeLineJoin = StrokeJoin.Round
+    ) {
+      moveTo(14.0f, 13.0f)
+      lineTo(21.0f, 13.0f)
+      lineTo(21.0f, 15.2f)
+      curveTo(21.0f, 17.5f, 19.4f, 19.0f, 17.5f, 19.0f)
+      curveTo(15.6f, 19.0f, 14.0f, 17.5f, 14.0f, 15.2f)
+      close()
+    }
+    // Bridge & temple arms
+    path(
+      stroke = SolidColor(Color.White),
+      strokeLineWidth = 2.0f,
+      strokeLineCap = StrokeCap.Round,
+      strokeLineJoin = StrokeJoin.Round
+    ) {
+      moveTo(10.0f, 13.8f)
+      curveTo(11.0f, 12.7f, 13.0f, 12.7f, 14.0f, 13.8f)
+      moveTo(3.0f, 13.5f)
+      lineTo(5.6f, 6.2f)
+      curveTo(6.0f, 5.2f, 6.8f, 5.0f, 7.6f, 5.5f)
+      moveTo(21.0f, 13.5f)
+      lineTo(18.4f, 6.2f)
+      curveTo(18.0f, 5.2f, 17.2f, 5.0f, 16.4f, 5.5f)
+    }
+  }.build()
+}
+
 @Immutable
 data class DomainStyle(
   val id: String,
-  val icon: String,
+  val icon: String = "",
   val title: String,
   val analyticsName: String,
   val defaultTaskName: String,
-  val accentColor: Color
+  val accentColor: Color,
+  val vectorIcon: ImageVector = Icons.Filled.Bolt
 ) {
-  fun containerColor(selected: Boolean = false): Color =
-    lerp(Color(0xFF0B0E14), accentColor, if (selected) 0.38f else 0.24f)
+  fun containerColor(selected: Boolean = false): Color = accentColor
 
   fun borderColor(selected: Boolean = false): Color =
-    accentColor.copy(alpha = if (selected) 0.95f else 0.55f)
+    if (selected) Color.White else Color.Transparent
 
-  fun textColor(selected: Boolean = false): Color =
-    lerp(accentColor, Color.White, if (selected) 0.50f else 0.36f)
+  fun textColor(selected: Boolean = false): Color = Color.White
 }
 
 fun ratingScaleAccentColor(pct: Int): Color = when {
@@ -162,24 +238,24 @@ fun ratingPillTextColor(pct: Int, highlighted: Boolean): Color =
 
 object RoutineDomainPalette {
   val domains: List<DomainStyle> = listOf(
-    DomainStyle("general", "⚡", "General", "General", "Routine Task", Color(0xFF06B6D4)),
-    DomainStyle("break", "☕", "Break", "Rest & Break", "Coffee Break", Color(0xFFF97316)),
-    DomainStyle("commuting", "🚗", "Commuting", "Commute & Transit", "Commute & Travel", Color(0xFF64748B)),
-    DomainStyle("eating", "🍴", "Eating", "Nutrition & Meals", "Meal & Nutrition", Color(0xFFF59E0B)),
-    DomainStyle("family", "🏠", "Home & Family", "Home & Family", "Family & Home Care", Color(0xFFEC4899)),
-    DomainStyle("internet", "🖥️", "Internet", "Web & Research", "Web & Research", Color(0xFF8B5CF6)),
-    DomainStyle("goals", "🎯", "Personal Goals", "Personal Goals", "Personal Goal Sprint", Color(0xFFA855F7)),
-    DomainStyle("reading", "📖", "Reading", "Deep Reading", "Deep Reading", Color(0xFF14B8A6)),
-    DomainStyle("relationship", "❤️", "Relationship", "Relationships", "Quality Connection", Color(0xFFF43F5E)),
-    DomainStyle("sleep", "☁️", "Sleep", "Sleep Recovery", "Power Nap", Color(0xFF6366F1)),
-    DomainStyle("studying", "👓", "Studying", "Deep Study", "Focused Study", Color(0xFF0EA5E9)),
-    DomainStyle("training", "🏃", "Training", "Fitness & Health", "Workout & Training", Color(0xFF10B981)),
-    DomainStyle("tv", "📺", "TV", "Leisure & Media", "Screen & Entertainment", Color(0xFF6B7280)),
-    DomainStyle("work", "💼", "Work", "Productive Work", "Productive Work Sprint", Color(0xFF3B82F6))
+    DomainStyle("general", "", "General", "General", "Routine Task", Color(0xFF0097A7), Icons.Filled.Bolt),
+    DomainStyle("break", "", "Break", "Rest & Break", "Coffee Break", Color(0xFF856A5E), Icons.Filled.LocalCafe),
+    DomainStyle("commuting", "", "Commuting", "Commute & Transit", "Commute & Travel", Color(0xFFF58703), Icons.Filled.DirectionsCar),
+    DomainStyle("eating", "", "Eating", "Nutrition & Meals", "Meal & Nutrition", Color(0xFFDF6503), Icons.Filled.Restaurant),
+    DomainStyle("family", "", "Home & Family", "Home & Family", "Family & Home Care", Color(0xFFA7AE2E), Icons.Filled.Home),
+    DomainStyle("internet", "", "Internet", "Web & Research", "Web & Research", Color(0xFFF48A03), Icons.Filled.DesktopWindows),
+    DomainStyle("goals", "", "Personal Goals", "Personal Goals", "Personal Goal Sprint", Color(0xFF633BAC), Icons.Filled.TrackChanges),
+    DomainStyle("reading", "", "Reading", "Deep Reading", "Deep Reading", Color(0xFF0B8179), Icons.Filled.Book),
+    DomainStyle("relationship", "", "Relationship", "Relationships", "Quality Connection", Color(0xFFEA4337), Icons.Filled.Favorite),
+    DomainStyle("sleep", "", "Sleep", "Sleep Recovery", "Power Nap", Color(0xFF2285DA), Icons.Filled.Cloud),
+    DomainStyle("studying", "", "Studying", "Deep Study", "Focused Study", Color(0xFF5B35B2), StudyingGlassesIcon),
+    DomainStyle("training", "", "Training", "Fitness & Health", "Workout & Training", Color(0xFF42994B), Icons.AutoMirrored.Filled.DirectionsRun),
+    DomainStyle("tv", "", "TV", "Leisure & Media", "Screen & Entertainment", Color(0xFFF48802), Icons.Filled.LiveTv),
+    DomainStyle("work", "", "Work", "Productive Work", "Productive Work Sprint", Color(0xFF9026A8), Icons.Filled.Work)
   )
 
-  val anchorElastic = DomainStyle("anchor_elastic", "🛡️", "Elastic Buffer", "Elastic Buffer", "Break", Color(0xFF8B5CF6))
-  val anchorStandard = DomainStyle("anchor_standard", "⚓", "Anchor Pillar", "Anchor Pillar", "Anchor", Color(0xFF3B82F6))
+  val anchorElastic = DomainStyle("anchor_elastic", "", "Elastic Buffer", "Elastic Buffer", "Break", Color(0xFF8B5CF6), Icons.Filled.Shield)
+  val anchorStandard = DomainStyle("anchor_standard", "", "Anchor Pillar", "Anchor Pillar", "Anchor", Color(0xFF3B82F6), Icons.Filled.Anchor)
 
   private val byId: Map<String, DomainStyle> = (domains + anchorElastic + anchorStandard).associateBy { it.id }
 

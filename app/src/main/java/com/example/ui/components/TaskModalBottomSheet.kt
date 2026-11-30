@@ -116,6 +116,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -171,7 +172,8 @@ data class RoutineCategory(
   val icon: String,
   val title: String,
   val defaultName: String,
-  val accentColor: Color = RoutineDomainPalette.forId(id).accentColor
+  val accentColor: Color = RoutineDomainPalette.forId(id).accentColor,
+  val vectorIcon: ImageVector = RoutineDomainPalette.forId(id).vectorIcon
 )
 
 val ROUTINE_CATEGORIES = RoutineDomainPalette.domains.map { domain ->
@@ -180,7 +182,8 @@ val ROUTINE_CATEGORIES = RoutineDomainPalette.domains.map { domain ->
     icon = domain.icon,
     title = domain.title,
     defaultName = domain.defaultTaskName,
-    accentColor = domain.accentColor
+    accentColor = domain.accentColor,
+    vectorIcon = domain.vectorIcon
   )
 }
 
@@ -1151,7 +1154,7 @@ fun TaskModalBottomSheet(
       val isZeroReminder = calculatedDuration == 0
       val calculatedStart = startHour * 60 + startMinute
       val finalStart = if (isEditing && !hasUserEditedStartTime) birthStartMinute else calculatedStart
-      val actualTitle = title.ifBlank { "${selectedCategory.icon} ${selectedCategory.defaultName}" }
+      val actualTitle = title.ifBlank { selectedCategory.defaultName }
 
       val clampedBuffer = if (isZeroReminder) 0 else interTaskBufferMinutes.coerceIn(0, 30)
       val clampedFlex = if (isZeroReminder) 0 else customFlexibilityMinutes.coerceIn(0, 30)
@@ -1614,33 +1617,36 @@ fun TaskModalBottomSheet(
             // Interactive Category Pill Dropdown
             val domainStyle = RoutineDomainPalette.forId(selectedCategory.id)
             Surface(
+              shape = CircleShape,
+              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+              color = domainStyle.containerColor(selected = false),
               modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .border(
-                  BorderStroke(1.2.dp, domainStyle.borderColor(selected = true)),
-                  RoundedCornerShape(20.dp)
-                )
+                .clip(CircleShape)
                 .clickable { showCategoryGridModal = true }
-                .testTag("category_selector_card"),
-              color = domainStyle.containerColor(selected = false)
+                .testTag("category_selector_card")
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Text(text = selectedCategory.icon, fontSize = 13.sp)
+                Icon(
+                  imageVector = domainStyle.vectorIcon,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(13.dp)
+                )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                   text = selectedCategory.title,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold,
-                  color = domainStyle.textColor(selected = true)
+                  color = Color.White
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                   imageVector = Icons.Default.KeyboardArrowDown,
                   contentDescription = null,
-                  tint = domainStyle.textColor(selected = true),
+                  tint = Color.White,
                   modifier = Modifier.size(14.dp)
                 )
               }
@@ -2664,35 +2670,35 @@ fun TaskModalBottomSheet(
                 val isSelected = selectedCategory.id == cat.id
                 val domainStyle = RoutineDomainPalette.forId(cat.id)
                 Surface(
+                  shape = CircleShape,
+                  border = if (isSelected) BorderStroke(2.dp, Color.White) else BorderStroke(0.dp, Color.Transparent),
+                  color = domainStyle.containerColor(selected = isSelected),
                   modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(
-                      BorderStroke(
-                        if (isSelected) 1.5.dp else 1.dp,
-                        domainStyle.borderColor(selected = isSelected)
-                      ),
-                      RoundedCornerShape(14.dp)
-                    )
+                    .clip(CircleShape)
                     .clickable {
                       selectedCategory = cat
                       showCategoryGridModal = false
-                    },
-                  color = domainStyle.containerColor(selected = isSelected)
+                    }
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Text(text = cat.icon, fontSize = 17.sp)
+                    Icon(
+                      imageVector = cat.vectorIcon,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                       text = cat.title,
-                      color = domainStyle.textColor(selected = isSelected),
-                      fontSize = 11.5.sp,
-                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                      color = Color.White,
+                      fontSize = 11.sp,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                       maxLines = 2,
-                      lineHeight = 14.sp
+                      lineHeight = 13.sp
                     )
                   }
                 }

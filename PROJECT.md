@@ -1,6 +1,6 @@
 # CHRONOS ENGINE: COMPREHENSIVE ARCHITECTURAL CONTEXT MAP & BLUEPRINT
 
-**Version:** 2.1 (`versionCode = 11`)  
+**Version:** 2.2 (`versionCode = 12`)  
 **Platform Target:** Android 7.0+ (API Level 24–36)  
 **Core Language:** Kotlin 2.2.10 (AGP 9.1.1, JVM Toolchain 11/21)  
 **UI Toolkit:** Jetpack Compose (BOM 2024.09.00, Material Design 3 v1.4.0, Samsung One UI 8.5 Ergonomics)  
@@ -75,18 +75,18 @@
 |    │                             & Park Shelf, Sacred Gold Fri, 7d)    |
 |    ├── AutomationCenterScreen.kt(3-state Backup Vault + diff summary + |
 |    │                             confirm dialogs -> DND -> Battery)    |
-|    ├── SettingsScreen.kt        (24h/Historical Donut, 2x2 Pro Grid,   |
-|    │                             3-Month Trajectory, NestedScrollBox)  |
+|    ├── SettingsScreen.kt        (Flat-Capped Icon Donut, 2x2 Pro Grid,    |
+|    │                             3-Month Trajectory, 460/600dp ScrollBox)|
 |    ├── ConsoleTerminalScreen.kt (540dp Studio, v2.1 Key=Value grammar, |
 |    │                             Quick-Insert Chips lazy row)          |
 |    └── TrashBinScreen.kt        (Soft-delete bin & 30-day purge)       |
 |                                                                        |
 |  Sheets & Components:                                                  |
-|    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 DomainPalette cats)|
+|    ├── TaskModalBottomSheet.kt  (Unified Studio, 14 Vector Domain Pills|
 |    ├── AnchorEditBottomSheet.kt (Circadian fine-tuner, 0m Anchor mode) |
 |    ├── RatingCatchUpBottomSheet.kt (7d All/Unrated snapshot catch-up)  |
 |    ├── ChronosArchitectureGuideSheet.kt (VOL. XVII v2.1 Dispatches)    |
-|    └── OneUiCards.kt            (5-type card gradients, 24h/7d rating) |
+|    └── OneUiCards.kt            (5-type gradients, CircleShape pills)  |
 +-----------------------------------+------------------------------------+
                                     |
                                     v
@@ -133,8 +133,8 @@
 - **Key Specifications:** Contains `!chronos.apk` to ensure the release APK at the root directory is tracked for direct one-tap installation and raw CDN distribution.
 
 #### `/chronos.apk`
-- **Purpose:** Compiled R8-minified v2.1 release APK placed directly at the repository root (`versionCode = 11`, `versionName = "2.1"`).
-- **Key Specifications:** Distributed via GitHub Releases (`releases/latest/download/chronos.apk`) and raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
+- **Purpose:** Compiled R8-minified v2.2 release APK placed directly at the repository root (`versionCode = 12`, `versionName = "2.2"`).
+- **Key Specifications:** Distributed via GitHub Releases (`https://github.com/ibrahim-khalilullah-dev/Chronos/releases/latest/download/chronos.apk`) and raw GitHub CDN (`https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk`), exempted from gitignore (`!chronos.apk`), signed with APK Signature Schemes v1/v2/v3.
 
 #### `/build.gradle.kts`
 - **Purpose:** Top-level project Gradle build script.
@@ -166,7 +166,7 @@
 - **Purpose:** Shell script utilizing ImageMagick `convert` to produce multi-density squircle and round launcher icons (`mdpi` to `xxxhdpi`).
 
 #### `/README.md`
-- **Purpose:** Public-facing comprehensive project documentation, v2.1 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
+- **Purpose:** Public-facing comprehensive project documentation, v2.2 feature manual, safe in-place install guide, SHA-256 verification digest, and APK download portal (`ibrahim-khalilullah-dev/Chronos`).
 
 #### `/PROJECT.md` (This File)
 - **Purpose:** Authoritative AI context map, architectural specification, and engineering blueprint.
@@ -183,7 +183,7 @@
   - `compileSdk`: 36 (minor API level 1)
   - `minSdk`: 24 (Android 7.0)
   - `targetSdk`: 36 (Android 16 Ready)
-  - `versionCode`: 11 / `versionName`: `"2.1"`
+  - `versionCode`: 12 / `versionName`: `"2.2"`
   - `buildFeatures`: `compose = true`, `buildConfig = true`
   - `signingConfigs`: Conditionally loads optional `.env` / environment release keystore (`CHRONOS_RELEASE_*` / `KEYSTORE_PATH`) when present, cleanly falling back to `debugConfig` (`${rootDir}/debug.keystore`), with `enableV1Signing = true`, `enableV2Signing = true`, and `enableV3Signing = true` explicitly enabled.
   - `buildTypes.release`: Enables `isDebuggable = false`, `isMinifyEnabled = true`, and `isShrinkResources = true`.
@@ -303,29 +303,29 @@
 
 #### `OneUiCards.kt` (`ui/components/`)
 - **Purpose:** Samsung One UI 8.5 AMOLED timeline cards (`AnchorTaskCard`, `DynamicTaskCard`, `OverflowPoolContainer`, `OverflowTaskRow`).
-- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), midnight `24:00` (`end < 1440`) wrap-aware completion evaluation, and glitch-free drag animations.
+- **Key Features:** Displays live `⚡ ${birthDur}m→${durationMinutes}m` auto-flex badges and `↪ ${birthStart}` relocation markers, solid saturated `CircleShape` vector domain pills (`dynamic_task_category_badge_*`), full `CircleShape` completion rating pills (`rate_pill_*`), Source Ghost shadow styling (`alpha = 0.28f` + dashed `CyanAccent` border), midnight `24:00` (`end < 1440`) wrap-aware completion evaluation, and glitch-free drag animations.
 
 #### `TaskModalBottomSheet.kt` & `AnchorEditBottomSheet.kt` (`ui/components/`)
 - **Purpose:** Unified Obsidian Studio sheets for creating and editing Single Dynamic Tasks, Fluid Twin pairs, and all 7 Circadian Anchors (including Slot 3 Friday Jumu'ah Dual Mode).
-- **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
+- **Key Features:** Always-on `0%–100%` per-task voice volume sliders whenever `isVoiceEnabled == true`, strict `USAGE_ALARM`/`STREAM_ALARM` TTS previews via `applicationContext`, solid saturated `CircleShape` vector domain selector & `"Select Routine Domain"` 2-column grid (no emoji category prefixes in default titles), `"⚡ Auto-flexed to Xm today (Birth duration: Ym preserved)"` hint, `"Born: <time>"` marker, and `0–25m` Auto DND Delay across every mode.
 
 #### `ChronosArchitectureGuideSheet.kt` (`ui/components/`)
 - **Purpose:** `"THE CHRONOS GAZETTE"` VOL. XVII (`v2.1`) in-app newspaper broadsheet displaying live anchor status and architectural dispatches.
 
 #### `RatingCatchUpBottomSheet.kt` (`ui/components/`)
-- **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with `All`/`Unrated` filter chips and embedded `TaskCompletionRatingBar` (`resolveRatingWindowState`).
+- **Purpose:** One UI 8.5 Obsidian `ModalBottomSheet` (`rating_catch_up_sheet`) presenting rolling 7-day completed task occurrences grouped by date with solid saturated `CircleShape` vector domain badges, `All`/`Unrated` filter chips, and embedded `TaskCompletionRatingBar` (`resolveRatingWindowState`).
 
 #### `TimelineScreen.kt` (`ui/screens/`)
 - **Purpose:** Primary circadian timeline screen featuring the pinned top-right frosted obsidian glass countdown capsule above a subtle `48.dp` vertical fade scrim (`OneUiHeader`), Sacred Warm Gold `Fri` day pill highlight, Play-safe SAF `"Select Backup Folder"` `HomeOnboardingCard`, `⭐ 7d Ratings` catch-up pill, 3-button staged confirmation bar with automatic baseline auto-dismiss, Direct Swap center 40% card hover target, Top Drag-to-Hold drop zone + Holding Tray + Parked Commit Guard dialog, corner stopwatch net free-gap pills, and outer-container `PointerEventPass.Initial` drag scheduling.
 
 #### `SettingsScreen.kt` (`ui/screens/`)
-- **Features:** Interactive 24-Hour & Historical Category Donut Dial (`Canvas` with `2f` gaps & `inspected_category_card`), bounded `NestedScrollListBox` containers (`310.dp` Category Progress + `420.dp` Routine Tasks Overview with `14.dp` fade scrims, `3.dp` cyan scrollbar, and Expand/Collapse toggles), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine**, and in-place floating `pending_edits_header_controls`.
+- **Features:** Interactive 24-Hour & Historical Flat-Capped (`StrokeCap.Butt`) Category Donut Dial (`276.dp` `Canvas` with radial slice gaps, centered `19.dp` white `ImageVector` icons, `2.dp` white selection highlight arcs, and `inspected_category_card`), bounded `NestedScrollListBox` containers (`460.dp` Category Progress with `> 5` expand toggle + `600.dp` Routine Tasks Overview with `> 6` expand toggle, `14.dp` fade scrims, and `3.dp` cyan scrollbar), 2×2 Pro Metrics Grid (`FOCUS SCORE`, `LOGGED TIME`, `RATED SESSIONS`, `CONSISTENCY`), `3-MONTH TRAJECTORY` strip, Category Highlights pill, `⭐ 7d Ratings` catch-up pill, collapsible **Voice Persona Studio**, **3-Mode Task Pause & Vacation Engine**, and in-place floating `pending_edits_header_controls`.
 
 #### `ConsoleTerminalScreen.kt`, `AutomationCenterScreen.kt`, `TrashBinScreen.kt` (`ui/screens/`)
 - **Features:** Power-user 540dp Obsidian CLI console with metrics, collapsible error accordion, horizontal `Quick-Insert Chips` `LazyRow` (`terminal_quick_insert_row`), `v2.1` `Key=Value` grammar guide, ghost autocomplete & lossless backup; 3-state Storage Backup Vault in Automation Center (`Restore from Storage`, `Backup to Storage`, `Update Storage`, `Restore & Replace`, `BackupDiffSummary` card, confirmation dialogs staying on Automation tab); 30-day soft-delete Trash Bin.
 
 #### `Color.kt`, `Theme.kt`, `Type.kt` (`ui/theme/`)
-- **Purpose:** Centralized Material Design 3 and Samsung One UI 8.5 theme definition with AMOLED Obsidian palette (`#0B0E14`).
+- **Purpose:** Centralized Material Design 3 and Samsung One UI 8.5 theme definition with AMOLED Obsidian palette (`#0B0E14`) and `RoutineDomainPalette` (`14` fixed solid saturated `CircleShape` domain styles + `2` anchor styles powered by crisp white `ImageVector` glyphs including custom `StudyingGlassesIcon`).
 
 ---
 

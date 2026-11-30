@@ -498,19 +498,29 @@ fun RatingCatchUpBottomSheet(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    Box(
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(domainStyle.containerColor(false))
-                        .border(BorderStroke(1.dp, domainStyle.borderColor(false)), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                    Surface(
+                      shape = CircleShape,
+                      color = domainStyle.containerColor(false)
                     ) {
-                      Text(
-                        text = "${domainStyle.icon} ${domainStyle.title}",
-                        color = domainStyle.textColor(false),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                      )
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                      ) {
+                        Icon(
+                          imageVector = domainStyle.vectorIcon,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                          text = domainStyle.title,
+                          color = Color.White,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          maxLines = 1
+                        )
+                      }
                     }
                   }
 

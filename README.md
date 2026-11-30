@@ -6,10 +6,10 @@
 
 <div align="center">
   <br/>
-  <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v1.9 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+  <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk" download="chronos.apk">
+    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.2 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v1.9 (<code>versionCode = 9</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v2.2 (<code>versionCode = 12</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -19,11 +19,11 @@
 
 ---
 
-## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.8 In-Place)
+## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 In-Place)
 
-Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.8` installs directly in-place** without uninstalling or losing local routines.
+Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9` or `v2.1` installs directly in-place** without uninstalling or losing local routines.
 
-1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine/main/chronos.apk).
+1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk).
 2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
 3. **Tap `Install anyway` on Play Protect:** When Play Protect shows `"Play Protect hasn't seen an app from this developer before"`, tap **`Install anyway`** directly above the blue `Got it` button (**do NOT tap `Got it`**, as `Got it` cancels the installation).
 
@@ -31,9 +31,9 @@ Chronos is a 100% offline, self-signed APK distributed outside the Google Play S
 ```bash
 sha256sum chronos.apk
 ```
-Verify that the printed digest matches the `v1.9` SHA-256 checksum below before installing:
+Verify that the printed digest matches the `v2.2` SHA-256 checksum below before installing:
 ```text
-PENDING_SHA256
+346b673c6c0c57a40acfcc7aad901e5b3e26527ea104aee4919aa9743730417b
 ```
 
 ---
@@ -204,6 +204,14 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ---
 
+### 18. v2.2 Vector Domain Pills, Flat-Capped Icon Donut & Expanded Engine Viewports 🎨
+- **14 Solid Saturated Vector-Icon Domain Pills:** All 14 fixed Chronos categories (`General`, `Break`, `Commuting`, `Eating`, `Home & Family`, `Internet`, `Personal Goals`, `Reading`, `Relationship`, `Sleep`, `Studying` with custom eyeglasses `ImageVector`, `Training`, `TV`, `Work`) plus Anchor styles render as full-capsule (`CircleShape`) saturated pills with crisp white `ImageVector` glyphs and pure white typography across the `"Select Routine Domain"` 2-column picker, Timeline `DynamicTaskCard` badges, Engine lists, and 7-day Catch-Up sheets—without emoji prefixes in newly created default titles while preserving user-saved custom titles.
+- **Flat-Capped Vector-Icon Analytics Donut Chart:** The Engine 24-Hour & Historical Category Donut (`276.dp` `Canvas` in a `290.dp` container) renders thick `42.dp` `StrokeCap.Butt` slices separated by clean radial dividers, `2.dp` white inner/outer selection arcs, and centered `19.dp` white category vector icons directly inside each slice (`drawSweep >= 18°`).
+- **Expanded Engine Overview & Category Progress Viewports:** Increased `Routine Tasks Overview` (`420.dp` → `600.dp`, expand toggle `> 6` tasks) and `Category Progress` (`310.dp` → `460.dp`, expand toggle `> 5` categories) bounded `NestedScrollListBox` heights while retaining `14.dp` fade scrims and `3.dp` cyan scrollbars.
+- **Full-Capsule `CircleShape` Focus Rating & Category Badges:** Updated `TaskCompletionRatingBar` (`0%`–`100%`) and `DynamicTaskCard` domain badges to smooth `CircleShape` pills with single-line non-wrapping labels.
+
+---
+
 ## 🛠️ Technology Stack
 
 | Layer | Technology | Rationale & Responsibility |
@@ -232,15 +240,15 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ```bash
 # Clone the repository
-git clone https://github.com/ibrahim-khalilullah-dev/Chronos-Routine-Engine.git
-cd Chronos-Routine-Engine
+git clone https://github.com/ibrahim-khalilullah-dev/Chronos.git
+cd Chronos
 
 # Run comprehensive Robolectric unit tests
 gradle :app:testDebugUnitTest
 
 # Assemble R8-minified production release APK and synchronize root APK
 gradle :app:assembleRelease && cp app/build/outputs/apk/release/app-release.apk chronos.apk
-git add chronos.apk README.md && git commit -m "release: v1.9 chronos.apk and documentation" && git push
+git add chronos.apk README.md && git commit -m "release: v2.2 chronos.apk and documentation" && git push
 ```
 
 The compiled release APK will be generated and synchronized at:
@@ -253,7 +261,7 @@ app/build/outputs/apk/release/app-release.apk
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v1.9 (`versionCode = 9`, R8 minified & resource-shrunk)
+- **App Release Version:** v2.2 (`versionCode = 12`, R8 minified & resource-shrunk)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)

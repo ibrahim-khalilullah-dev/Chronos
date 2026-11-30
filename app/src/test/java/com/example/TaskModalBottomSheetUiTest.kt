@@ -1279,7 +1279,8 @@ class TaskModalBottomSheetUiTest {
 
     composeTestRule.onNodeWithTag("overview_type_paused").assertDoesNotExist()
     // Anchors and the resumed task are visible again because filter auto-reset to "all"
-    composeTestRule.onNodeWithTag("routine_tasks_overview_card").performScrollTo()
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("overview_task_row_anchor_slot_1").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("overview_task_row_ov_pause_reset").performScrollTo().assertIsDisplayed()
   }
@@ -1760,13 +1761,13 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // Overview box (>5 tasks) exposes toggle_overview_box_expand
+    // Overview box (>6 tasks) exposes toggle_overview_box_expand
     composeTestRule.onNodeWithTag("toggle_overview_box_expand").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("toggle_overview_box_expand").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Collapse").assertIsDisplayed()
 
-    // Switch to PROGRESS_BARS (>4 categories) -> shows toggle_category_box_expand & Free Inter-Task Buffer in DAY mode
+    // Switch to PROGRESS_BARS (>5 categories) -> shows toggle_category_box_expand & Free Inter-Task Buffer in DAY mode
     composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("toggle_category_box_expand").performScrollTo().assertIsDisplayed()
@@ -1806,6 +1807,102 @@ class TaskModalBottomSheetUiTest {
       .assertIsDisplayed()
       .assert(hasText("Deep Focus | 45", substring = true))
       .assert(hasText("Haptic=N", substring = true))
+  }
+
+  @Test
+  fun `category selector dialog picks vector domain and saves default title without emoji`() {
+    var savedTask: RoutineTask? = null
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        TaskModalBottomSheet(
+          initialTask = null,
+          onDismiss = {},
+          onSaveTask = { savedTask = it },
+          onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+          onSaveSlot5 = { _, _, _, _, _ -> }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("category_selector_card").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Select Routine Domain").assertIsDisplayed()
+    composeTestRule.onNodeWithText("14 FIXED CHRONOS DOMAINS").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Studying").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("save_task_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("studying", savedTask?.category)
+    assertEquals("Focused Study", savedTask?.title)
+  }
+
+  @Test
+  fun `dynamic card renders vector category badge without emoji and full pill rating buttons`() {
+    val completedTask = RoutineTask(
+      id = "v22_card_1",
+      title = "Deep Focus Session",
+      type = TaskType.DYNAMIC,
+      startTimeMinute = 480,
+      durationMinutes = 60,
+      category = "studying",
+      selectedDays = RoutineDay.allDays()
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.components.DynamicTaskCard(
+          task = completedTask,
+          currentMinute = 700,
+          isToday = true,
+          onEditClick = {}
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("dynamic_task_category_badge_v22_card_1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Studying").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rate_pill_v22_card_1_0").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rate_pill_v22_card_1_100").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Save ✓").assertIsDisplayed()
+  }
+
+  @Test
+  fun `settingsScreen respects updated 6-task and 5-category expand thresholds and renders donut canvas`() {
+    val tasks6 = (0 until 6).map { idx ->
+      RoutineTask(
+        id = "thresh_t_$idx",
+        title = "Task $idx",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 420 + idx * 60,
+        durationMinutes = 30,
+        category = listOf("work", "studying", "training", "reading", "goals", "work")[idx],
+        selectedDays = RoutineDay.allDays()
+      )
+    }
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          scheduledTasks = tasks6,
+          anchors = emptyList(),
+          dynamicTasks = tasks6
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("circular_donut_canvas").assertIsDisplayed()
+    // Exactly 6 tasks & 5 categories -> neither expand toggle is shown under v2.2 thresholds (>6 and >5)
+    composeTestRule.onNodeWithTag("toggle_overview_box_expand").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("toggle_category_box_expand").assertDoesNotExist()
   }
 }
 
