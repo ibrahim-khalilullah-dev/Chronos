@@ -470,6 +470,8 @@ class TaskModalBottomSheetUiTest {
           onStopAutomation = {},
           onRefreshDndPermission = {},
           anchors = anchors,
+          hasCompactCandidate = true,
+          hasPerformedInitialAutoScroll = true,
           onCompactAndRescueSchedule = { onNoChanges ->
             compactInvokedCount++
             onNoChanges()
@@ -478,8 +480,12 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    // Compact button visible in 24-Hour Cycle Map header -> clicking invokes callback and shows optimal toast
+    // Compact button visible when hasCompactCandidate=true -> clicking opens confirmation dialog
     composeTestRule.onNodeWithTag("compact_schedule_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("compact_confirm_dialog").assertIsDisplayed()
+    assertEquals(0, compactInvokedCount)
+    composeTestRule.onNodeWithTag("compact_confirm_apply_button").assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
     assertEquals(1, compactInvokedCount)
     composeTestRule.onNodeWithTag("optimal_schedule_toast").assertIsDisplayed()
@@ -1292,7 +1298,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `console terminal collapses v2_5 grammar by default and numbers only task lines in gutter`() {
+  fun `console terminal collapses v2_6 grammar by default and numbers only task lines in gutter`() {
     composeTestRule.setContent {
       MaterialTheme {
         com.example.ui.screens.ConsoleTerminalScreen(
@@ -1303,7 +1309,7 @@ class TaskModalBottomSheetUiTest {
     }
 
     // Default collapsed
-    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2.5)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2.6)").assertIsDisplayed()
     composeTestRule.onNodeWithText("1. 0m REMINDER:", substring = true).assertDoesNotExist()
 
     // Toggle open
@@ -1313,11 +1319,11 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithText("2. TIMED TASK:", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("3. SPLIT:", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("4. ANCHOR:", substring = true).assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("Formats:", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("Prefixes:", substring = true)).onFirst().assertIsDisplayed()
 
     // Task-only gutter: comment + blank + 2 tasks -> renders task indices "1" and "2", not "3" or "4"
     composeTestRule.onNodeWithTag("console_text_input").performScrollTo().performTextReplacement(
-      "# Header comment\n\nMorning Deep Work | Work | 8:00 AM | 45\nVitamins | Eating | 9:00 AM | 0"
+      "# Header comment\n\nWork | Morning Deep Work | 8:00 AM | 45\nEating | Vitamins | 9:00 AM | 0"
     )
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("console_gutter_task_1").performScrollTo().assertIsDisplayed()
@@ -1799,7 +1805,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `consoleTerminalScreen quick insert chips show 4 form-aligned templates with Anchor dropdown and append snippets`() {
+  fun `consoleTerminalScreen quick insert chips show 4 form-aligned templates with Anchor dropdown and insert field-label snippets`() {
     composeTestRule.setContent {
       MaterialTheme {
         com.example.ui.screens.ConsoleTerminalScreen(
@@ -1826,18 +1832,19 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.onNodeWithTag("quick_insert_anchor").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("quick_insert_anchor_regular").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_insert_anchor_sleep").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_slot3").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_insert_anchor_break").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_insert_anchor_friday").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_insert_anchor_break").performClick()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_sleep").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_slot3").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("console_text_input")
       .performScrollTo()
       .assertIsDisplayed()
-      .assert(hasText("Deep Focus | Work | 9:00 AM | 45", substring = true))
-      .assert(hasText("S | Work | 2 | Focus Part 1", substring = true))
-      .assert(hasText("A | 5 | Break", substring = true))
+      .assert(hasText("[Priority] | [Category] | Title | Start Time | Duration", substring = true))
+      .assert(hasText("[Priority] | Split | [Category] | Total Duration | S1 Title | S1 Start Time | S1 Duration | [S1 Safety]", substring = true))
+      .assert(hasText("Anchor | 3 | Title | Start Time | Duration", substring = true))
+      .assert(hasText("Anchor | 3 | Friday | Title | Start Time | Duration", substring = true))
   }
 
   @Test
@@ -2131,6 +2138,163 @@ class TaskModalBottomSheetUiTest {
     showAnchorSheet = true
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("save_anchor_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `anchors dismiss cleanly in both TaskModalBottomSheet and AnchorEditBottomSheet with zero false discard dialog`() {
+    val defaultAnchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    var dismissCount = 0
+    var currentAnchor by mutableStateOf(defaultAnchors.first { it.slotNumber == 1 })
+    var showTaskModal by mutableStateOf(true)
+    var showAnchorEdit by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        if (showTaskModal) {
+          TaskModalBottomSheet(
+            initialTask = currentAnchor,
+            onDismiss = { dismissCount++ },
+            onSaveTask = {},
+            onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+            onSaveSlot5 = { _, _, _, _, _ -> }
+          )
+        }
+        if (showAnchorEdit) {
+          AnchorEditBottomSheet(
+            anchor = currentAnchor,
+            onDismiss = { dismissCount++ }
+          )
+        }
+      }
+    }
+
+    for (slot in listOf(1, 2, 3, 5)) {
+      currentAnchor = defaultAnchors.first { it.slotNumber == slot }
+      composeTestRule.waitForIdle()
+      val prev = dismissCount
+      composeTestRule.onNodeWithTag("dismiss_modal_button").performClick()
+      composeTestRule.waitForIdle()
+      assertEquals("TaskModalBottomSheet slot $slot must dismiss without warning", prev + 1, dismissCount)
+      composeTestRule.onNodeWithText("Discard Unsaved Changes?").assertDoesNotExist()
+    }
+
+    showTaskModal = false
+    showAnchorEdit = true
+    for (slot in listOf(1, 2, 3, 5)) {
+      currentAnchor = defaultAnchors.first { it.slotNumber == slot }
+      composeTestRule.waitForIdle()
+      val prev = dismissCount
+      composeTestRule.onNodeWithTag("dismiss_anchor_modal_button").performClick()
+      composeTestRule.waitForIdle()
+      assertEquals("AnchorEditBottomSheet slot $slot must dismiss without warning", prev + 1, dismissCount)
+      composeTestRule.onNodeWithText("Discard Unsaved Changes?").assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun `timelineScreen hides compact button when hasCompactCandidate is false and confirms before applying when true`() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val result = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), RoutineDay.today())
+    var hasCandidate by mutableStateOf(false)
+    var compactCallbacks = 0
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.TimelineScreen(
+          activeDay = RoutineDay.today(),
+          onSelectDay = {},
+          scheduleResult = result,
+          sleepDurationMinutes = 360,
+          currentMinute = 310,
+          isDndGranted = true,
+          activeAutomation = com.example.service.ActiveAutomationState(),
+          sortMode = com.example.ui.TimelineSortMode.EARLIEST_START,
+          deletedCount = 0,
+          onSelectSortMode = {},
+          onQuickAdjustAnchor = { _, _ -> },
+          onEditTask = {},
+          onMoveToTrash = {},
+          onOpenTrashBin = {},
+          onStopAutomation = {},
+          onRefreshDndPermission = {},
+          anchors = anchors,
+          hasCompactCandidate = hasCandidate,
+          hasPerformedInitialAutoScroll = true,
+          onCompactAndRescueSchedule = { compactCallbacks++ }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("compact_schedule_button").assertDoesNotExist()
+
+    hasCandidate = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("compact_schedule_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("compact_confirm_dialog").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("compact_confirm_cancel_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(0, compactCallbacks)
+    composeTestRule.onNodeWithTag("compact_confirm_dialog").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("compact_schedule_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("compact_confirm_apply_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, compactCallbacks)
+  }
+
+  @Test
+  fun `timelineScreen performs initial active-task auto-scroll strictly once across day switches`() {
+    val anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    val today = RoutineDay.today()
+    val otherDay = if (today == RoutineDay.FRIDAY) RoutineDay.MONDAY else RoutineDay.FRIDAY
+    val resultToday = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), today)
+    val resultOther = com.example.engine.SchedulerEngine.scheduleDay(anchors, emptyList(), otherDay)
+
+    var activeDay by mutableStateOf(today)
+    var hasAutoScrolled by mutableStateOf(false)
+    var autoScrollTriggerCount = 0
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        com.example.ui.screens.TimelineScreen(
+          activeDay = activeDay,
+          onSelectDay = { activeDay = it },
+          scheduleResult = if (activeDay == today) resultToday else resultOther,
+          sleepDurationMinutes = 360,
+          currentMinute = 310, // Inside Fajr (300..335)
+          isDndGranted = true,
+          activeAutomation = com.example.service.ActiveAutomationState(),
+          sortMode = com.example.ui.TimelineSortMode.EARLIEST_START,
+          deletedCount = 0,
+          onSelectSortMode = {},
+          onQuickAdjustAnchor = { _, _ -> },
+          onEditTask = {},
+          onMoveToTrash = {},
+          onOpenTrashBin = {},
+          onStopAutomation = {},
+          onRefreshDndPermission = {},
+          anchors = anchors,
+          hasPerformedInitialAutoScroll = hasAutoScrolled,
+          onInitialAutoScrollPerformed = {
+            hasAutoScrolled = true
+            autoScrollTriggerCount++
+          }
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    assertEquals(1, autoScrollTriggerCount)
+    assertTrue(hasAutoScrolled)
+
+    activeDay = otherDay
+    composeTestRule.waitForIdle()
+    activeDay = today
+    composeTestRule.waitForIdle()
+    assertEquals("Auto-scroll must not re-fire after returning to today", 1, autoScrollTriggerCount)
   }
 }
 

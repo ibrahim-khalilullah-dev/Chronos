@@ -789,7 +789,7 @@ fun TaskModalBottomSheet(
 
   // Reliable Initial Snapshot Tracking
   val initialTitle = remember(initialTask) { initialTask?.title ?: "" }
-  val initialDuration = remember(initialTask) { initialTask?.durationMinutes ?: 0 }
+  val initialDuration = remember(initialTask) { initialRegularDuration }
   val initialStartMin = remember(initialTask) { initialTask?.startTimeMinute ?: 540 }
   val initialVoice = remember(initialTask) { initialTask?.voiceMessage ?: "" }
   val initialEndVoice = remember(initialTask) { initialTask?.endVoiceMessage ?: "" }
@@ -800,7 +800,7 @@ fun TaskModalBottomSheet(
   // Unsaved Changes Dismissal Guard
   var showUnsavedChangesDialog by remember { mutableStateOf(false) }
 
-  val hasUnsavedChanges by remember {
+  val hasUnsavedChanges by remember(initialTask) {
     derivedStateOf {
       if (initialTask == null) {
         if (isFluidTwinMode) {
@@ -861,7 +861,7 @@ fun TaskModalBottomSheet(
           enableDnd != initialDnd ||
           dndDelayMinutes != initialDndDelay ||
           isSoundAlertEnabled != initialSound ||
-          (initialTask.category != null && selectedCategory.id != initialTask.category) ||
+          (!isAnchor && initialTask.category != null && selectedCategory.id != initialTask.category) ||
           selectedDays != initialTask.selectedDays ||
           customFlexibilityMinutes != initialTask.customFlexibilityMinutes ||
           interTaskBufferMinutes != initialTask.interTaskBufferMinutes
@@ -875,7 +875,7 @@ fun TaskModalBottomSheet(
           dndDelayMinutes != initialDndDelay ||
           isSoundAlertEnabled != initialSound ||
           isFluidTwinMode != initialTask.isFluidTwin ||
-          (initialTask.category != null && selectedCategory.id != initialTask.category) ||
+          (!isAnchor && initialTask.category != null && selectedCategory.id != initialTask.category) ||
           selectedDays != initialTask.selectedDays ||
           voiceVolume != initialTask.voiceVolume ||
           isHighPriority != initialTask.isHighPriority ||

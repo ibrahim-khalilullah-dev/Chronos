@@ -8,6 +8,7 @@ import com.example.data.BackupConflictState
 import com.example.data.BackupSyncState
 import com.example.data.BackupVaultStatus
 import com.example.data.RoutineRepository
+import com.example.engine.CompactionOutcome
 import com.example.engine.ScheduleImpactItem
 import com.example.engine.ScheduleResult
 import com.example.engine.SchedulerEngine
@@ -509,6 +510,13 @@ class RoutineViewModel internal constructor(
     dyn != null || anc != null || parked.isNotEmpty()
   }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+  private val _hasPerformedInitialAutoScroll = MutableStateFlow(false)
+  val hasPerformedInitialAutoScroll: StateFlow<Boolean> = _hasPerformedInitialAutoScroll.asStateFlow()
+
+  fun markInitialAutoScrollPerformed() {
+    _hasPerformedInitialAutoScroll.value = true
+  }
+
   private var nextManualPlacementOrder: Long = System.currentTimeMillis()
   private var uiTickerJob: Job? = null
   private var toastDismissJob: Job? = null
@@ -957,6 +965,55 @@ class RoutineViewModel internal constructor(
     .map { it != null }
     .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+  @Suppress("UNCHECKED_CAST")
+  val compactProposal: StateFlow<CompactionOutcome?> = combine(
+    listOf(
+      _anchors,
+      _dynamicTasks,
+      _pendingDraftAnchors,
+      _pendingDraftTasks,
+      _activeDay,
+      _bufferMinutes,
+      _parkedTaskIds
+    )
+  ) { values ->
+    val currentAnchors = values[0] as List<RoutineTask>
+    val currentDynamics = values[1] as List<RoutineTask>
+    val draftAnchors = values[2] as List<RoutineTask>?
+    val draftDynamics = values[3] as List<RoutineTask>?
+    val day = values[4] as RoutineDay
+    val buffer = values[5] as Int
+    val parkedIds = values[6] as Set<String>
+
+    val workingAnchors = draftAnchors ?: currentAnchors
+    val activeDynamics = (draftDynamics ?: currentDynamics).filter { !it.isDeleted && it.id !in parkedIds }
+    if (activeDynamics.isEmpty()) {
+      null
+    } else {
+      val outcome = SchedulerEngine.compactAndRescueSchedule(
+        anchors = workingAnchors,
+        allDynamicTasks = activeDynamics,
+        activeDay = day,
+        interTaskBufferMinutes = buffer,
+        baseManualOrder = 0L,
+        evaluationMillis = evaluationMillisForDay(day)
+      )
+      if (outcome.movedCount > 0 || outcome.rescuedCount > 0 || outcome.flexedCount > 0) {
+        outcome
+      } else {
+        null
+      }
+    }
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.Eagerly,
+    initialValue = null
+  )
+
+  val hasCompactCandidate: StateFlow<Boolean> = compactProposal
+    .map { it != null }
+    .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
   fun previewDragTaskMove(
     taskId: String,
     targetStartMinute: Int,
@@ -1197,6 +1254,71 @@ class RoutineViewModel internal constructor(
           }
           _pendingDraftTasks.value = mergedUpdatedTasks
         }
+      }
+    }
+  }
+
+  fun commitCompactAndRescueSchedule(onNoChanges: (() -> Unit)? = null) {
+    viewModelScope.launch {
+      scheduleMutex.withLock {
+        val workingAnchors = _pendingDraftAnchors.value ?: _anchors.value
+        val draftAnc = _pendingDraftAnchors.value
+        val day = _activeDay.value
+        val evalMillis = evaluationMillisForDay(day)
+        val buf = _bufferMinutes.value
+        val workingTasks = _pendingDraftTasks.value ?: _dynamicTasks.value
+        val parkedSnapshot = _parkedTaskIds.value
+        nextManualPlacementOrder = maxOf(nextManualPlacementOrder + 100L, System.currentTimeMillis())
+        val baseOrder = nextManualPlacementOrder
+
+        val (outcome, finalDynamics) = withContext(Dispatchers.Default) {
+          val activeWorking = workingTasks.filter { !it.isDeleted && it.id !in parkedSnapshot }
+          val preservedInactiveOrParked = workingTasks.filter { it.isDeleted || it.id in parkedSnapshot }
+          val comp = SchedulerEngine.compactAndRescueSchedule(
+            anchors = workingAnchors,
+            allDynamicTasks = activeWorking,
+            activeDay = day,
+            interTaskBufferMinutes = buf,
+            baseManualOrder = baseOrder,
+            evaluationMillis = evalMillis
+          )
+          comp to (comp.updatedDynamicTasks + preservedInactiveOrParked)
+        }
+
+        if (outcome.movedCount == 0 && outcome.rescuedCount == 0 && outcome.flexedCount == 0) {
+          onNoChanges?.invoke()
+          return@withLock
+        }
+
+        if (draftAnc != null) {
+          val slot1Dur = draftAnc.firstOrNull { it.slotNumber == 1 }?.durationMinutes
+          if (slot1Dur != null) {
+            _sleepDurationMinutes.value = slot1Dur.coerceIn(0, 720)
+          }
+          _anchors.value = draftAnc
+        }
+        _dynamicTasks.value = finalDynamics
+        _pendingDraftTasks.value = null
+        _pendingDraftAnchors.value = null
+        _baselineSnapshotSchedule.value = null
+        _baselineDynamicTasksSnapshot.value = null
+        _baselineAnchorsSnapshot.value = null
+
+        val (vaultStatus, syncState) = withContext(Dispatchers.IO) {
+          draftAnc?.let { anchorsList ->
+            val slot1Dur = anchorsList.firstOrNull { it.slotNumber == 1 }?.durationMinutes
+            if (slot1Dur != null) {
+              repository.setSleepDurationMinutes(slot1Dur.coerceIn(0, 720))
+            }
+            repository.saveAnchors(anchorsList)
+          }
+          repository.saveDynamicTasks(finalDynamics)
+          AutomationManager.rescheduleAllAlarms(getApplication())
+          autoSyncPublicBackupAndRefreshStatus()
+        }
+        _backupVaultStatus.value = vaultStatus
+        _backupSyncState.value = syncState
+        showToast("Schedule compacted")
       }
     }
   }

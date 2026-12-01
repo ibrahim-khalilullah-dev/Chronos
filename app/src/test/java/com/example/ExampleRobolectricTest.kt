@@ -139,8 +139,8 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `console parser parses v2_5 positional syntax with voice toggle and notification`() {
-    val input = "Client Sprint | General | 14:00 | 45 |  |  | 0 | 0 | Sound | 0 | Mon,Wed | NotifBody=Heads up! Client sprint starting now"
+  fun `console parser parses v2_6 positional syntax with voice toggle and notification`() {
+    val input = "General | Client Sprint | 14:00 | 45 |  |  | 0 | 0 | Y | 0 | Mon,Wed | NotifBody=Heads up! Client sprint starting now"
     val result = ConsoleParser.parse(input)
     assertEquals(0, result.errorCount)
     assertEquals(1, result.successCount)
@@ -155,7 +155,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun `console parser reports line by line syntax errors cleanly`() {
-    val badInput = "Invalid Task | unknown_cat | 25:99 | not_a_number"
+    val badInput = "unknown_cat | Invalid Task | 25:99 | not_a_number"
     val result = ConsoleParser.parse(badInput)
     assertTrue("Should flag syntax error", result.errorCount > 0)
     assertEquals(0, result.successCount)
@@ -567,7 +567,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun `console parser parses explicit flexibility, rest buffer, and priority tokens`() {
-    val line = "P | Deep Coding | Work | 8:00 AM | 1:30 | Focus sprint |  | 15 | 5 | Sound | 0 | D"
+    val line = "P | Work | Deep Coding | 8:00 AM | 1:30 | Focus sprint |  | 15 | 5 | Y | 0"
     val result = ConsoleParser.parse(line)
     assertEquals(0, result.errorCount)
     assertEquals(1, result.successCount)
@@ -2761,7 +2761,7 @@ class ExampleRobolectricTest {
 
       // Partial Slot 3 Friday-only apply via Console preserves existing Regular Dhuhr values
       val initialSlot3 = vm.anchors.value.first { it.slotNumber == 3 }
-      val friOnlyParsed = ConsoleParser.parse("A | 3 | Fri | Custom Jumu'ah | 12:45 PM | 1:45 | Friday start | Friday end | Sound | 5 | Fri")
+      val friOnlyParsed = ConsoleParser.parse("A | 3 | Fri | Custom Jumu'ah | 12:45 PM | 1:45 | Friday start | Friday end | Y | 5")
       assertEquals(0, friOnlyParsed.errorCount)
       assertFalse(friOnlyParsed.parsedSlot3Regular)
       assertTrue(friOnlyParsed.parsedSlot3Friday)
@@ -3059,12 +3059,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `consoleParser supports silent modifiers, lossless v2_5 export, and rejects legacy EndTime tag`() {
+  fun `consoleParser supports silent modifiers, lossless v2_6 export, and rejects legacy EndTime tag`() {
     val anchors = SchedulerEngine.createDefaultAnchors(360)
     val script = """
-      A | 2 | Morning Block | 7:30 AM | 1:15 | Morning focus |  | Sound | 5 | D | Haptic=N
-      Focus Sprint | Work | 9:00 AM | 1:15 | Start sprint |  | 10 | 5 | Sound | 0 | Mon,Tue | Vol=85% | Haptic=N | NotifTitle=Sprint Alert | NotifBody=Heads down | RingtoneTitle=Chime | RingtoneUri=content://ringtone/1 | Pause=TODAY
-      Legacy Tag | Work | 12:00 PM | 30 | Bad | EndTime=12:30 PM
+      A | 2 | Morning Block | 7:30 AM | 1:15 | Morning focus |  | Y | 5 | Haptic=N
+      Work | Focus Sprint | 9:00 AM | 1:15 | Start sprint |  | 10 | 5 | Y | 0 | Mon,Tue | Vol=85% | Haptic=N | NotifTitle=Sprint Alert | NotifBody=Heads down | RingtoneTitle=Chime | RingtoneUri=content://ringtone/1 | Pause=TODAY
+      Work | Legacy Tag | 12:00 PM | 30 | Bad | EndTime=12:30 PM
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -3515,6 +3515,67 @@ class ExampleRobolectricTest {
       assertEquals(fixedEndMs, record.taskEndMillis)
       assertEquals(60, vm.analyticsSummaries.value[com.example.ui.screens.AnalyticsTimeRange.WEEK]?.totalLoggedMinutes)
       assertTrue(vm.completedOccurrences7d.value.any { it.taskId == "sync_task_1" })
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `routineViewModel hasCompactCandidate auto-hides after commitCompactAndRescueSchedule and tracks initial auto-scroll`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("compact_v26_")
+    val repo = RoutineRepository(app, tempPubBackup)
+
+    fun pumpUntil(maxWaitMs: Long = 2500L, predicate: () -> Boolean) {
+      val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+      val deadline = System.currentTimeMillis() + maxWaitMs
+      while (!predicate() && System.currentTimeMillis() < deadline) {
+        mainLooper.idle()
+        if (!predicate()) Thread.sleep(20)
+      }
+      mainLooper.idle()
+    }
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      pumpUntil { vm.anchors.value.isNotEmpty() }
+
+      // Initially false when schedule has no fragmented gaps or overflow
+      assertFalse(vm.hasCompactCandidate.value)
+      assertFalse(vm.hasPerformedInitialAutoScroll.value)
+
+      // Initial auto-scroll state flips true once and persists across day/tab switches
+      vm.markInitialAutoScrollPerformed()
+      assertTrue(vm.hasPerformedInitialAutoScroll.value)
+      vm.setActiveDay(RoutineDay.FRIDAY)
+      vm.selectTab(com.example.ui.NavigationTab.AUTOMATION)
+      vm.selectTab(com.example.ui.NavigationTab.TIMELINE)
+      assertTrue(vm.hasPerformedInitialAutoScroll.value)
+
+      // Create a fragmented gap inside Gap 2-3 (05:35 -> 335..795) so compaction has work to do:
+      // Place non-HP task starting at 07:00 AM (420m) leaving 85m fragmented gap after Fajr
+      val fragmented = RoutineTask(
+        id = "frag_t1",
+        title = "Fragmented Sprint",
+        type = TaskType.DYNAMIC,
+        startTimeMinute = 420,
+        originalStartTimeMinute = 420,
+        durationMinutes = 45,
+        originalDurationMinutes = 45,
+        selectedDays = RoutineDay.allDays()
+      )
+      vm.saveDynamicTask(fragmented)
+      pumpUntil { vm.hasCompactCandidate.value }
+      assertTrue("Fragmented gap should activate hasCompactCandidate", vm.hasCompactCandidate.value)
+
+      var noChangesCalled = false
+      vm.commitCompactAndRescueSchedule { noChangesCalled = true }
+      pumpUntil { !vm.hasCompactCandidate.value }
+      assertFalse(noChangesCalled)
+      assertFalse("hasPendingEdits must stay false after direct Compact commit", vm.hasPendingEdits.value)
+      assertFalse("hasCompactCandidate must auto-hide after compact commit", vm.hasCompactCandidate.value)
     } finally {
       tempPubBackup.delete()
       repo.getPrivateMirrorFile().delete()

@@ -15,9 +15,9 @@ class ExampleUnitTest {
   @Test
   fun testAnchorParsingWithDndDelay() {
     val script = """
-      A | 2 | Morning Routine | 5:00 AM | 30 | Morning routine starting now |  | Sound | 15 | D
-      A | 3 | Work Setup | 8:30 AM | 45 | Work starting |  | Sound | 5 | D
-      A | 3 | Fri | Friday Reflection | 11:30 AM | 2:30 | Friday Jumuah |  | Sound | 5 | Fri
+      A | 2 | Morning Routine | 5:00 AM | 30 | Morning routine starting now |  | Y | 15
+      A | 3 | Work Setup | 8:30 AM | 45 | Work starting |  | Y | 5
+      A | 3 | Fri | Friday Reflection | 11:30 AM | 2:30 | Friday Jumuah |  | Y | 5
     """.trimIndent()
 
     val result = ConsoleParser.parse(script)
@@ -48,7 +48,7 @@ class ExampleUnitTest {
   @Test
   fun testTwinParsingCreatesLinkedFluidTasks() {
     val script = """
-      S | Work | 3 | Morning Deep Work | 9:00 AM | 1:30 | Sprint 1 starting |  | 0 | Afternoon Review | 2:00 PM | Sprint 2 starting |  | 0 | 15 | 10 | Sound | 0 | Mon,Tue,Wed,Thu
+      S | Work | 3 | Morning Deep Work | 9:00 AM | 1:30 | 0 | Sprint 1 starting |  | Afternoon Review | 2:00 PM | 0 | Sprint 2 starting |  | 15 | 10 | Y | 0 | Mon,Tue,Wed,Thu
     """.trimIndent()
 
     val result = ConsoleParser.parse(script)
@@ -77,8 +77,8 @@ class ExampleUnitTest {
   @Test
   fun testDynamicParsingWithFlexibilityAndBuffer() {
     val script = """
-      Speed Cardio | Training | 4:30 PM | 45 | Cardio block |  | 15 | 10 | Sound | 0 | D
-      Algorithm Coding | Work | 5:30 PM | 1:00 | Coding practice |  | 0 | 5 | Sound | N | Mon,Wed,Fri
+      Training | Speed Cardio | 4:30 PM | 45 | Cardio block |  | 15 | 10 | Y | 0 | D
+      Work | Algorithm Coding | 5:30 PM | 1:00 | Coding practice |  | 0 | 5 | Y | N | Mon,Wed,Fri
     """.trimIndent()
 
     val result = ConsoleParser.parse(script)
@@ -264,9 +264,9 @@ class ExampleUnitTest {
   @Test
   fun testDynamicParsingWithPriorityToken() {
     val script = """
-      P | High Priority Task | Work | 10:00 AM | 45 | High focus session |  | 15 | 5 | Sound | 0 | D
-      Standard Task | General | 11:00 AM | 30 | Normal task |  | 0 | 5 | Sound | N | D
-      Basic Task | General | 12:00 PM | 20 | Basic task
+      P | Work | High Priority Task | 10:00 AM | 45 | High focus session |  | 15 | 5 | Y | 0 | D
+      General | Standard Task | 11:00 AM | 30 | Normal task |  | 0 | 5 | Y | N | D
+      General | Basic Task | 12:00 PM | 20 | Basic task
     """.trimIndent()
 
     val result = ConsoleParser.parse(script)
@@ -365,8 +365,8 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserCategoryRoundTripAndZeroDuration() {
     val script = """
-      Signal Reminder | Eating | 7:00 AM | 0 | Take vitamins | Sound | N | D
-      P | Default Category Task | General | 9:00 AM | 30 |  |  | 5 | 0 | Sound | 0 | Mon,Wed
+      Eating | Signal Reminder | 7:00 AM | 0 | Take vitamins | Y | N | D
+      P | General | Default Category Task | 9:00 AM | 30 |  |  | 5 | 0 | Y | 0 | Mon,Wed
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -389,8 +389,8 @@ class ExampleUnitTest {
       sleepMinutes = 360,
       bufferMinutes = 0
     )
-    assertTrue(exported.contains("| Eating |"))
-    assertTrue(exported.contains("| General |"))
+    assertTrue(exported.contains("Eating | Signal Reminder |"))
+    assertTrue(exported.contains("| General | Default Category Task |"))
 
     val reparsed = ConsoleParser.parse(exported)
     assertEquals(0, reparsed.errorCount)
@@ -403,9 +403,9 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserV2TwinAnchorDynamicRoundTripAndSafetyFloorValidation() {
     val script = """
-      A | 2 | Fajr | 5:00 AM | 35 | ফজরের সময় হয়েছে। |  | Mute | 8 | D | Vol=85
-      S | Studying | 20 | Quick Sprint A | 7:00 AM | 10 | Part 1 go |  | 5 | Quick Sprint B | 2:00 PM | Part 2 go |  | 8 | 5 | 2 | Mute | 0 | Mon,Wed | P1Vol=90 | P2Vol=40
-      P | Voice Custom | Work | 9:00 AM | 30 | Go now |  | 10 | 5 | Sound | 0 | D | Vol=65
+      A | 2 | Fajr | 5:00 AM | 35 | ফজরের সময় হয়েছে। |  | N | 8 | Vol=85
+      S | Studying | 20 | Quick Sprint A | 7:00 AM | 10 | 5 | Part 1 go |  | Quick Sprint B | 2:00 PM | 8 | Part 2 go |  | 5 | 2 | N | 0 | Mon,Wed | P1Vol=90 | P2Vol=40
+      P | Work | Voice Custom | 9:00 AM | 30 | Go now |  | 10 | 5 | Y | 0 | D | Vol=65
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -450,7 +450,7 @@ class ExampleUnitTest {
     assertEquals(0.65f, reparsed.validTasks[2].voiceVolume, 0.01f)
 
     // Invalid safety floor (> duration) should trigger diagnostic error
-    val invalidTwin = "S | Work | 20 | A | 7:00 AM | 10 | Go |  | 15 | B | 2:00 PM | Go |  | 5"
+    val invalidTwin = "S | Work | 20 | A | 7:00 AM | 10 | 15 | Go |  | B | 2:00 PM | 5 | Go |  "
     val invalidParsed = ConsoleParser.parse(invalidTwin)
     assertTrue(invalidParsed.errorCount > 0)
   }
@@ -646,7 +646,7 @@ class ExampleUnitTest {
     assertTrue("Exported script should not be empty", lines.isNotEmpty())
     assertFalse("Exported script must not contain # comment lines", lines.any { it.trimStart().startsWith("#") })
     assertFalse("Exported script must not contain blank lines", lines.any { it.isBlank() })
-    assertTrue("Dynamic task line must export birth time 10:00 AM in v2.5 form order", exported.contains("Birth Export Task | General | 10:00 AM | 45"))
+    assertTrue("Dynamic task line must export birth time 10:00 AM in v2.6 form order", exported.contains("General | Birth Export Task | 10:00 AM | 45"))
 
     val reparsed = ConsoleParser.parse(exported)
     assertEquals("Errors: ${reparsed.diagnostics.filter { !it.isValid }.map { it.errorMessage }}", 0, reparsed.errorCount)
@@ -709,10 +709,10 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserDndDelaySyncForDynamicAndTwin() {
     val script = """
-      P | Delayed Focus | Work | 9:00 AM | 45 | Go |  | 10 | 5 | Sound | 12 | D | Vol=80
-      Clamped & Disabled DND | General | 11:00 AM | 30 | Wait |  | 0 | 0 | Sound | N | D
-      P | S | Studying | 60 | Twin A | 7:00 AM | 30 | Go A |  | 10 | Twin B | 2:00 PM | Go B |  | 10 | 5 | 2 | Sound | 15 | Mon,Wed | P1Vol=90 | P2Vol=90
-      S | Work | 40 | Twin Off A | 3:00 PM | 20 | Off A |  | 0 | Twin Off B | 4:00 PM | Off B |  | 0 | 0 | 0 | Sound | N | Tue
+      P | Work | Delayed Focus | 9:00 AM | 45 | Go |  | 10 | 5 | Y | 12 | D | Vol=80
+      General | Clamped & Disabled DND | 11:00 AM | 30 | Wait |  | 0 | 0 | Y | N | D
+      P | S | Studying | 60 | Twin A | 7:00 AM | 30 | 10 | Go A |  | Twin B | 2:00 PM | 10 | Go B |  | 5 | 2 | Y | 15 | Mon,Wed | P1Vol=90 | P2Vol=90
+      S | Work | 40 | Twin Off A | 3:00 PM | 20 | 0 | Off A |  | Twin Off B | 4:00 PM | 0 | Off B |  | 0 | 0 | Y | N | Tue
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -743,9 +743,9 @@ class ExampleUnitTest {
       sleepMinutes = 360,
       bufferMinutes = 0
     )
-    assertTrue(exported.contains("| Sound | 12 | D"))
+    assertTrue(exported.contains("| Y | 12 | D"))
     assertTrue(exported.contains("Vol=80"))
-    assertTrue(exported.contains("| Sound | 15 | Mon,Wed"))
+    assertTrue(exported.contains("| Y | 15 | Mon,Wed"))
     assertTrue(exported.contains("P1Vol=90"))
     assertTrue(exported.contains("P2Vol=90"))
 
@@ -761,9 +761,9 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserUnlocksDndDelayForSlot1AndSlot5() {
     val script = """
-      A | 1 | Night Sleep | 6:00 | Sleep now |  | Sound | 15 | D
-      A | 5 | Break | Break time | Break over | Sound | 20 | D
-      A | 2 | Fajr | 5:00 AM | 35 | Fajr |  | Sound | N | D
+      A | 1 | Night Sleep | 6:00 | Sleep now |  | Y | 15
+      A | 5 | Break | Break time | Break over | Y | 20 | D
+      A | 2 | Fajr | 5:00 AM | 35 | Fajr |  | Y | N
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -2129,10 +2129,10 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserEndVoiceBlankPreservationAndZeroReminderV16() {
     val script = """
-      A | 3 | Dhuhr | 1:15 PM | 35 |  | Dhuhr done | Sound | 8 | D
-      A | 3 | Fri | Friday Reflection | 12:30 PM | 2:00 |  | Jumuah done | Sound | 8 | Fri
-      Drink Water | General | 10:00 AM | 0 | Hydrate | Sound | N | Mon
-      S | General | 2 | Deep A | 9:00 AM | 1:00 |  | Done 1 | 0 | Deep B | 3:00 PM |  | Done 2 | 0 | 15 | 5 | Sound | 0 | Mon
+      A | 3 | Dhuhr | 1:15 PM | 35 |  | Dhuhr done | Y | 8
+      A | 3 | Fri | Friday Reflection | 12:30 PM | 2:00 |  | Jumuah done | Y | 8
+      General | Drink Water | 10:00 AM | 0 | Hydrate | Y | N | Mon
+      S | General | 2 | Deep A | 9:00 AM | 1:00 | 0 |  | Done 1 | Deep B | 3:00 PM | 0 |  | Done 2 | 15 | 5 | Y | 0 | Mon
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -2506,12 +2506,12 @@ class ExampleUnitTest {
   @Test
   fun testConsoleParserV25NoneSlot5AutoDeleteAndTagRejection() {
     val script = """
-      A | 2 | Fajr Alert | 5:00 AM | 0 | Wake alert | ShouldStrip | Sound | N | D
-      A | 3 | Dhuhr | 1:15 PM | 35 | Dhuhr go | Dhuhr finished | Sound | 8 | D
-      A | 3 | Fri | Jumuah | 12:30 PM | 2:00 | Jumuah go | Jumuah finished | Sound | 8 | Fri
-      A | 5 | Break | Break cue | Break over | Sound | 5 | NONE
-      S | Work | 2 | Twin A | 9:00 AM | 1:00 | Go A | A complete | 0 | Twin B | 3:00 PM | Go B | B complete | 0 | 10 | 0 | Sound | 5 | Mon
-      Vitamins | Eating | 8:00 AM | 0 | Take vitamins | Sound | 14 | D
+      A | 2 | Fajr Alert | 5:00 AM | 0 | Wake alert | ShouldStrip | Y | N
+      A | 3 | Dhuhr | 1:15 PM | 35 | Dhuhr go | Dhuhr finished | Y | 8
+      A | 3 | Fri | Jumuah | 12:30 PM | 2:00 | Jumuah go | Jumuah finished | Y | 8
+      A | 5 | Break | Break cue | Break over | Y | 5 | NONE
+      S | Work | 2 | Twin A | 9:00 AM | 1:00 | 0 | Go A | A complete | Twin B | 3:00 PM | 0 | Go B | B complete | 10 | 0 | Y | 5 | Mon
+      Eating | Vitamins | 8:00 AM | 0 | Take vitamins | Y | 14 | D
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
@@ -2564,10 +2564,10 @@ class ExampleUnitTest {
   @Test
   fun testV18ConsoleParserOmittedOptionalFieldsDomainPaletteAndDateKeys() {
     val compactScript = """
-      A | 2 | Fajr | 5:00 AM | 20 | Fajr start | Fajr end | Sound | 5 | D
-      Focus | General | 9:00 AM | 1:00 | Focus start | Focus done | 0 | 0 | Sound | 0 | D
-      Pills | General | 8:00 AM | 0 | Take pills | Sound | 400 | D
-      BadAutoDel | General | 10:00 AM | 0 | Bad | Sound | 0 | D
+      A | 2 | Fajr | 5:00 AM | 20 | Fajr start | Fajr end | Y | 5
+      General | Focus | 9:00 AM | 1:00 | Focus start | Focus done | 0 | 0 | Y | 0 | D
+      General | Pills | 8:00 AM | 0 | Take pills | Y | 400 | D
+      General | BadAutoDel | 10:00 AM | 0 | Bad | Y | 0 | D
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(compactScript)
@@ -2761,12 +2761,12 @@ class ExampleUnitTest {
   @Test
   fun testV25ConsoleParserPositionalFormatsTimeDurationCategoriesAndValidation() {
     val validScript = """
-      P | Deep Focus | Studying | 9:5 AM | 1:20 | Start now | Session done | 15 | 5 | Sound | 5 | Mon,Wed,Fri | Vol=85 | Haptic=N
-      Hydrate | General | 8:30 AM | 0m | Drink water | Sound | 10 | WEEKDAYS
-      Commute Ride | Commuting | 12 PM | 1h 15m |  |  | 0 | 0 | Sound | N | Sat,Sun
-      Evening Wind | Relationship | 11:45 PM | 45m |  |  | 0 | 0 | Sound | N | D | Pause=TODAY
-      Midnight Check | Sleep | 12 AM | 15
-      S | p | 2 | Goal Part 1 | 7:00 AM | 1:00 |  |  | 25 | Goal Part 2 | 3:00 PM |  |  | 25 | 0 | 0 | Sound | 5 | Mon,Thu
+      P | Studying | Deep Focus | 9:5 AM | 1:20 | Start now | Session done | 15 | 5 | Y | 5 | Mon,Wed,Fri | Vol=85 | Haptic=N
+      General | Hydrate | 8:30 AM | 0m | Drink water | Y | 10 | WEEKDAYS
+      Commuting | Commute Ride | 12 PM | 1h 15m |  |  | 0 | 0 | Y | N | Sat,Sun
+      Relationship | Evening Wind | 11:45 PM | 45m |  |  | 0 | 0 | Y | N | D | Pause=TODAY
+      Sleep | Midnight Check | 12 AM | 15
+      S | p | 2 | Goal Part 1 | 7:00 AM | 1:00 | 25 |  |  | Goal Part 2 | 3:00 PM | 25 |  |  | 0 | 0 | Y | 5 | Mon,Thu
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(validScript)
@@ -2814,9 +2814,9 @@ class ExampleUnitTest {
     assertEquals(60, splitGoal1.durationMinutes)
     assertEquals(60, splitGoal2.durationMinutes)
 
-    // All 14 exact Color.kt domain IDs resolve identically
+    // All 14 exact Color.kt domain IDs resolve identically (Category before Title)
     for (domain in com.example.ui.theme.RoutineDomainPalette.domains) {
-      val line = "Test ${domain.id} | ${domain.id} | 10 AM | 30"
+      val line = "${domain.id} | Test ${domain.id} | 10 AM | 30"
       val res = ConsoleParser.parse(line)
       assertEquals("Domain ${domain.id} should parse cleanly", 0, res.errorCount)
       assertEquals(domain.id, res.validTasks.first().category)
@@ -2824,10 +2824,10 @@ class ExampleUnitTest {
 
     // Bare integer time without AM/PM and legacy dot-durations / removed tags must fail cleanly
     for (badLine in listOf(
-      "Bare Time | Work | 9 | 30",
-      "Bad Dot | Work | 9 AM | 1.20 | ShouldFail",
-      "Bad Colon Dur | Work | 9 AM | 1:75",
-      "Removed Tag | Work | 9 AM | 45 | DND=5"
+      "Work | Bare Time | 9 | 30",
+      "Work | Bad Dot | 9 AM | 1.20 | ShouldFail",
+      "Work | Bad Colon Dur | 9 AM | 1:75",
+      "Work | Removed Tag | 9 AM | 45 | DND=5"
     )) {
       val badRes = ConsoleParser.parse(badLine)
       assertEquals("Line '$badLine' must fail", 1, badRes.errorCount)
@@ -2837,14 +2837,14 @@ class ExampleUnitTest {
 
   @Test
   fun testV25ConsoleParserPartialSlot3AndAnchorLosslessExport() {
-    val regularOnlyScript = "A | 3 | Dhuhr | 1:15 PM | 35 | Dhuhr start | Dhuhr done | Sound | 8 | D"
+    val regularOnlyScript = "A | 3 | Dhuhr | 1:15 PM | 35 | Dhuhr start | Dhuhr done | Y | 8"
     val regOnly = ConsoleParser.parse(regularOnlyScript)
     assertEquals(0, regOnly.errorCount)
     assertTrue(regOnly.parsedSlot3Regular)
     assertFalse(regOnly.parsedSlot3Friday)
     assertEquals(null, regOnly.parsedAnchors.first().fridayStartTimeMinute)
 
-    val fridayOnlyScript = "A | 3 | Fri | Jumuah | 12:30 PM | 2:00 | Jumuah time | Jumuah done | Sound | 8 | Fri"
+    val fridayOnlyScript = "A | 3 | Fri | Jumuah | 12:30 PM | 2:00 | Jumuah time | Jumuah done | Y | 8"
     val friOnly = ConsoleParser.parse(fridayOnlyScript)
     assertEquals(0, friOnly.errorCount)
     assertFalse(friOnly.parsedSlot3Regular)
@@ -2884,6 +2884,98 @@ class ExampleUnitTest {
     val reparsed = ConsoleParser.parse(exported)
     assertEquals(0, reparsed.errorCount)
     assertEquals("Jumuah done", reparsed.parsedAnchors.first().fridayEndVoiceMessage)
+  }
+
+  @Test
+  fun testV26ConsoleParserSyntaxExportAndRoundTrip() {
+    // Prefix normalization (An/Anc/Anchor, Sp/Spl/Split, F/Fri/Friday), 0m default Notif = false,
+    // Timed Y/N Notif with omitted or blank AutoDND, and Slot 1/2/3/4/6/7 omitting Days on export.
+    val script = """
+      Anc | 1 | Sleep | 6:30 | Night rest | Wake alert | Y | 0
+      An | 2 | Fajr | 5:00 AM | 25 | Fajr start | Fajr done | Y | 8 | D
+      Anchor | 3 | Dhuhr | 1:15 PM | 35 | Dhuhr go | Dhuhr end | Y | 5
+      Anchor | 3 | Friday | Jumuah | 12:30 PM | 2:00 | Jumuah go | Jumuah end | Y | 5
+      Ancho | 5 | Break | Break cue | Break done | Y | N | Weekends
+      Morning Tea | 7:30 AM
+      Eating | Pills | 8:00 AM | 0 | Take pills
+      P | Urgent Check | 8:30 AM | 15
+      Work | Timed Blank Dnd | 9:00 AM | 45 | Start | Done | 5 | 5 | N |  | Mon
+      Work | Timed Omitted Dnd | 10:00 AM | 30 | Start | Done | 0 | 0 | Y
+      Spl | 2 | Pool A | 11:00 AM | 1:00 | 20 | P1 go | P1 end | Pool B | 4:00 PM | 15 | P2 go | P2 end | 10 | 5 | Y | 5 | Mon,Thu
+    """.trimIndent()
+
+    val parsed = ConsoleParser.parse(script)
+    assertEquals("Errors: ${parsed.diagnostics.filter { !it.isValid }.map { it.errorMessage }}", 0, parsed.errorCount)
+    assertEquals(4, parsed.parsedAnchors.size)
+
+    val a1 = parsed.parsedAnchors.first { it.slotNumber == 1 }
+    assertEquals(390, a1.durationMinutes)
+    assertEquals("Night rest", a1.voiceMessage)
+    assertEquals("Wake alert", a1.endVoiceMessage)
+
+    val a3 = parsed.parsedAnchors.first { it.slotNumber == 3 }
+    assertEquals("Jumuah", a3.fridayTitle)
+    assertEquals("Jumuah end", a3.fridayEndVoiceMessage)
+
+    val a5 = parsed.parsedAnchors.first { it.slotNumber == 5 }
+    assertEquals(setOf(RoutineDay.SATURDAY, RoutineDay.SUNDAY), a5.selectedDays)
+
+    val tea = parsed.validTasks.first { it.title == "Morning Tea" }
+    assertEquals("general", tea.category)
+    assertEquals(0, tea.durationMinutes)
+    assertFalse("0m reminder omitted Notification must default to false", tea.isSoundAlertEnabled)
+
+    val pills = parsed.validTasks.first { it.title == "Pills" }
+    assertEquals("eating", pills.category)
+    assertFalse("0m reminder omitted Notification with start voice must default to false", pills.isSoundAlertEnabled)
+
+    val urgent = parsed.validTasks.first { it.title == "Urgent Check" }
+    assertTrue(urgent.isHighPriority)
+    assertEquals("general", urgent.category)
+    assertEquals(15, urgent.durationMinutes)
+
+    val blankDnd = parsed.validTasks.first { it.title == "Timed Blank Dnd" }
+    assertFalse(blankDnd.isSoundAlertEnabled)
+    assertFalse(blankDnd.enableDnd)
+    assertEquals(setOf(RoutineDay.MONDAY), blankDnd.selectedDays)
+
+    val omittedDnd = parsed.validTasks.first { it.title == "Timed Omitted Dnd" }
+    assertTrue(omittedDnd.isSoundAlertEnabled)
+    assertFalse(omittedDnd.enableDnd)
+
+    val pool1 = parsed.validTasks.first { it.title == "Pool A" }
+    val pool2 = parsed.validTasks.first { it.title == "Pool B" }
+    assertEquals("general", pool1.category)
+    assertEquals(20, pool1.fluidSafetyFloorMinutes)
+    assertEquals(15, pool2.fluidSafetyFloorMinutes)
+    assertEquals("P1 end", pool1.endVoiceMessage)
+    assertEquals("P2 end", pool2.endVoiceMessage)
+
+    val exported = ConsoleParser.generateRoutineScript(
+      anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360),
+      dynamicTasks = parsed.validTasks,
+      sleepMinutes = 360,
+      bufferMinutes = 0
+    )
+    // Export must emit Y/N (never legacy Sound/Mute), omit Vol=100, and emit Days ONLY on Slot 5 among anchors
+    assertFalse(exported.contains("| Sound |"))
+    assertFalse(exported.contains("| Mute |"))
+    assertFalse(exported.contains("Vol=100"))
+    val anchorLines = exported.lines().filter { it.startsWith("A | ") }
+    assertEquals(8, anchorLines.size) // 7 slots + 1 Slot 3 Fri
+    for (line in anchorLines) {
+      val slotToken = line.split(" | ")[1]
+      if (slotToken == "5") {
+        assertTrue("Slot 5 export must retain Days token", line.endsWith("| D") || line.endsWith("| NONE"))
+      } else {
+        assertFalse("Non-Slot-5 anchor '$line' must NOT emit trailing Days token", line.endsWith("| D") || line.endsWith("| Fri"))
+      }
+    }
+
+    val reparsed = ConsoleParser.parse(exported)
+    assertEquals("Re-exported script must parse with 0 errors: ${reparsed.diagnostics.filter { !it.isValid }.map { it.errorMessage }}", 0, reparsed.errorCount)
+    assertEquals(7, reparsed.parsedAnchors.size)
+    assertEquals(parsed.validTasks.size, reparsed.validTasks.size)
   }
 
   @Test

@@ -32,42 +32,46 @@ object ConsoleParser {
   // Default is clean and empty so no dummy tasks are accidentally committed
   const val DEFAULT_CONSOLE_TEMPLATE = ""
 
-  // Sample template showcasing user's circadian routine in v2.5 tag-free positional syntax
+  // Sample template showcasing user's circadian routine in v2.6 form-order positional syntax
   val SAMPLE_SNIPPET = """
-A | 1 | রাতের ঘুম | 6:00 | শুভ রাত্রি। |  | Sound | 0 | D
-A | 2 | ফজরের সালাত | 5:40 AM | 20 | ফজরের সালাতের সময়। |  | Sound | 5 | D
-A | 3 | জোহরের সালাত | 1:25 PM | 25 | জোহরের সালাতের সময়। |  | Sound | 5 | D
-A | 3 | Fri | জুমার সালাত | 12:30 PM | 2:00 | জুমার সালাতের সময়। |  | Sound | 5 | Fri
-A | 4 | আসরের সালাত | 4:15 PM | 15 | আসরের সালাতের সময়। |  | Sound | 5 | D
-A | 5 | ফ্রি টাইম | বিকেলের ফ্রি টাইম। |  | Sound | N | D
-A | 6 | মাগরিবের সালাত | 5:25 PM | 20 | মাগরিবের সালাতের সময়। |  | Sound | 5 | D
-A | 7 | এশার সালাত | 7:45 PM | 25 | এশার সালাতের সময়। |  | Sound | 5 | D
-ঘুম থেকে ওঠা | General | 5:00 AM | 25 | ঘুম থেকে ওঠার সময়। |  | 5 | 0 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-ফজর প্রস্তুতি | General | 5:25 AM | 15 | ফজরের প্রস্তুতি নিন। |  | 5 | 0 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-শরীরচর্চা | Training | 6:05 AM | 40 | শরীরচর্চা শুরু করুন। |  | 10 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-সকালের নাস্তা ও প্রস্তুতি | Eating | 6:50 AM | 45 | সকালের নাস্তা সেরে নিন। |  | 10 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-P | কোর ফোকাস ব্লক ১ | Work | 7:45 AM | 2:30 | প্রথম ফোকাস সেশন শুরু। |  | 15 | 5 | Sound | 0 | Sat,Sun,Mon,Tue,Wed,Thu
-হালকা রিফ্রেশমেন্ট | Break | 10:20 AM | 20 | কিছুটা বিশ্রাম নিন। |  | 5 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-P | কোর ফোকাস ব্লক ২ | Work | 10:45 AM | 2:40 | দ্বিতীয় ফোকাস সেশন শুরু। |  | 15 | 0 | Sound | 0 | Sat,Sun,Mon,Tue,Wed,Thu
-দুপুরের খাবার ও বিশ্রাম | Eating | 1:55 PM | 1:00 | খাবার ও কাইলুলাহ বিশ্রাম। |  | 15 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-বিকেলের স্টাডি ও স্কিল | Studying | 3:00 PM | 1:15 | স্কিল প্র্যাকটিস ও পড়াশোনা। |  | 10 | 0 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-P | সন্ধ্যার কোডিং ও প্রজেক্ট | Work | 5:50 PM | 1:55 | সন্ধ্যার কোডিং ও প্রজেক্ট কাজ। |  | 15 | 0 | Sound | 0 | Sat,Sun,Mon,Tue,Wed,Thu
-রাতের খাবার ও পরিবার | Home & Family | 8:15 PM | 50 | রাতের খাবার ও পারিবারিক সময়। |  | 10 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-দিনের পর্যালোচনা ও পরিকল্পনা | Personal Goals | 9:10 PM | 45 | সারাদিনের পর্যালোচনা। |  | 10 | 5 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-ঘুমের প্রস্তুতি | Sleep | 10:00 PM | 1:00 | স্ক্রিন বন্ধ করে ঘুমের প্রস্তুতি। |  | 15 | 0 | Sound | N | Sat,Sun,Mon,Tue,Wed,Thu
-ঘুম থেকে ওঠা | General | 5:00 AM | 25 | ঘুম থেকে ওঠার সময়। |  | 5 | 0 | Sound | N | Fri
-ফজর প্রস্তুতি | General | 5:25 AM | 15 | ফজরের প্রস্তুতি নিন। |  | 5 | 0 | Sound | N | Fri
-সূরা কাহাফ তিলাওয়াত ও জিকির | Reading | 6:05 AM | 1:00 | সূরা কাহাফ ও জিকির তিলাওয়াত। |  | 10 | 5 | Sound | N | Fri
-সকালের নাস্তা ও বিশ্রাম | Eating | 7:15 AM | 1:00 | সকালের নাস্তা ও বিশ্রাম। |  | 15 | 5 | Sound | N | Fri
-P | ব্যক্তিগত প্রজেক্ট ও গবেষণা | Studying | 8:30 AM | 2:00 | ব্যক্তিগত প্রজেক্ট ও গবেষণা কাজ। |  | 15 | 5 | Sound | 0 | Fri
-জুমার প্রস্তুতি ও গোসল | General | 11:15 AM | 1:00 | জুমার সালাতের প্রস্তুতি ও গোসল। |  | 10 | 5 | Sound | N | Fri
-জুমার দুপুরের খাবার ও বিশ্রাম | Eating | 2:35 PM | 1:00 | জুমার দুপুরের খাবার ও বিশ্রাম। |  | 10 | 5 | Sound | N | Fri
-পারিবারিক আলোচনা ও বই পড়া | Home & Family | 3:40 PM | 35 | পারিবারিক আলোচনা ও বই পড়া। |  | 5 | 0 | Sound | N | Fri
-P | সাপ্তাহিক পর্যালোচনা ও পরিকল্পনা | Personal Goals | 5:50 PM | 1:55 | সাপ্তাহিক পর্যালোচনা ও পরিকল্পনা। |  | 15 | 0 | Sound | N | Fri
-রাতের খাবার ও আড্ডা | Home & Family | 8:15 PM | 50 | রাতের খাবার ও পারিবারিক সময়। |  | 10 | 5 | Sound | N | Fri
-পরবর্তী সপ্তাহের প্রস্তুতি ও বই | Reading | 9:10 PM | 50 | বই পড়া ও প্রস্তুতি। |  | 10 | 5 | Sound | N | Fri
-ঘুমের প্রস্তুতি | Sleep | 10:05 PM | 55 | ঘুমের প্রস্তুতি নিন। |  | 10 | 0 | Sound | N | Fri
+A | 1 | রাতের ঘুম | 6:00 | শুভ রাত্রি। |  | Y | 0
+A | 2 | ফজরের সালাত | 5:40 AM | 20 | ফজরের সালাতের সময়। |  | Y | 5
+A | 3 | জোহরের সালাত | 1:25 PM | 25 | জোহরের সালাতের সময়। |  | Y | 5
+A | 3 | Fri | জুমার সালাত | 12:30 PM | 2:00 | জুমার সালাতের সময়। |  | Y | 5
+A | 4 | আসরের সালাত | 4:15 PM | 15 | আসরের সালাতের সময়। |  | Y | 5
+A | 5 | ফ্রি টাইম | বিকেলের ফ্রি টাইম। |  | Y | N | D
+A | 6 | মাগরিবের সালাত | 5:25 PM | 20 | মাগরিবের সালাতের সময়। |  | Y | 5
+A | 7 | এশার সালাত | 7:45 PM | 25 | এশার সালাতের সময়। |  | Y | 5
+General | ঘুম থেকে ওঠা | 5:00 AM | 25 | ঘুম থেকে ওঠার সময়। |  | 5 | 0 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+General | ফজর প্রস্তুতি | 5:25 AM | 15 | ফজরের প্রস্তুতি নিন। |  | 5 | 0 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+Training | শরীরচর্চা | 6:05 AM | 40 | শরীরচর্চা শুরু করুন। |  | 10 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+Eating | সকালের নাস্তা ও প্রস্তুতি | 6:50 AM | 45 | সকালের নাস্তা সেরে নিন। |  | 10 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+P | Work | কোর ফোকাস ব্লক ১ | 7:45 AM | 2:30 | প্রথম ফোকাস সেশন শুরু। |  | 15 | 5 | Y | 0 | Sat,Sun,Mon,Tue,Wed,Thu
+Break | হালকা রিফ্রেশমেন্ট | 10:20 AM | 20 | কিছুটা বিশ্রাম নিন। |  | 5 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+P | Work | কোর ফোকাস ব্লক ২ | 10:45 AM | 2:40 | দ্বিতীয় ফোকাস সেশন শুরু। |  | 15 | 0 | Y | 0 | Sat,Sun,Mon,Tue,Wed,Thu
+Eating | দুপুরের খাবার ও বিশ্রাম | 1:55 PM | 1:00 | খাবার ও কাইলুলাহ বিশ্রাম। |  | 15 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+Studying | বিকেলের স্টাডি ও স্কিল | 3:00 PM | 1:15 | স্কিল প্র্যাকটিস ও পড়াশোনা। |  | 10 | 0 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+P | Work | সন্ধ্যার কোডিং ও প্রজেক্ট | 5:50 PM | 1:55 | সন্ধ্যার কোডিং ও প্রজেক্ট কাজ। |  | 15 | 0 | Y | 0 | Sat,Sun,Mon,Tue,Wed,Thu
+Home & Family | রাতের খাবার ও পরিবার | 8:15 PM | 50 | রাতের খাবার ও পারিবারিক সময়। |  | 10 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+Personal Goals | দিনের পর্যালোচনা ও পরিকল্পনা | 9:10 PM | 45 | সারাদিনের পর্যালোচনা। |  | 10 | 5 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+Sleep | ঘুমের প্রস্তুতি | 10:00 PM | 1:00 | স্ক্রিন বন্ধ করে ঘুমের প্রস্তুতি। |  | 15 | 0 | Y | N | Sat,Sun,Mon,Tue,Wed,Thu
+General | ঘুম থেকে ওঠা | 5:00 AM | 25 | ঘুম থেকে ওঠার সময়। |  | 5 | 0 | Y | N | Fri
+General | ফজর প্রস্তুতি | 5:25 AM | 15 | ফজরের প্রস্তুতি নিন। |  | 5 | 0 | Y | N | Fri
+Reading | সূরা কাহাফ তিলাওয়াত ও জিকির | 6:05 AM | 1:00 | সূরা কাহাফ ও জিকির তিলাওয়াত। |  | 10 | 5 | Y | N | Fri
+Eating | সকালের নাস্তা ও বিশ্রাম | 7:15 AM | 1:00 | সকালের নাস্তা ও বিশ্রাম। |  | 15 | 5 | Y | N | Fri
+P | Studying | ব্যক্তিগত প্রজেক্ট ও গবেষণা | 8:30 AM | 2:00 | ব্যক্তিগত প্রজেক্ট ও গবেষণা কাজ। |  | 15 | 5 | Y | 0 | Fri
+General | জুমার প্রস্তুতি ও গোসল | 11:15 AM | 1:00 | জুমার সালাতের প্রস্তুতি ও গোসল। |  | 10 | 5 | Y | N | Fri
+Eating | জুমার দুপুরের খাবার ও বিশ্রাম | 2:35 PM | 1:00 | জুমার দুপুরের খাবার ও বিশ্রাম। |  | 10 | 5 | Y | N | Fri
+Home & Family | পারিবারিক আলোচনা ও বই পড়া | 3:40 PM | 35 | পারিবারিক আলোচনা ও বই পড়া। |  | 5 | 0 | Y | N | Fri
+P | Personal Goals | সাপ্তাহিক পর্যালোচনা ও পরিকল্পনা | 5:50 PM | 1:55 | সাপ্তাহিক পর্যালোচনা ও পরিকল্পনা। |  | 15 | 0 | Y | N | Fri
+Home & Family | রাতের খাবার ও আড্ডা | 8:15 PM | 50 | রাতের খাবার ও পারিবারিক সময়। |  | 10 | 5 | Y | N | Fri
+Reading | পরবর্তী সপ্তাহের প্রস্তুতি ও বই | 9:10 PM | 50 | বই পড়া ও প্রস্তুতি। |  | 10 | 5 | Y | N | Fri
+Sleep | ঘুমের প্রস্তুতি | 10:05 PM | 55 | ঘুমের প্রস্তুতি নিন। |  | 10 | 0 | Y | N | Fri
   """.trimIndent()
+
+  private val ANCHOR_PREFIX_REGEX = Regex("^(?:a|an|anc|anch|ancho|anchor)$", RegexOption.IGNORE_CASE)
+  private val SPLIT_PREFIX_REGEX = Regex("^(?:s|sp|spl|spli|split)$", RegexOption.IGNORE_CASE)
+  private val FRIDAY_PREFIX_REGEX = Regex("^(?:f|fri|friday)$", RegexOption.IGNORE_CASE)
 
   private val COLON_DUR_REGEX = Regex("^(\\d+):(\\d{1,2})$")
   private val HM_REGEX = Regex("^(\\d+)\\s*h\\s*(?:(\\d{1,2})\\s*m)?$", RegexOption.IGNORE_CASE)
@@ -367,12 +371,12 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     raw.trim().uppercase() in setOf("SOUND", "ALERT", "ALERTS", "SILENT", "MUTE", "ON", "OFF")
 
   private fun isBoolLikeNotifToken(raw: String): Boolean =
-    raw.trim().uppercase() in setOf("Y", "YES", "TRUE", "1", "N", "NO", "FALSE", "0")
+    raw.trim().uppercase() in setOf("Y", "YES", "TRUE", "N", "NO", "FALSE")
 
   private fun parseNotifToken(raw: String): Boolean? {
     return when (raw.trim().uppercase()) {
-      "SOUND", "ALERT", "ALERTS", "ON", "Y", "YES", "TRUE", "1", "ALL", "BOTH" -> true
-      "SILENT", "MUTE", "OFF", "N", "NO", "FALSE", "0", "NONE" -> false
+      "SOUND", "ALERT", "ALERTS", "ON", "Y", "YES", "TRUE", "ALL", "BOTH" -> true
+      "SILENT", "MUTE", "OFF", "N", "NO", "FALSE", "NONE" -> false
       else -> null
     }
   }
@@ -446,7 +450,8 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
   private fun extractNotifDndDaysFromRight(
     tokens: List<String>,
     allowNoneDays: Boolean,
-    allowTrailingNumericAutoDndWithoutNotif: Boolean
+    allowTrailingNumericAutoDndWithoutNotif: Boolean,
+    maxCoreTokensBeforeNotif: Int = Int.MAX_VALUE
   ): TrailingScheduleFlags {
     var working = tokens.toMutableList()
     var selectedDays = RoutineDay.allDays()
@@ -454,13 +459,13 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     var enableDnd = false
     var dndDelayMinutes = 0
 
-    // 1. Optional [Days] at the rightmost non-blank slot
+    // 1. Optional [Days] at the rightmost non-blank slot (also strip if manually passed on non-Slot-5 anchors)
     if (working.isNotEmpty() && working.last().isNotBlank() && isStandaloneDaysToken(working.last(), allowNone = allowNoneDays)) {
       val daysRaw = working.removeAt(working.lastIndex)
       selectedDays = parseDaysToken(daysRaw)
     }
 
-    // 2. Find explicit [Notif] token (Sound/Mute/Alert/Silent) or bool [Notif] followed by [AutoDND]
+    // 2. Pass 1: find explicit [Notif] token (Sound/Mute/Alert/Silent) or bool [Notif] followed by [AutoDND/blank]
     var notifIdx = -1
     for (i in working.indices.reversed()) {
       val tok = working[i].trim()
@@ -469,7 +474,9 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         notifIdx = i
         break
       }
-      if (isBoolLikeNotifToken(tok) && i == working.size - 2 && isAutoDndToken(working[i + 1])) {
+      if (isBoolLikeNotifToken(tok) && i == working.size - 2 &&
+        (working[i + 1].isBlank() || isAutoDndToken(working[i + 1]) || i >= maxCoreTokensBeforeNotif)
+      ) {
         notifIdx = i
         break
       }
@@ -501,12 +508,20 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
       }
       working = working.subList(0, notifIdx).toMutableList()
     } else if (working.isNotEmpty()) {
+      // Pass 2: handle single trailing [Notif] (Y/N with AutoDND omitted) or [AutoDND] with blank/omitted Notif
       val lastTrimmed = working.last().trim()
-      if (lastTrimmed.equals("DND", ignoreCase = true) ||
-        lastTrimmed.equals("N", ignoreCase = true) ||
-        lastTrimmed.equals("NO", ignoreCase = true) ||
-        lastTrimmed.equals("Y", ignoreCase = true) ||
-        lastTrimmed.equals("YES", ignoreCase = true) ||
+      val prevIsBlankNotifSlot = working.size >= maxCoreTokensBeforeNotif + 2 &&
+        working[working.lastIndex - 1].isBlank()
+      if (prevIsBlankNotifSlot && isAutoDndToken(lastTrimmed)) {
+        val parsedDnd = parseAutoDndToken(lastTrimmed)!!
+        enableDnd = parsedDnd.first
+        dndDelayMinutes = parsedDnd.second
+        working.removeAt(working.lastIndex) // AutoDND
+        working.removeAt(working.lastIndex) // Blank Notif slot
+      } else if (lastTrimmed.uppercase() in setOf("Y", "YES", "N", "NO", "TRUE", "FALSE")) {
+        isSoundAlertEnabled = parseNotifToken(lastTrimmed) ?: true
+        working.removeAt(working.lastIndex)
+      } else if (lastTrimmed.equals("DND", ignoreCase = true) ||
         (allowTrailingNumericAutoDndWithoutNotif && SIGNED_MIN_REGEX.matches(lastTrimmed))
       ) {
         val parsedDnd = parseAutoDndToken(lastTrimmed)
@@ -568,10 +583,14 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         continue
       }
 
-      val firstUpper = allPositional[0].uppercase()
+      val firstTrimmed = allPositional[0].trim()
+      val secondTrimmed = allPositional.getOrNull(1)?.trim().orEmpty()
 
-      // DIRECTIVE 1: ANCHOR (A | Slot | ... or ANCHOR | Slot | ...)
-      if (firstUpper == "ANCHOR" || firstUpper == "A") {
+      // DIRECTIVE 1: ANCHOR (a|an|anc|anch|ancho|anchor | Slot | ...)
+      val isAnchorDirective = firstTrimmed.equals("ANCHOR", ignoreCase = true) ||
+        firstTrimmed.equals("A", ignoreCase = true) ||
+        (ANCHOR_PREFIX_REGEX.matches(firstTrimmed) && secondTrimmed.toIntOrNull() != null)
+      if (isAnchorDirective) {
         val anchorOutcome = parseAnchorLine(lineNum, rawLine, allPositional, silentModifiers)
         diagnostics.add(anchorOutcome.diagnostic)
         val anchor = anchorOutcome.diagnostic.parsedTask
@@ -591,40 +610,28 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         continue
       }
 
-      // Check optional Priority prefix: [P |] before Split or Dynamic
-      var isHighPriority = false
-      var cmdTokens = allPositional
-      val prioCheck = parsePriorityPrefix(allPositional[0])
-      if (prioCheck != null) {
-        val nextIsSplit = allPositional.getOrNull(1)?.uppercase() in setOf("SPLIT", "S")
-        val isSingleP = firstUpper == "P"
-        val looksLikeDynamicWithPrio = allPositional.size >= 5 &&
-          resolveCategoryAlias(allPositional[2], allowSinglePForPersonalGoals = false) != null &&
-          parseFlexibleTime(allPositional[3]) != null
-        if (nextIsSplit || isSingleP || looksLikeDynamicWithPrio) {
-          isHighPriority = prioCheck
-          cmdTokens = allPositional.drop(1)
-        }
-      }
-
-      if (cmdTokens.isEmpty()) {
-        diagnostics.add(failDiagnostic(lineNum, rawLine, "Missing task or directive after Priority marker."))
+      val prioCheck = parsePriorityPrefix(firstTrimmed)
+      if (prioCheck != null && ANCHOR_PREFIX_REGEX.matches(secondTrimmed) &&
+        (secondTrimmed.equals("ANCHOR", ignoreCase = true) ||
+          secondTrimmed.equals("A", ignoreCase = true) ||
+          allPositional.getOrNull(2)?.trim()?.toIntOrNull() != null)
+      ) {
+        diagnostics.add(failDiagnostic(lineNum, rawLine, "Anchors do not take Priority prefix. Start with 'Anchor | Slot | ...'."))
         continue
       }
 
-      val cmdUpper = cmdTokens[0].uppercase()
-      if (cmdUpper == "ANCHOR" || cmdUpper == "A") {
-        diagnostics.add(failDiagnostic(lineNum, rawLine, "Anchors do not take Priority prefix. Start with 'A | Slot | ...'."))
-        continue
-      }
-
-      // DIRECTIVE 2: SPLIT (S | ... or SPLIT | ...)
-      if (cmdUpper == "SPLIT" || cmdUpper == "S") {
+      // DIRECTIVE 2: SPLIT ([Priority |] s|sp|spl|spli|split | ...)
+      val isDirectSplit = SPLIT_PREFIX_REGEX.matches(firstTrimmed) && parseFlexibleTime(secondTrimmed) == null
+      val isPrioritySplit = prioCheck != null && SPLIT_PREFIX_REGEX.matches(secondTrimmed) &&
+        parseFlexibleTime(allPositional.getOrNull(2).orEmpty()) == null
+      if (isDirectSplit || isPrioritySplit) {
+        val isHighPriority = if (isPrioritySplit) prioCheck!! else false
+        val splitTokens = if (isPrioritySplit) allPositional.drop(2) else allPositional.drop(1)
         val (diag, twinPair) = parseSplitLine(
           lineNum = lineNum,
           rawLine = rawLine,
           isHighPriority = isHighPriority,
-          tokens = cmdTokens.drop(1),
+          tokens = splitTokens,
           silentModifiers = silentModifiers
         )
         diagnostics.add(diag)
@@ -634,12 +641,11 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         continue
       }
 
-      // DIRECTIVE 3: DYNAMIC (Format A 0m Reminder / Format B Timed Task)
+      // DIRECTIVE 3: DYNAMIC ([Priority] | [Category] | Title | Start Time | ...)
       val diag = parseDynamicLine(
         lineNum = lineNum,
         rawLine = rawLine,
-        isHighPriority = isHighPriority,
-        tokens = cmdTokens,
+        tokens = allPositional,
         silentModifiers = silentModifiers
       )
       diagnostics.add(diag)
@@ -729,10 +735,10 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
 
     return when (slot) {
       1 -> {
-        // A | 1 | Title | Dur | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days]
+        // Anchor | 1 | Title | Dur | [StartVoice] | [EndVoice] | [Notif] | [AutoDND]
         if (posTokens.size < 4) {
           return AnchorParseOutcome(
-            failDiagnostic(lineNum, rawLine, "Slot 1 (Sleep) requires: A | 1 | Title | Duration | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days]")
+            failDiagnostic(lineNum, rawLine, "Slot 1 (Sleep) requires: Anchor | 1 | Title | Target Sleep | [StartVoice] | [EndVoice] | [Notif] | [AutoDND]")
           )
         }
         val title = posTokens[2]
@@ -747,7 +753,8 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         val flags = extractNotifDndDaysFromRight(
           tokens = posTokens.drop(4),
           allowNoneDays = false,
-          allowTrailingNumericAutoDndWithoutNotif = true
+          allowTrailingNumericAutoDndWithoutNotif = true,
+          maxCoreTokensBeforeNotif = 2
         )
         if (flags.errorMessage != null) {
           return AnchorParseOutcome(failDiagnostic(lineNum, rawLine, flags.errorMessage))
@@ -789,13 +796,13 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
           isPausedTodayOnly = pauseParse.isPausedTodayOnly,
           isPausedIndefinitely = pauseParse.isPausedIndefinitely,
           pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
-          selectedDays = flags.selectedDays
+          selectedDays = RoutineDay.allDays()
         )
         AnchorParseOutcome(ConsoleLineDiagnostic(lineNum, rawLine, isValid = true, parsedTask = task))
       }
 
       5 -> {
-        // A | 5 | Title | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days]
+        // Anchor | 5 | Title | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days]
         val title = posTokens[2]
         if (title.isBlank()) {
           return AnchorParseOutcome(failDiagnostic(lineNum, rawLine, "Slot 5 title cannot be empty."))
@@ -803,7 +810,8 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         val flags = extractNotifDndDaysFromRight(
           tokens = posTokens.drop(3),
           allowNoneDays = true,
-          allowTrailingNumericAutoDndWithoutNotif = true
+          allowTrailingNumericAutoDndWithoutNotif = true,
+          maxCoreTokensBeforeNotif = 2
         )
         if (flags.errorMessage != null) {
           return AnchorParseOutcome(failDiagnostic(lineNum, rawLine, flags.errorMessage))
@@ -811,7 +819,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         val voices = flags.coreTokens
         if (voices.size > 2) {
           return AnchorParseOutcome(
-            failDiagnostic(lineNum, rawLine, "Slot 5 takes no StartTime or Duration: A | 5 | Title | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days].")
+            failDiagnostic(lineNum, rawLine, "Slot 5 takes no StartTime or Duration: Anchor | 5 | Title | [StartVoice] | [EndVoice] | [Notif] | [AutoDND] | [Days].")
           )
         }
         val startVoice = voices.getOrNull(0)?.trim().orEmpty()
@@ -849,11 +857,11 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
 
       3 -> {
         val tok2 = posTokens[2].trim()
-        if (tok2.equals("Fri", ignoreCase = true) || tok2.equals("Friday", ignoreCase = true)) {
-          // A | 3 | Fri | FriTitle | FriStart | FriDur | [FriStartVoice] | [FriEndVoice] | [Notif] | [AutoDND] | [Days]
+        if (FRIDAY_PREFIX_REGEX.matches(tok2)) {
+          // Anchor | 3 | Friday | FriTitle | FriStart | FriDur | [FriStartVoice] | [FriEndVoice] | [Notif] | [AutoDND]
           if (posTokens.size < 6) {
             return AnchorParseOutcome(
-              failDiagnostic(lineNum, rawLine, "Friday Slot 3 requires: A | 3 | Fri | FriTitle | FriStart | FriDur")
+              failDiagnostic(lineNum, rawLine, "Friday Slot 3 requires: Anchor | 3 | Friday | Title | Start Time | Duration")
             )
           }
           val friTitle = posTokens[3]
@@ -871,7 +879,8 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
           val flags = extractNotifDndDaysFromRight(
             tokens = posTokens.drop(6),
             allowNoneDays = false,
-            allowTrailingNumericAutoDndWithoutNotif = true
+            allowTrailingNumericAutoDndWithoutNotif = true,
+            maxCoreTokensBeforeNotif = 2
           )
           if (flags.errorMessage != null) {
             return AnchorParseOutcome(failDiagnostic(lineNum, rawLine, flags.errorMessage))
@@ -970,7 +979,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
   ): AnchorParseOutcome {
     if (posTokens.size < 5) {
       return AnchorParseOutcome(
-        failDiagnostic(lineNum, rawLine, "Anchor requires: A | $slot | Title | Start | Duration")
+        failDiagnostic(lineNum, rawLine, "Anchor requires: Anchor | $slot | Title | Start Time | Duration")
       )
     }
     val title = posTokens[2]
@@ -989,7 +998,8 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     val flags = extractNotifDndDaysFromRight(
       tokens = posTokens.drop(5),
       allowNoneDays = false,
-      allowTrailingNumericAutoDndWithoutNotif = true
+      allowTrailingNumericAutoDndWithoutNotif = true,
+      maxCoreTokensBeforeNotif = 2
     )
     if (flags.errorMessage != null) {
       return AnchorParseOutcome(failDiagnostic(lineNum, rawLine, flags.errorMessage))
@@ -1031,7 +1041,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
       isPausedTodayOnly = pauseParse.isPausedTodayOnly,
       isPausedIndefinitely = pauseParse.isPausedIndefinitely,
       pausedUntilDateMillis = pauseParse.pausedUntilDateMillis,
-      selectedDays = flags.selectedDays
+      selectedDays = RoutineDay.allDays()
     )
     return AnchorParseOutcome(ConsoleLineDiagnostic(lineNum, rawLine, isValid = true, parsedTask = task))
   }
@@ -1043,34 +1053,58 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     tokens: List<String>,
     silentModifiers: Map<String, String>
   ): Pair<ConsoleLineDiagnostic, List<RoutineTask>> {
-    // S | Category | TotalPool | S1Title | S1Start | S1Dur | [S1StartVoice] | [S1EndVoice] | [S1Safety] | S2Title | S2Start | [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]
-    if (tokens.size < 7) {
+    // Split | [Category] | TotalPool | S1Title | S1Start | S1Dur | [S1Safety] | [S1StartVoice] | [S1EndVoice] | S2Title | S2Start | [S2Safety] | [S2StartVoice] | [S2EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]
+    if (tokens.size < 6) {
       return failDiagnostic(
         lineNum,
         rawLine,
-        "SPLIT requires: S | Category | TotalPool | S1Title | S1Start | S1Dur | S2Title | S2Start"
+        "SPLIT requires: Split | [Category] | Total Duration | S1 Title | S1 Start | S1 Duration | S2 Title | S2 Start"
       ) to emptyList()
     }
 
-    val category = resolveCategoryAlias(tokens[0], allowSinglePForPersonalGoals = true)
-      ?: return failDiagnostic(lineNum, rawLine, "Unknown category '${tokens[0]}' in SPLIT.") to emptyList()
+    val firstTok = tokens[0].trim()
+    val category: String
+    val poolIdx: Int
+    if (firstTok.isEmpty()) {
+      category = "general"
+      poolIdx = 1
+    } else {
+      val resolvedCat = resolveCategoryAlias(firstTok, allowSinglePForPersonalGoals = true)
+      if (resolvedCat != null) {
+        category = resolvedCat
+        poolIdx = 1
+      } else if (parseDurationValue(firstTok, isSplitTotalPool = true) != null) {
+        category = "general"
+        poolIdx = 0
+      } else {
+        return failDiagnostic(lineNum, rawLine, "Unknown category '$firstTok' in SPLIT.") to emptyList()
+      }
+    }
 
-    val totalPool = parseDurationValue(tokens[1], isSplitTotalPool = true)
+    if (tokens.size < poolIdx + 6) {
+      return failDiagnostic(
+        lineNum,
+        rawLine,
+        "SPLIT requires: Split | [Category] | Total Duration | S1 Title | S1 Start | S1 Duration | S2 Title | S2 Start"
+      ) to emptyList()
+    }
+
+    val totalPool = parseDurationValue(tokens[poolIdx], isSplitTotalPool = true)
       ?: return failDiagnostic(
         lineNum,
         rawLine,
-        "Invalid SPLIT total pool '${tokens[1]}'. Use 1..12 (hours), H:MM (2:30), 2h, or >=13 minutes."
+        "Invalid SPLIT total pool '${tokens[poolIdx]}'. Use 1..12 (hours), H:MM (2:30), 2h, or >=13 minutes."
       ) to emptyList()
 
-    val s1Title = tokens[2]
+    val s1Title = tokens[poolIdx + 1]
     if (s1Title.isBlank()) {
       return failDiagnostic(lineNum, rawLine, "SPLIT Session 1 title cannot be empty.") to emptyList()
     }
-    val s1Start = parseFlexibleTime(tokens[3])
-      ?: return failDiagnostic(lineNum, rawLine, "Invalid Session 1 start time '${tokens[3]}'.") to emptyList()
+    val s1Start = parseFlexibleTime(tokens[poolIdx + 2])
+      ?: return failDiagnostic(lineNum, rawLine, "Invalid Session 1 start time '${tokens[poolIdx + 2]}'.") to emptyList()
 
-    val s1Dur = parseDurationValue(tokens[4], isSplitTotalPool = false)
-      ?: return failDiagnostic(lineNum, rawLine, "Invalid Session 1 duration '${tokens[4]}'. Use minutes or H:MM.") to emptyList()
+    val s1Dur = parseDurationValue(tokens[poolIdx + 3], isSplitTotalPool = false)
+      ?: return failDiagnostic(lineNum, rawLine, "Invalid Session 1 duration '${tokens[poolIdx + 3]}'. Use minutes or H:MM.") to emptyList()
 
     if (s1Dur < 1) {
       return failDiagnostic(lineNum, rawLine, "Session 1 duration must be at least 1 minute.") to emptyList()
@@ -1084,9 +1118,10 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     }
     val s2Dur = totalPool - s1Dur
 
-    // Find S2Start: first valid time token at index >= 6 (leaving index >= 5 for S2Title)
+    // Find S2Start: first valid time token at index >= poolIdx + 5 (leaving >= 1 token for S2Title)
+    val betweenStartIdx = poolIdx + 4
     var s2StartIdx = -1
-    for (i in 6 until tokens.size) {
+    for (i in (betweenStartIdx + 1) until tokens.size) {
       if (parseFlexibleTime(tokens[i]) != null) {
         s2StartIdx = i
         break
@@ -1103,24 +1138,22 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     }
     val s2Start = parseFlexibleTime(tokens[s2StartIdx])!!
 
-    // Parse [S1StartVoice] | [S1EndVoice] | [S1Safety]
-    val between = tokens.subList(5, s2TitleIdx)
+    // Parse [S1 Safety] | [S1 Start Voice] | [S1 End Voice]
+    val between = tokens.subList(betweenStartIdx, s2TitleIdx)
+    var s1Safety = 0
     var s1StartVoice = ""
     var s1EndVoice = ""
-    var s1Safety = 0
     when {
       between.isEmpty() -> Unit
       between.size > 3 -> {
         return failDiagnostic(
           lineNum,
           rawLine,
-          "Too many fields between Session 1 duration and Session 2 title. Expected [S1StartVoice] | [S1EndVoice] | [S1Safety]."
+          "Too many fields between Session 1 duration and Session 2 title. Expected [S1 Safety] | [S1 Start Voice] | [S1 End Voice]."
         ) to emptyList()
       }
       between.size == 3 -> {
-        s1StartVoice = between[0].trim()
-        s1EndVoice = between[1].trim()
-        val sTok = between[2].trim()
+        val sTok = between[0].trim()
         if (sTok.isNotEmpty()) {
           val parsedSafety = parseNonNegativeIntMinutes(sTok)
           if (parsedSafety == null || parsedSafety > s1Dur) {
@@ -1132,37 +1165,54 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
           }
           s1Safety = parsedSafety
         }
+        s1StartVoice = between[1].trim()
+        s1EndVoice = between[2].trim()
+      }
+      between.size == 2 -> {
+        val t0 = between[0].trim()
+        if (t0.isEmpty() || SIGNED_MIN_REGEX.matches(t0)) {
+          if (t0.isNotEmpty()) {
+            val parsedSafety = parseNonNegativeIntMinutes(t0)
+            if (parsedSafety == null || parsedSafety > s1Dur) {
+              return failDiagnostic(
+                lineNum,
+                rawLine,
+                "Part 1 safety floor '$t0' must be between 0 and ${s1Dur}m."
+              ) to emptyList()
+            }
+            s1Safety = parsedSafety
+          }
+          s1StartVoice = between[1].trim()
+        } else {
+          s1StartVoice = t0
+          s1EndVoice = between[1].trim()
+        }
       }
       else -> {
-        val lastTrimmed = between.last().trim()
-        if (SIGNED_MIN_REGEX.matches(lastTrimmed)) {
-          val parsedSafety = parseNonNegativeIntMinutes(lastTrimmed)
+        val t0 = between[0].trim()
+        if (SIGNED_MIN_REGEX.matches(t0)) {
+          val parsedSafety = parseNonNegativeIntMinutes(t0)
           if (parsedSafety == null || parsedSafety > s1Dur) {
             return failDiagnostic(
               lineNum,
               rawLine,
-              "Part 1 safety floor '$lastTrimmed' must be between 0 and ${s1Dur}m."
+              "Part 1 safety floor '$t0' must be between 0 and ${s1Dur}m."
             ) to emptyList()
           }
           s1Safety = parsedSafety
-          if (between.size == 2) {
-            s1StartVoice = between[0].trim()
-          }
-        } else {
-          s1StartVoice = between[0].trim()
-          if (between.size >= 2) {
-            s1EndVoice = between[1].trim()
-          }
+        } else if (t0.isNotEmpty()) {
+          s1StartVoice = t0
         }
       }
     }
 
-    // Parse [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]
+    // Parse [S2 Safety] | [S2 Start Voice] | [S2 End Voice] | [Flexibility] | [Buffer] | [Notif] | [AutoDND] | [Days]
     val afterS2Start = tokens.subList(s2StartIdx + 1, tokens.size)
     val flags = extractNotifDndDaysFromRight(
       tokens = afterS2Start,
       allowNoneDays = false,
-      allowTrailingNumericAutoDndWithoutNotif = false
+      allowTrailingNumericAutoDndWithoutNotif = false,
+      maxCoreTokensBeforeNotif = 5
     )
     if (flags.errorMessage != null) {
       return failDiagnostic(lineNum, rawLine, flags.errorMessage) to emptyList()
@@ -1173,71 +1223,59 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
       return failDiagnostic(
         lineNum,
         rawLine,
-        "Too many positional fields in SPLIT Session 2 tail. Expected [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer]."
+        "Too many positional fields in SPLIT Session 2 tail. Expected [S2 Safety] | [S2 Start Voice] | [S2 End Voice] | [Flex] | [Buffer]."
       ) to emptyList()
     }
 
+    var s2Safety = 0
     var s2StartVoice = ""
     var s2EndVoice = ""
-    var s2Safety = 0
     var flex = 0
     var buffer = 0
 
-    if (core.size >= 3 && (SIGNED_MIN_REGEX.matches(core[2].trim()) || core[2].trim().isEmpty())) {
-      s2StartVoice = core[0].trim()
-      s2EndVoice = core[1].trim()
-      val s2SafetyTok = core[2].trim()
-      if (s2SafetyTok.isNotEmpty()) {
-        val parsed = parseNonNegativeIntMinutes(s2SafetyTok)
-        if (parsed == null || parsed > s2Dur) {
-          return failDiagnostic(lineNum, rawLine, "Part 2 safety floor '$s2SafetyTok' must be between 0 and ${s2Dur}m.") to emptyList()
+    if (core.isNotEmpty()) {
+      val rem = core.toMutableList()
+      val head = rem[0].trim()
+      if (head.isEmpty() || SIGNED_MIN_REGEX.matches(head)) {
+        if (head.isNotEmpty()) {
+          val parsed = parseNonNegativeIntMinutes(head)
+          if (parsed == null || parsed > s2Dur) {
+            return failDiagnostic(lineNum, rawLine, "Part 2 safety floor '$head' must be between 0 and ${s2Dur}m.") to emptyList()
+          }
+          s2Safety = parsed
         }
-        s2Safety = parsed
+        rem.removeAt(0)
       }
-      val flexTok = core.getOrNull(3)?.trim().orEmpty()
-      if (flexTok.isNotEmpty()) {
-        val parsed = parseNonNegativeIntMinutes(flexTok)
-          ?: return failDiagnostic(lineNum, rawLine, "Invalid Flex '$flexTok'.") to emptyList()
-        flex = parsed.coerceIn(0, 30)
+
+      // Extract up to 2 trailing numeric/blank tokens as [Flex] and [Buffer]
+      val trailingNums = mutableListOf<String>()
+      while (rem.isNotEmpty() && trailingNums.size < 2) {
+        val last = rem.last().trim()
+        if (SIGNED_MIN_REGEX.matches(last) || (last.isEmpty() && rem.size > 2)) {
+          trailingNums.add(0, rem.removeAt(rem.lastIndex).trim())
+        } else {
+          break
+        }
       }
-      val bufTok = core.getOrNull(4)?.trim().orEmpty()
-      if (bufTok.isNotEmpty()) {
-        val parsed = parseNonNegativeIntMinutes(bufTok)
-          ?: return failDiagnostic(lineNum, rawLine, "Invalid Buffer '$bufTok'.") to emptyList()
-        buffer = parsed.coerceIn(0, 30)
-      }
-    } else {
-      // Compact omitted fields: count trailing numeric tokens (up to 3 -> S2Safety, Flex, Buffer)
-      var numStart = core.size
-      while (numStart > 0 && core.size - numStart < 3 && SIGNED_MIN_REGEX.matches(core[numStart - 1].trim())) {
-        numStart--
-      }
-      val textPart = core.subList(0, numStart)
-      val numPart = core.subList(numStart, core.size)
-      if (textPart.size > 2) {
+
+      if (rem.size > 2) {
         return failDiagnostic(
           lineNum,
           rawLine,
-          "Unexpected field '${textPart[2]}' after Session 2 EndVoice."
+          "Unexpected field '${rem[2]}' after Session 2 EndVoice."
         ) to emptyList()
       }
-      s2StartVoice = textPart.getOrNull(0)?.trim().orEmpty()
-      s2EndVoice = textPart.getOrNull(1)?.trim().orEmpty()
-      if (numPart.isNotEmpty()) {
-        val parsed = parseNonNegativeIntMinutes(numPart[0])
-        if (parsed == null || parsed > s2Dur) {
-          return failDiagnostic(lineNum, rawLine, "Part 2 safety floor '${numPart[0]}' must be between 0 and ${s2Dur}m.") to emptyList()
-        }
-        s2Safety = parsed
-      }
-      if (numPart.size >= 2) {
-        val parsed = parseNonNegativeIntMinutes(numPart[1])
-          ?: return failDiagnostic(lineNum, rawLine, "Invalid Flex '${numPart[1]}'.") to emptyList()
+      s2StartVoice = rem.getOrNull(0)?.trim().orEmpty()
+      s2EndVoice = rem.getOrNull(1)?.trim().orEmpty()
+
+      if (trailingNums.isNotEmpty() && trailingNums[0].isNotEmpty()) {
+        val parsed = parseNonNegativeIntMinutes(trailingNums[0])
+          ?: return failDiagnostic(lineNum, rawLine, "Invalid Flex '${trailingNums[0]}'.") to emptyList()
         flex = parsed.coerceIn(0, 30)
       }
-      if (numPart.size >= 3) {
-        val parsed = parseNonNegativeIntMinutes(numPart[2])
-          ?: return failDiagnostic(lineNum, rawLine, "Invalid Buffer '${numPart[2]}'.") to emptyList()
+      if (trailingNums.size >= 2 && trailingNums[1].isNotEmpty()) {
+        val parsed = parseNonNegativeIntMinutes(trailingNums[1])
+          ?: return failDiagnostic(lineNum, rawLine, "Invalid Buffer '${trailingNums[1]}'.") to emptyList()
         buffer = parsed.coerceIn(0, 30)
       }
     }
@@ -1352,43 +1390,105 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
   private fun parseDynamicLine(
     lineNum: Int,
     rawLine: String,
-    isHighPriority: Boolean,
     tokens: List<String>,
     silentModifiers: Map<String, String>
   ): ConsoleLineDiagnostic {
-    if (tokens.size < 4) {
+    // [Priority] | [Category] | Title | Start Time | ...
+    var timeIdx = -1
+    for (i in 1..minOf(3, tokens.lastIndex)) {
+      if (parseFlexibleTime(tokens[i]) != null) {
+        timeIdx = i
+        break
+      }
+    }
+    if (timeIdx == -1) {
       return failDiagnostic(
         lineNum,
         rawLine,
-        "Requires: [P |] Title | Category | Start | Duration"
+        "Missing or invalid Start Time. Requires: [Priority] | [Category] | Title | Start Time | Duration"
       )
     }
 
-    val title = tokens[0]
+    var isHighPriority = false
+    val category: String
+    val title: String
+
+    when (timeIdx) {
+      1 -> {
+        category = "general"
+        title = tokens[0].trim()
+      }
+      2 -> {
+        val t0 = tokens[0].trim()
+        val prio = parsePriorityPrefix(t0)
+        if (prio != null) {
+          isHighPriority = prio
+          category = "general"
+          title = tokens[1].trim()
+        } else if (t0.isEmpty()) {
+          category = "general"
+          title = tokens[1].trim()
+        } else {
+          category = resolveCategoryAlias(t0, allowSinglePForPersonalGoals = false)
+            ?: return failDiagnostic(
+              lineNum,
+              rawLine,
+              "Unknown category '$t0'. Use Work, Studying, Eating, Break, General, Personal Goals, etc."
+            )
+          title = tokens[1].trim()
+        }
+      }
+      else -> {
+        // timeIdx == 3
+        val t0 = tokens[0].trim()
+        if (t0.isNotEmpty()) {
+          isHighPriority = parsePriorityPrefix(t0)
+            ?: return failDiagnostic(
+              lineNum,
+              rawLine,
+              "Invalid Priority '$t0'. Use P, Priority, High, Normal, or leave empty."
+            )
+        }
+        val t1 = tokens[1].trim()
+        category = if (t1.isEmpty()) {
+          "general"
+        } else {
+          resolveCategoryAlias(t1, allowSinglePForPersonalGoals = true)
+            ?: return failDiagnostic(
+              lineNum,
+              rawLine,
+              "Unknown category '$t1'. Use Work, Studying, Eating, Break, General, Personal Goals, etc."
+            )
+        }
+        title = tokens[2].trim()
+      }
+    }
+
     if (title.isBlank()) {
       return failDiagnostic(lineNum, rawLine, "Task title cannot be empty.")
     }
 
-    val category = resolveCategoryAlias(tokens[1], allowSinglePForPersonalGoals = false)
-      ?: return failDiagnostic(
-        lineNum,
-        rawLine,
-        "Unknown category '${tokens[1]}'. Use Work, Studying, Eating, Break, General, Personal Goals, etc."
-      )
+    val startMinutes = parseFlexibleTime(tokens[timeIdx])!!
 
-    val startMinutes = parseFlexibleTime(tokens[2])
-      ?: return failDiagnostic(
-        lineNum,
-        rawLine,
-        "Invalid start time '${tokens[2]}'. Use 12h AM/PM (9 AM, 9:05 AM) or 24h HH:mm (14:15)."
-      )
-
-    val duration = parseDurationValue(tokens[3], isSplitTotalPool = false)
-      ?: return failDiagnostic(
-        lineNum,
-        rawLine,
-        "Invalid duration '${tokens[3]}'. Use minutes (45, 0), H:MM (1:20), or 1h 30m."
-      )
+    val durTok = tokens.getOrNull(timeIdx + 1)?.trim()
+    val duration: Int
+    val tail: List<String>
+    if (durTok == null) {
+      duration = 0
+      tail = emptyList()
+    } else if (durTok.isEmpty()) {
+      duration = 0
+      tail = tokens.drop(timeIdx + 2)
+    } else {
+      val parsedDur = parseDurationValue(durTok, isSplitTotalPool = false)
+        ?: return failDiagnostic(
+          lineNum,
+          rawLine,
+          "Invalid duration '$durTok'. Use minutes (45, 0), H:MM (1:20), 1h 30m, or leave blank for 0m reminder."
+        )
+      duration = parsedDur
+      tail = tokens.drop(timeIdx + 2)
+    }
 
     val voiceVolume = silentModifiers["vol"]?.removeSuffix("%")?.trim()?.toIntOrNull()?.coerceIn(0, 100)?.div(100f) ?: 1.0f
     val enableHaptic = silentModifiers["haptic"]?.let { parseBoolMod(it, true) } ?: true
@@ -1399,85 +1499,103 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
       return failDiagnostic(lineNum, rawLine, pauseParse.errorMessage)
     }
 
-    val tail = tokens.drop(4)
-
     if (duration == 0) {
       // FORMAT A (Zero Duration 0m Reminder):
-      // [P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]
+      // [Priority] | [Category] | Title | Start Time | [0] | [Start Voice] | [Notification (Y/N)] | [Auto Delete Days (Y/N or 1..365)] | [Days]
       var working = tail.toMutableList()
       var selectedDays = RoutineDay.allDays()
       if (working.isNotEmpty() && working.last().isNotBlank() && isStandaloneDaysToken(working.last(), allowNone = false)) {
         selectedDays = parseDaysToken(working.removeAt(working.lastIndex))
       }
 
-      var isSoundAlertEnabled = true
+      var isSoundAlertEnabled = false
       var isAutoDeleteEnabled = false
       var autoDeleteDays = 7
+      var startVoice = ""
 
-      // Find optional Notif token
-      var notifIdx = -1
-      for (i in working.indices.reversed()) {
-        val tok = working[i].trim()
-        if (tok.isEmpty()) continue
-        if (isUnambiguousNotifToken(tok)) {
-          notifIdx = i
-          break
+      fun parseAutoDeleteField(rawDel: String): String? {
+        val delTok = rawDel.trim()
+        if (delTok.isEmpty()) return null
+        val upperDel = delTok.uppercase()
+        if (upperDel in setOf("N", "NO", "OFF", "FALSE")) {
+          isAutoDeleteEnabled = false
+          return null
         }
-        if (isBoolLikeNotifToken(tok) && i == working.size - 2) {
-          notifIdx = i
-          break
+        if (upperDel in setOf("Y", "YES", "ON", "TRUE")) {
+          isAutoDeleteEnabled = true
+          autoDeleteDays = 7
+          return null
         }
+        val parsedDays = delTok.removeSuffix("d").removeSuffix("D").trim().toIntOrNull()
+        if (parsedDays == null || parsedDays < 1) {
+          return "Invalid AutoDeleteDays '$delTok'. Use 1..365, Y, or N."
+        }
+        isAutoDeleteEnabled = true
+        autoDeleteDays = parsedDays.coerceIn(1, 365)
+        return null
       }
 
-      if (notifIdx != -1) {
-        parseNotifToken(working[notifIdx])?.let { isSoundAlertEnabled = it }
-        val afterNotif = working.subList(notifIdx + 1, working.size)
-        if (afterNotif.size > 1) {
-          return failDiagnostic(lineNum, rawLine, "Too many fields after Notification in 0m reminder. Expected [AutoDeleteDays].")
+      when {
+        working.size > 3 -> {
+          return failDiagnostic(
+            lineNum,
+            rawLine,
+            "Too many positional fields for 0m reminder: [Priority] | [Category] | Title | Start Time | [Start Voice] | [Notification (Y/N)] | [Auto Delete Days] | [Days]."
+          )
         }
-        if (afterNotif.size == 1) {
-          val delTok = afterNotif[0].trim()
-          if (delTok.isNotEmpty()) {
-            val upperDel = delTok.uppercase()
-            if (upperDel in setOf("N", "NO", "OFF", "FALSE")) {
-              isAutoDeleteEnabled = false
-            } else {
-              val parsedDays = delTok.removeSuffix("d").removeSuffix("D").trim().toIntOrNull()
-              if (parsedDays == null || parsedDays < 1) {
-                return failDiagnostic(lineNum, rawLine, "Invalid AutoDeleteDays '$delTok'. Use 1..365 or N.")
-              }
-              isAutoDeleteEnabled = true
-              autoDeleteDays = parsedDays.coerceIn(1, 365)
+        working.size == 3 -> {
+          startVoice = working[0].trim()
+          val notifTok = working[1].trim()
+          if (notifTok.isNotEmpty()) {
+            isSoundAlertEnabled = parseNotifToken(notifTok)
+              ?: return failDiagnostic(lineNum, rawLine, "Invalid Notification '$notifTok'. Use Y or N.")
+          }
+          parseAutoDeleteField(working[2])?.let { err ->
+            return failDiagnostic(lineNum, rawLine, err)
+          }
+        }
+        working.size == 2 -> {
+          val w0 = working[0].trim()
+          val w1 = working[1].trim()
+          val n0 = if (w0.isEmpty()) null else parseNotifToken(w0)
+          val w1IsNumber = Regex("^-?\\d+[dD]?$").matches(w1)
+          val n1 = if (w1.isEmpty()) null else parseNotifToken(w1)
+          when {
+            (n0 != null || w0.isEmpty()) && (w1IsNumber || w1.isEmpty() || n1 != null) -> {
+              if (n0 != null) isSoundAlertEnabled = n0
+              parseAutoDeleteField(w1)?.let { err -> return failDiagnostic(lineNum, rawLine, err) }
+            }
+            n1 != null && !w1IsNumber -> {
+              startVoice = w0
+              isSoundAlertEnabled = n1
+            }
+            w1IsNumber -> {
+              startVoice = w0
+              parseAutoDeleteField(w1)?.let { err -> return failDiagnostic(lineNum, rawLine, err) }
+            }
+            w1.isEmpty() -> {
+              startVoice = w0
+            }
+            else -> {
+              return failDiagnostic(lineNum, rawLine, "Invalid field '$w1' in 0m reminder. Expected [Notification (Y/N)] or [Auto Delete Days].")
             }
           }
         }
-        working = working.subList(0, notifIdx).toMutableList()
-      } else if (working.isNotEmpty()) {
-        val lastTrimmed = working.last().trim()
-        val upperLast = lastTrimmed.uppercase()
-        if (upperLast in setOf("N", "NO", "OFF", "FALSE")) {
-          isAutoDeleteEnabled = false
-          working.removeAt(working.lastIndex)
-        } else if (Regex("^-?\\d+[dD]?$").matches(lastTrimmed)) {
-          val parsedDays = lastTrimmed.removeSuffix("d").removeSuffix("D").trim().toIntOrNull()
-          if (parsedDays == null || parsedDays < 1) {
-            return failDiagnostic(lineNum, rawLine, "Invalid AutoDeleteDays '$lastTrimmed'. Use 1..365 or N.")
+        working.size == 1 -> {
+          val w0 = working[0].trim()
+          if (w0.isNotEmpty()) {
+            val asNotif = parseNotifToken(w0)
+            if (asNotif != null && !Regex("^-?\\d+$").matches(w0)) {
+              isSoundAlertEnabled = asNotif
+            } else if (Regex("^-?\\d+[dD]?$").matches(w0)) {
+              parseAutoDeleteField(w0)?.let { err -> return failDiagnostic(lineNum, rawLine, err) }
+            } else {
+              startVoice = w0
+            }
           }
-          isAutoDeleteEnabled = true
-          autoDeleteDays = parsedDays.coerceIn(1, 365)
-          working.removeAt(working.lastIndex)
         }
       }
 
-      if (working.size > 1) {
-        return failDiagnostic(
-          lineNum,
-          rawLine,
-          "Too many positional fields for 0m reminder: [P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]."
-        )
-      }
-
-      val startVoice = working.getOrNull(0)?.trim().orEmpty()
       val isVoiceEnabled = startVoice.isNotBlank()
       val notifTitle = silentModifiers["notiftitle"] ?: title
       val notifBody = silentModifiers["notifbody"] ?: startVoice
@@ -1526,11 +1644,12 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     }
 
     // FORMAT B (Timed Dynamic Task > 0m):
-    // [P |] Title | Category | Start | Dur | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]
+    // [Priority] | [Category] | Title | Start Time | Duration | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]
     val flags = extractNotifDndDaysFromRight(
       tokens = tail,
       allowNoneDays = false,
-      allowTrailingNumericAutoDndWithoutNotif = false
+      allowTrailingNumericAutoDndWithoutNotif = false,
+      maxCoreTokensBeforeNotif = 4
     )
     if (flags.errorMessage != null) {
       return failDiagnostic(lineNum, rawLine, flags.errorMessage)
@@ -1633,7 +1752,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
   }
 
   /**
-   * Context-aware inline syntax ghost prediction recommendation (v2.5 tag-free positional).
+   * Context-aware inline syntax ghost prediction recommendation (v2.6 form-order positional).
    */
   fun getSyntaxPrediction(currentLine: String): String? {
     val trimmed = currentLine.trim()
@@ -1642,55 +1761,64 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
     }
 
     val rawTokens = trimmed.split("|").map { it.trim() }
-    val firstUpper = rawTokens[0].uppercase()
+    val firstTrimmed = rawTokens[0]
     val pipeCount = currentLine.count { it == '|' }
     val endsWithPipe = currentLine.trimEnd().endsWith("|")
     val endsWithSpace = currentLine.endsWith(" ")
 
     // ANCHOR branch
-    if (firstUpper == "A" || firstUpper == "ANCHOR") {
+    if (ANCHOR_PREFIX_REGEX.matches(firstTrimmed) &&
+      (firstTrimmed.equals("A", ignoreCase = true) ||
+        firstTrimmed.equals("ANCHOR", ignoreCase = true) ||
+        rawTokens.getOrNull(1)?.toIntOrNull() != null)
+    ) {
       val slot = rawTokens.getOrNull(1)?.toIntOrNull()
       val templateTokens: List<String> = when (slot) {
-        1 -> listOf("A", "1", "Sleep", "6:00", "Sleep time", "Wake up", "Sound", "0", "D")
-        5 -> listOf("A", "5", "Break", "Break time", "Break over", "Sound", "N", "D")
+        1 -> listOf("A", "1", "Sleep", "6:00", "Sleep time", "Wake up", "Y", "0")
+        5 -> listOf("A", "5", "Break", "Break time", "Break over", "Y", "N", "D")
         3 -> {
-          val isFri = rawTokens.getOrNull(2)?.let {
-            it.equals("Fri", ignoreCase = true) || it.equals("Friday", ignoreCase = true)
-          } == true
+          val isFri = rawTokens.getOrNull(2)?.let { FRIDAY_PREFIX_REGEX.matches(it) } == true
           if (isFri) {
-            listOf("A", "3", "Fri", "Jumu'ah", "12:30 PM", "2:00", "Jumu'ah time", "Jumu'ah complete", "Sound", "8", "Fri")
+            listOf("A", "3", "Fri", "Jumu'ah", "12:30 PM", "2:00", "Jumu'ah time", "Jumu'ah complete", "Y", "8")
           } else {
-            listOf("A", "3", "Dhuhr", "1:15 PM", "35", "Dhuhr time", "Dhuhr complete", "Sound", "8", "D")
+            listOf("A", "3", "Dhuhr", "1:15 PM", "35", "Dhuhr time", "Dhuhr complete", "Y", "8")
           }
         }
-        else -> listOf("A", "2", "Fajr", "5:00 AM", "35", "Fajr time", "Fajr complete", "Sound", "8", "D")
+        else -> listOf("A", "2", "Fajr", "5:00 AM", "35", "Fajr time", "Fajr complete", "Y", "8")
       }
       return buildRemainingPrediction(templateTokens, pipeCount, endsWithPipe, endsWithSpace)
     }
 
     // Priority + SPLIT or SPLIT branch
-    val hasPriority = firstUpper == "P"
-    val splitOffset = if (hasPriority && rawTokens.getOrNull(1)?.uppercase() in setOf("S", "SPLIT")) 1 else 0
-    if (firstUpper == "S" || firstUpper == "SPLIT" || splitOffset == 1) {
+    val hasPriority = parsePriorityPrefix(firstTrimmed) != null
+    val secondTrimmed = rawTokens.getOrNull(1)?.trim().orEmpty()
+    val splitOffset = if (hasPriority && SPLIT_PREFIX_REGEX.matches(secondTrimmed)) 1 else 0
+    if (SPLIT_PREFIX_REGEX.matches(firstTrimmed) || splitOffset == 1) {
       val base = listOf(
         "S", "Work", "2",
-        "Focus Part 1", "9:00 AM", "1:00", "Start part 1", "Part 1 done", "15",
-        "Focus Part 2", "4:00 PM", "Start part 2", "Part 2 done", "15",
-        "10", "5", "Sound", "5", "D"
+        "Focus Part 1", "9:00 AM", "1:00", "15", "Start part 1", "Part 1 done",
+        "Focus Part 2", "4:00 PM", "15", "Start part 2", "Part 2 done",
+        "10", "5", "Y", "5", "D"
       )
       val templateTokens = if (splitOffset == 1) listOf("P") + base else base
       return buildRemainingPrediction(templateTokens, pipeCount, endsWithPipe, endsWithSpace)
     }
 
-    // Check 0m Reminder vs Timed Dynamic Task
-    val durIdx = if (hasPriority) 4 else 3
+    // Dynamic Tasks ([Priority] | [Category] | Title | Start Time | ...)
+    val hasCatAndTitle = resolveCategoryAlias(firstTrimmed, allowSinglePForPersonalGoals = false) != null && !hasPriority
+    val durIdx = when {
+      hasPriority && rawTokens.getOrNull(1)?.let { resolveCategoryAlias(it, allowSinglePForPersonalGoals = true) != null } == true -> 4
+      hasPriority || hasCatAndTitle -> 3
+      else -> 2
+    }
     val durTok = rawTokens.getOrNull(durIdx)?.trim()
     val isZeroReminder = durTok == "0" || durTok.equals("0m", ignoreCase = true)
     val templateTokens = when {
-      isZeroReminder && hasPriority -> listOf("P", "Vitamin Dose", "Eating", "8:00 AM", "0", "Time for vitamins", "Sound", "7", "D")
-      isZeroReminder -> listOf("Vitamin Dose", "Eating", "8:00 AM", "0", "Time for vitamins", "Sound", "7", "D")
-      hasPriority -> listOf("P", "Deep Focus", "Work", "9:00 AM", "45", "Start deep focus", "Session complete", "10", "5", "Sound", "5", "D")
-      else -> listOf("Deep Focus", "Work", "9:00 AM", "45", "Start deep focus", "Session complete", "10", "5", "Sound", "5", "D")
+      isZeroReminder && hasPriority -> listOf("P", "Eating", "Vitamin Dose", "8:00 AM", "0", "Time for vitamins", "Y", "7", "D")
+      isZeroReminder -> listOf("Eating", "Vitamin Dose", "8:00 AM", "0", "Time for vitamins", "Y", "7", "D")
+      hasPriority -> listOf("P", "Work", "Deep Focus", "9:00 AM", "45", "Start deep focus", "Session complete", "10", "5", "Y", "5", "D")
+      hasCatAndTitle -> listOf("Work", "Deep Focus", "9:00 AM", "45", "Start deep focus", "Session complete", "10", "5", "Y", "5", "D")
+      else -> listOf("Work", "Deep Focus", "9:00 AM", "45", "Start deep focus", "Session complete", "10", "5", "Y", "5", "D")
     }
     return buildRemainingPrediction(templateTokens, pipeCount, endsWithPipe, endsWithSpace)
   }
@@ -1713,7 +1841,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
   }
 
   /**
-   * Lossless v2.5 export in tag-free positional syntax (no # comments or blank lines).
+   * Lossless v2.6 export in form-order positional syntax (no # comments or blank lines).
    * Preserves originalStartTimeMinute and originalDurationMinutes and round-trips cleanly via parse().
    */
   fun generateRoutineScript(
@@ -1730,7 +1858,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
       val title = anchor.title
       val startVoice = if (anchor.isVoiceEnabled) anchor.voiceMessage else ""
       val endVoice = if (anchor.isVoiceEnabled && (slot == 5 || anchor.durationMinutes > 0)) anchor.endVoiceMessage else ""
-      val notifStr = if (anchor.isSoundAlertEnabled) "Sound" else "Mute"
+      val notifStr = if (anchor.isSoundAlertEnabled) "Y" else "N"
       val dndStr = if (anchor.enableDnd && (slot == 5 || anchor.durationMinutes > 0)) {
         anchor.dndDelayMinutes.coerceIn(0, 25).toString()
       } else {
@@ -1743,7 +1871,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         1 -> mutableListOf(
           "A", "1", title,
           formatExportDuration(anchor.durationMinutes.coerceIn(0, 720)),
-          startVoice, endVoice, notifStr, dndStr, daysStr
+          startVoice, endVoice, notifStr, dndStr
         )
         5 -> mutableListOf(
           "A", "5", title,
@@ -1753,7 +1881,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
           "A", slot.toString(), title,
           formatExportTime12h(anchor.startTimeMinute),
           formatExportDuration(anchor.durationMinutes),
-          startVoice, endVoice, notifStr, dndStr, daysStr
+          startVoice, endVoice, notifStr, dndStr
         )
       }
 
@@ -1778,8 +1906,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
           friStartVoice,
           friEndVoice,
           notifStr,
-          dndStr,
-          "Fri"
+          dndStr
         )
         sb.appendLine(friParts.joinToString(" | "))
       }
@@ -1812,7 +1939,7 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
             val s2Safety = p2.fluidSafetyFloorMinutes.coerceIn(0, p2BirthDur)
             val flex = maxOf(p1.toleranceMinutes, p1.customFlexibilityMinutes).coerceIn(0, 30)
             val buffer = p1.interTaskBufferMinutes.coerceIn(0, 30)
-            val notifStr = if (p1.isSoundAlertEnabled) "Sound" else "Mute"
+            val notifStr = if (p1.isSoundAlertEnabled) "Y" else "N"
             val dndStr = if (p1.enableDnd) p1.dndDelayMinutes.coerceIn(0, 25).toString() else "N"
             val daysStr = formatDaysToken(p1.selectedDays)
 
@@ -1826,14 +1953,14 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
                 p1.title,
                 p1Start,
                 formatExportDuration(p1BirthDur),
+                s1Safety.toString(),
                 s1StartVoice,
                 s1EndVoice,
-                s1Safety.toString(),
                 p2.title,
                 p2Start,
+                s2Safety.toString(),
                 s2StartVoice,
                 s2EndVoice,
-                s2Safety.toString(),
                 flex.toString(),
                 buffer.toString(),
                 notifStr,
@@ -1861,13 +1988,13 @@ P | সাপ্তাহিক পর্যালোচনা ও পরিক�
         val birthStart = formatExportTime12h(task.originalStartTimeMinute ?: task.startTimeMinute)
         val catTitle = RoutineDomainPalette.forId(task.category).title
         val startVoice = if (task.isVoiceEnabled) task.voiceMessage else ""
-        val notifStr = if (task.isSoundAlertEnabled) "Sound" else "Mute"
+        val notifStr = if (task.isSoundAlertEnabled) "Y" else "N"
         val daysStr = formatDaysToken(task.selectedDays)
 
         val parts = mutableListOf<String>()
         if (task.isHighPriority) parts.add("P")
-        parts.add(task.title)
         parts.add(catTitle)
+        parts.add(task.title)
         parts.add(birthStart)
         parts.add(formatExportDuration(birthDur))
 

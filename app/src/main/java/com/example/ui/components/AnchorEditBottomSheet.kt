@@ -218,60 +218,60 @@ fun AnchorEditBottomSheet(
   val initialVoiceVolume = remember(anchor) { anchor.voiceVolume }
   val initialDays = remember(anchor) { anchor.selectedDays }
   val initialRingtoneUri = remember(anchor) { anchor.customRingtoneUri }
-  val initialRingtoneTitle = remember(anchor) { anchor.customRingtoneTitle }
-  val initialFridayTitle = remember(anchor) { anchor.fridayTitle }
-  val initialFridayStartMin = remember(anchor) { anchor.fridayStartTimeMinute }
-  val initialFridayDuration = remember(anchor) { anchor.fridayDurationMinutes }
+  val initialRingtoneTitle = remember(anchor) { anchor.customRingtoneTitle ?: "Default Chime" }
+  val initialFridayTitle = remember(anchor) { anchor.fridayTitle ?: "Friday Jumu'ah & Reflection" }
+  val initialFridayStartMin = remember(anchor) { anchor.fridayStartTimeMinute ?: (12 * 60 + 45) }
+  val initialFridayDuration = remember(anchor) { anchor.fridayDurationMinutes ?: 105 }
   val initialFridayVoice = remember(anchor) { anchor.fridayVoiceMessage ?: "" }
   val initialEndVoice = remember(anchor) { anchor.endVoiceMessage }
   val initialFridayEndVoice = remember(anchor) { anchor.fridayEndVoiceMessage ?: "" }
 
-  // State Declarations
-  var title by remember { mutableStateOf(anchor.title) }
-  var startHour by remember { mutableIntStateOf(anchor.startTimeMinute / 60) }
-  var startMinute by remember { mutableIntStateOf(anchor.startTimeMinute % 60) }
+  // State Declarations (keyed on anchor so updating anchor prop resets snapshots cleanly)
+  var title by remember(anchor) { mutableStateOf(anchor.title) }
+  var startHour by remember(anchor) { mutableIntStateOf(anchor.startTimeMinute / 60) }
+  var startMinute by remember(anchor) { mutableIntStateOf(anchor.startTimeMinute % 60) }
 
-  var durationHours by remember { mutableIntStateOf(anchor.durationMinutes / 60) }
-  var durationMins by remember { mutableIntStateOf(anchor.durationMinutes % 60) }
+  var durationHours by remember(anchor) { mutableIntStateOf(anchor.durationMinutes / 60) }
+  var durationMins by remember(anchor) { mutableIntStateOf(anchor.durationMinutes % 60) }
 
-  var hoursInput by remember {
+  var hoursInput by remember(anchor) {
     mutableStateOf(if (anchor.durationMinutes / 60 > 0) (anchor.durationMinutes / 60).toString() else "")
   }
-  var minsInput by remember {
+  var minsInput by remember(anchor) {
     mutableStateOf(if (anchor.durationMinutes % 60 > 0) (anchor.durationMinutes % 60).toString() else "")
   }
 
-  var voiceMessage by remember { mutableStateOf(anchor.voiceMessage) }
-  var endVoiceMessage by remember { mutableStateOf(anchor.endVoiceMessage) }
-  var isDndEnabled by remember { mutableStateOf(anchor.enableDnd) }
-  var dndDelayMinutes by remember { mutableIntStateOf(anchor.dndDelayMinutes) }
-  var isSoundAlertEnabled by remember { mutableStateOf(anchor.isSoundAlertEnabled) }
-  var enableHaptic by remember { mutableStateOf(anchor.enableHaptic) }
-  var isVoiceEnabled by remember { mutableStateOf(anchor.isVoiceEnabled) }
-  var voiceVolume by remember { mutableFloatStateOf(anchor.voiceVolume) }
-  var selectedDays by remember { mutableStateOf(anchor.selectedDays) }
-  var customRingtoneUri by remember { mutableStateOf(anchor.customRingtoneUri) }
-  var customRingtoneTitle by remember { mutableStateOf(anchor.customRingtoneTitle ?: "Default Chime") }
+  var voiceMessage by remember(anchor) { mutableStateOf(anchor.voiceMessage) }
+  var endVoiceMessage by remember(anchor) { mutableStateOf(anchor.endVoiceMessage) }
+  var isDndEnabled by remember(anchor) { mutableStateOf(anchor.enableDnd) }
+  var dndDelayMinutes by remember(anchor) { mutableIntStateOf(anchor.dndDelayMinutes) }
+  var isSoundAlertEnabled by remember(anchor) { mutableStateOf(anchor.isSoundAlertEnabled) }
+  var enableHaptic by remember(anchor) { mutableStateOf(anchor.enableHaptic) }
+  var isVoiceEnabled by remember(anchor) { mutableStateOf(anchor.isVoiceEnabled) }
+  var voiceVolume by remember(anchor) { mutableFloatStateOf(anchor.voiceVolume) }
+  var selectedDays by remember(anchor) { mutableStateOf(anchor.selectedDays) }
+  var customRingtoneUri by remember(anchor) { mutableStateOf(anchor.customRingtoneUri) }
+  var customRingtoneTitle by remember(anchor) { mutableStateOf(anchor.customRingtoneTitle ?: "Default Chime") }
 
   // Slot 3 Dual Mode State
-  var activeSlot3Tab by remember { mutableIntStateOf(0) } // 0 = Regular Days, 1 = Friday Mode
-  var fridayTitle by remember { mutableStateOf(anchor.fridayTitle ?: "Friday Jumu'ah & Reflection") }
+  var activeSlot3Tab by remember(anchor) { mutableIntStateOf(0) } // 0 = Regular Days, 1 = Friday Mode
+  var fridayTitle by remember(anchor) { mutableStateOf(anchor.fridayTitle ?: "Friday Jumu'ah & Reflection") }
   val defaultFridayStart = anchor.fridayStartTimeMinute ?: (12 * 60 + 45) // 12:45 PM default
-  var fridayStartHour by remember { mutableIntStateOf(defaultFridayStart / 60) }
-  var fridayStartMinute by remember { mutableIntStateOf(defaultFridayStart % 60) }
+  var fridayStartHour by remember(anchor) { mutableIntStateOf(defaultFridayStart / 60) }
+  var fridayStartMinute by remember(anchor) { mutableIntStateOf(defaultFridayStart % 60) }
   val defaultFridayDuration = anchor.fridayDurationMinutes ?: 105 // 1h 45m
-  var fridayDurationHours by remember { mutableIntStateOf(defaultFridayDuration / 60) }
-  var fridayDurationMins by remember { mutableIntStateOf(defaultFridayDuration % 60) }
-  var friHoursInput by remember {
+  var fridayDurationHours by remember(anchor) { mutableIntStateOf(defaultFridayDuration / 60) }
+  var fridayDurationMins by remember(anchor) { mutableIntStateOf(defaultFridayDuration % 60) }
+  var friHoursInput by remember(anchor) {
     mutableStateOf((defaultFridayDuration / 60).toString())
   }
-  var friMinsInput by remember {
+  var friMinsInput by remember(anchor) {
     mutableStateOf((defaultFridayDuration % 60).toString())
   }
-  var fridayVoiceMessage by remember {
+  var fridayVoiceMessage by remember(anchor) {
     mutableStateOf(anchor.fridayVoiceMessage ?: "")
   }
-  var fridayEndVoiceMessage by remember {
+  var fridayEndVoiceMessage by remember(anchor) {
     mutableStateOf(anchor.fridayEndVoiceMessage ?: "")
   }
 
@@ -490,7 +490,7 @@ fun AnchorEditBottomSheet(
     }
   }
 
-  val hasUnsavedChanges by remember {
+  val hasUnsavedChanges by remember(anchor) {
     derivedStateOf {
       title != initialTitle ||
       (durationHours * 60 + durationMins) != initialDuration ||

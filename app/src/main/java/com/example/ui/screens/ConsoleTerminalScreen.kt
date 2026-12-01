@@ -31,19 +31,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Anchor
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -359,7 +364,7 @@ fun ConsoleTerminalScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "CLI GRAMMAR GUIDE (v2.5)",
+              text = "CLI GRAMMAR GUIDE (v2.6)",
               color = Color(0xFF67E8F9),
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
@@ -380,35 +385,35 @@ fun ConsoleTerminalScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = "1. 0m REMINDER: [P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]",
+              text = "1. 0m REMINDER: [Priority] | [Category] | Title | Start Time | [Start Voice] | [Notification (Y/N)] | [Auto Delete Days (Y/N or 1..365)] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "2. TIMED TASK: [P |] Title | Category | Start | Dur | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]",
+              text = "2. TIMED TASK: [Priority] | [Category] | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "3. SPLIT: [P |] S | Category | TotalPool | S1Title | S1Start | S1Dur | [S1StartVoice] | [S1EndVoice] | [S1Safety] | S2Title | S2Start | [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]",
+              text = "3. SPLIT: [Priority] | Split | [Category] | Total Duration | S1 Title | S1 Start Time | S1 Duration | [S1 Safety] | [S1 Start Voice] | [S1 End Voice] | S2 Title | S2 Start Time | [S2 Safety] | [S2 Start Voice] | [S2 End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "4. ANCHOR: A | 1 | Title | Dur | ... (Sleep) • A | 5 | Title | ... (Break) • A | Slot | Title | Start | Dur | ... • A | 3 | Fri | FriTitle | FriStart | FriDur | ...",
+              text = "4. ANCHOR: Anchor | 1 | Title | Target Sleep | ... • Anchor | Slot | Title | Start Time | Duration | ... • Anchor | 3 | Friday | Title | Start Time | Duration | ... • Anchor | 5 | Title | [Start Voice] | [End Voice] | [Notif (Y/N)] | [Auto DND] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "Formats: Time (9 AM, 9:05 AM, 14:15) • Dur (45, 1:20, 1h 30m) • Pool 1..12 = hrs • Notif (Sound/Mute) • Days (D, Sat,Sun, NONE) • Silent modifiers (Vol=, P1Vol=, P2Vol=, Pause=, Haptic=N, Ringtone*=, Notif*=).",
+              text = "Prefixes: Anchor (a..anchor), Split (s..split), Friday (f/fri/friday) • Notif (Y/N) • 0m Notif defaults to N • Days (D, Sat,Sun, NONE on Slot 5) • Silent modifiers (Vol=, P1Vol=, P2Vol=, Pause=).",
               color = Color(0xFF67E8F9),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
@@ -502,42 +507,63 @@ fun ConsoleTerminalScreen(
         Triple(
           "quick_insert_zero_duration",
           "0m Reminder",
-          "Take Vitamins | Eating | 8:00 AM | 0 | Time for vitamins | Sound | 7 | D"
+          "[Priority] | [Category] | Title | Start Time | [Start Voice] | [Notification (Y/N)] | [Auto Delete Days (Y/N or 1..365)] | [Days]"
         ),
         Triple(
           "quick_insert_duration",
           "Timed Task",
-          "Deep Focus | Work | 9:00 AM | 45 | Start deep focus | Session complete | 10 | 5 | Sound | 5 | D"
+          "[Priority] | [Category] | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]"
         ),
         Triple(
           "quick_insert_split",
           "Split",
-          "S | Work | 2 | Focus Part 1 | 9:00 AM | 1:00 | Start part 1 | Part 1 done | 15 | Focus Part 2 | 4:00 PM | Start part 2 | Part 2 done | 15 | 10 | 5 | Sound | 5 | D"
+          "[Priority] | Split | [Category] | Total Duration | S1 Title | S1 Start Time | S1 Duration | [S1 Safety] | [S1 Start Voice] | [S1 End Voice] | S2 Title | S2 Start Time | [S2 Safety] | [S2 Start Voice] | [S2 End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]"
         )
       )
     }
 
+    data class AnchorTemplateOption(
+      val testTag: String,
+      val title: String,
+      val subtitle: String,
+      val accentColor: Color,
+      val icon: androidx.compose.ui.graphics.vector.ImageVector,
+      val payload: String
+    )
+
     val anchorMenuTemplates = remember {
       listOf(
-        Triple(
-          "quick_insert_anchor_regular",
-          "Regular Anchor (Slots 2, 4, 6, 7)",
-          "A | 2 | Fajr | 5:00 AM | 35 | Fajr time | Fajr complete | Sound | 8 | D"
+        AnchorTemplateOption(
+          testTag = "quick_insert_anchor_regular",
+          title = "Regular Anchor",
+          subtitle = "Slots 2, 4, 6, 7 • Fixed timing",
+          accentColor = Color(0xFF38BDF8),
+          icon = Icons.Default.Anchor,
+          payload = "Anchor | Slot (2, 4, 6, 7) | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND (Y/N or mins)]"
         ),
-        Triple(
-          "quick_insert_anchor_sleep",
-          "Sleep Anchor (Slot 1)",
-          "A | 1 | Sleep | 6:00 | Sleep time | Wake up | Sound | 0 | D"
+        AnchorTemplateOption(
+          testTag = "quick_insert_anchor_slot3",
+          title = "Slot 3 (Sat–Thu & Fri)",
+          subtitle = "Includes Friday Jumu'ah schedule",
+          accentColor = Color(0xFF10B981),
+          icon = Icons.Default.Event,
+          payload = "Anchor | 3 | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND (Y/N or mins)]\nAnchor | 3 | Friday | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND (Y/N or mins)]"
         ),
-        Triple(
-          "quick_insert_anchor_break",
-          "Break Auto-Span (Slot 5)",
-          "A | 5 | Break | Break time | Break over | Sound | N | D"
+        AnchorTemplateOption(
+          testTag = "quick_insert_anchor_break",
+          title = "Break Auto-Span",
+          subtitle = "Slot 5 • Fills Slot 4 → Slot 6",
+          accentColor = Color(0xFFF59E0B),
+          icon = Icons.Default.LocalCafe,
+          payload = "Anchor | 5 | Title | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]"
         ),
-        Triple(
-          "quick_insert_anchor_friday",
-          "Friday Jumu'ah (Slot 3)",
-          "A | 3 | Fri | Jumu'ah | 12:30 PM | 2:00 | Jumu'ah time | Jumu'ah complete | Sound | 8 | Fri"
+        AnchorTemplateOption(
+          testTag = "quick_insert_anchor_sleep",
+          title = "Sleep Recovery",
+          subtitle = "Slot 1 • Reverse from Slot 2",
+          accentColor = Color(0xFFA78BFA),
+          icon = Icons.Default.Bedtime,
+          payload = "Anchor | 1 | Title | Target Sleep | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND (Y/N or mins)]"
         )
       )
     }
@@ -604,24 +630,58 @@ fun ConsoleTerminalScreen(
           DropdownMenu(
             expanded = showAnchorTemplateMenu,
             onDismissRequest = { showAnchorTemplateMenu = false },
-            containerColor = OneUiSurfaceHigh
+            shape = RoundedCornerShape(16.dp),
+            containerColor = Color(0xFF0E1422),
+            border = BorderStroke(1.dp, Color(0xFF26334D))
           ) {
-            anchorMenuTemplates.forEach { (itemTag, itemLabel, payload) ->
+            anchorMenuTemplates.forEachIndexed { idx, option ->
               DropdownMenuItem(
                 text = {
-                  Text(
-                    text = itemLabel,
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    Box(
+                      modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(option.accentColor.copy(alpha = 0.16f)),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Icon(
+                        imageVector = option.icon,
+                        contentDescription = null,
+                        tint = option.accentColor,
+                        modifier = Modifier.size(15.dp)
+                      )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                      Text(
+                        text = option.title,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                      )
+                      Text(
+                        text = option.subtitle,
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                      )
+                    }
+                  }
                 },
-                modifier = Modifier.testTag(itemTag),
+                modifier = Modifier.testTag(option.testTag),
                 onClick = {
                   showAnchorTemplateMenu = false
-                  insertTemplateLine(payload)
+                  insertTemplateLine(option.payload)
                 }
               )
+              if (idx < anchorMenuTemplates.lastIndex) {
+                HorizontalDivider(
+                  color = Color(0xFF1E293B),
+                  modifier = Modifier.padding(horizontal = 12.dp)
+                )
+              }
             }
           }
         }
@@ -769,7 +829,7 @@ fun ConsoleTerminalScreen(
           ) {
             if (consoleText.isEmpty()) {
               Text(
-                text = "# Enter 0m reminders, timed tasks, S splits, or A anchors...\n# Example: P | Deep Focus | Studying | 9:00 AM | 1:20 | Focus time | Done | 10 | 5 | Sound | 5 | D\n# Example: Take Vitamins | Eating | 8:00 AM | 0 | Take vitamins | Sound | 7 | D\n# Tap 'Backup' in header to export your live schedule.",
+                text = "# Enter 0m reminders, timed tasks, Split twins, or Anchor slots...\n# Example: P | Studying | Deep Focus | 9:00 AM | 1:20 | Focus time | Done | 10 | 5 | Y | 5 | D\n# Example: Eating | Take Vitamins | 8:00 AM | 0 | Take vitamins | Y | 7 | D\n# Tap 'Backup' in header to export your live schedule.",
                 color = TextTertiary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,

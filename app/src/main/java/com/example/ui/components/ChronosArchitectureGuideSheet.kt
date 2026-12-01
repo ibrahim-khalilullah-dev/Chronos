@@ -158,7 +158,7 @@ fun ChronosArchitectureGuideSheet(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XVIII • CHRONOS USER GUIDE (v2.5)",
+              text = "VOL. XVIII • CHRONOS USER GUIDE (v2.6)",
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -384,8 +384,8 @@ fun ChronosArchitectureGuideSheet(
           accentColor = Color(0xFF06B6D4)
         ) {
           Text(
-            text = "• Tag-Free Pipe Syntax (v2.5): Write clean positional lines matching the manual form—zero tag soup needed—using quick-insert buttons for 0m Reminders, Timed Tasks, Splits, and Anchors.\n" +
-              "• Live Backup Export: Tap Backup in the Bulk Terminal header to export your current schedule and settings into editable lines.\n" +
+            text = "• Form-Order Pipe Syntax (v2.6): Write clean positional lines matching the manual form ([Priority] | [Category] | Title | Start Time | ...), with 4 field-label quick-insert templates and 0m/Timed/Split/Anchor directives.\n" +
+              "• Live Backup Export & Smart Compact: Tap Backup in the Bulk Terminal header to export editable lines, or use Compact on the Timeline whenever gaps or overflow can be optimized.\n" +
               "• Folder Backup & Restore: Pick any storage folder in Automation Center to back up and restore your anchors, tasks, and rating history across devices or reinstalls.",
             color = TextSecondary,
             fontSize = 12.sp,
@@ -401,7 +401,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "CHRONOS ROUTINE SYSTEM v2.5 • 100% OFFLINE & PRIVATE",
+          text = "CHRONOS ROUTINE SYSTEM v2.6 • 100% OFFLINE & PRIVATE",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -156,6 +157,7 @@ import com.example.ui.theme.workloadAccentColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class TimelineDragAxis {
@@ -201,8 +203,12 @@ fun TimelineScreen(
   onCommitPendingEdits: (() -> Unit)? = null,
   onDiscardPendingEdits: (() -> Unit)? = null,
   onCompactAndRescueSchedule: ((onNoChanges: () -> Unit) -> Unit)? = null,
+  hasCompactCandidate: Boolean = false,
   hasSmartAutoPlaceCandidate: Boolean = false,
   onSmartAutoPlace: ((onNoChanges: () -> Unit) -> Unit)? = null,
+  listState: LazyListState = rememberLazyListState(),
+  hasPerformedInitialAutoScroll: Boolean = false,
+  onInitialAutoScrollPerformed: () -> Unit = {},
   todayDateKey: String = currentLocalDateIso(),
   hasBackupStoragePermission: Boolean = true,
   backupSyncState: BackupSyncState = BackupSyncState.IDENTICAL,
@@ -226,7 +232,6 @@ fun TimelineScreen(
   val density = LocalDensity.current
   val haptic = LocalHapticFeedback.current
   val coroutineScope = rememberCoroutineScope()
-  val listState = rememberLazyListState()
 
   // Real device calendar day dynamically updated with currentMinute / midnight rollover
   val systemToday = remember(currentMinute) {
@@ -244,8 +249,9 @@ fun TimelineScreen(
 
   val isToday = (activeDay == systemToday)
 
-  // State for Confirmation Dialog (Requirement 1: Safe Delete)
+  // State for Confirmation Dialogs
   var taskToDeleteConfirm by remember { mutableStateOf<RoutineTask?>(null) }
+  var showCompactConfirmDialog by remember { mutableStateOf(false) }
 
   val freeGapsBeforeTaskId = remember(scheduleResult.scheduledTasks) {
     SchedulerEngine.computeTimelineFreeGaps(scheduleResult.scheduledTasks)
@@ -273,15 +279,16 @@ fun TimelineScreen(
   }
   val activeLazyItemIndex = if (activeTaskIndex >= 0) headerItemsOffset + activeTaskIndex else -1
 
-  // Auto-scroll to currently active running task on initial launch or day shift once (Requirement 7)
-  var hasAutoScrolledInitially by remember(activeDay) { mutableStateOf(false) }
-  LaunchedEffect(activeDay, activeLazyItemIndex) {
-    if (!hasAutoScrolledInitially && activeLazyItemIndex >= 0) {
-      hasAutoScrolledInitially = true
+  // Auto-scroll to currently active running task strictly once per app session
+  LaunchedEffect(activeLazyItemIndex) {
+    if (!hasPerformedInitialAutoScroll && activeLazyItemIndex >= 0) {
       try {
-        if (activeLazyItemIndex < listState.layoutInfo.totalItemsCount) {
-          listState.animateScrollToItem(activeLazyItemIndex)
+        if (listState.layoutInfo.totalItemsCount <= activeLazyItemIndex) {
+          snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .first { it > activeLazyItemIndex }
         }
+        onInitialAutoScrollPerformed()
+        listState.animateScrollToItem(activeLazyItemIndex)
       } catch (_: Exception) {}
     }
   }
@@ -1079,6 +1086,7 @@ fun TimelineScreen(
           deletedCount = deletedCount,
           scheduledTasks = scheduleResult.scheduledTasks,
           hasPendingEdits = hasPendingEdits,
+          hasCompactCandidate = hasCompactCandidate,
           hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate && onSmartAutoPlace != null,
           hasCountdownPill = nextCountdownLabel != null,
           sortMode = sortMode,
@@ -1086,11 +1094,9 @@ fun TimelineScreen(
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onSelectSortMode(it)
           },
-          onCompactAndRescue = if (onCompactAndRescueSchedule != null) {
+          onCompactAndRescue = if (hasCompactCandidate && onCompactAndRescueSchedule != null) {
             {
-              onCompactAndRescueSchedule {
-                optimalToastCounter++
-              }
+              showCompactConfirmDialog = true
             }
           } else {
             null
@@ -2487,6 +2493,67 @@ fun TimelineScreen(
       )
     }
   }
+
+  if (showCompactConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showCompactConfirmDialog = false },
+      title = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Default.AutoAwesome,
+            contentDescription = null,
+            tint = CyanAccent,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Compact & Optimize Schedule?",
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            fontSize = 18.sp
+          )
+        }
+      },
+      text = {
+        Text(
+          text = "This will tighten fragmented gaps inside anchor windows and automatically rescue any fitting overflow tasks.",
+          color = TextSecondary,
+          fontSize = 13.sp,
+          lineHeight = 18.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            showCompactConfirmDialog = false
+            onCompactAndRescueSchedule?.invoke {
+              optimalToastCounter++
+            }
+          },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = CyanAccent,
+            contentColor = Color.Black
+          ),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("compact_confirm_apply_button")
+        ) {
+          Text("Compact", fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showCompactConfirmDialog = false },
+          modifier = Modifier.testTag("compact_confirm_cancel_button")
+        ) {
+          Text("Cancel", color = TextSecondary)
+        }
+      },
+      containerColor = OneUiSurfaceElevated,
+      shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.testTag("compact_confirm_dialog")
+    )
+  }
 }
 
 private fun computeNextCountdownLabel(
@@ -2525,6 +2592,7 @@ fun OneUiHeader(
   deletedCount: Int,
   scheduledTasks: List<RoutineTask>,
   hasPendingEdits: Boolean = false,
+  hasCompactCandidate: Boolean = false,
   hasSmartAutoPlaceCandidate: Boolean = false,
   hasCountdownPill: Boolean = false,
   sortMode: TimelineSortMode,
@@ -2731,7 +2799,7 @@ fun OneUiHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
           ) {
-            if (onCompactAndRescue != null) {
+            if (hasCompactCandidate && onCompactAndRescue != null) {
               Row(
                 modifier = Modifier
                   .clip(RoundedCornerShape(8.dp))

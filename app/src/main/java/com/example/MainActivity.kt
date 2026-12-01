@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -212,6 +213,8 @@ fun MainScreen(
   val pendingDraftTasks by viewModel.pendingDraftTasks.collectAsState()
   val pendingDraftAnchors by viewModel.pendingDraftAnchors.collectAsState()
   val hasSmartAutoPlaceCandidate by viewModel.hasSmartAutoPlaceCandidate.collectAsState()
+  val hasCompactCandidate by viewModel.hasCompactCandidate.collectAsState()
+  val hasPerformedInitialAutoScroll by viewModel.hasPerformedInitialAutoScroll.collectAsState()
   val hasBackupStoragePermission by viewModel.hasBackupStoragePermission.collectAsState()
   val backupVaultStatus by viewModel.backupVaultStatus.collectAsState()
   val backupSyncState by viewModel.backupSyncState.collectAsState()
@@ -223,6 +226,7 @@ fun MainScreen(
   val toastMessage by viewModel.toastMessage.collectAsState()
   val weeklyWorkloads by viewModel.weeklyWorkloads.collectAsState()
   val activeWorkloadTier = weeklyWorkloads[activeDay] ?: WorkloadTier.NO_WORK
+  val timelineListState = rememberLazyListState()
 
   // Modal Sheet State
   var isModalOpen by remember { mutableStateOf(false) }
@@ -489,11 +493,17 @@ fun MainScreen(
               viewModel.discardPendingEdits()
             },
             onCompactAndRescueSchedule = { onNoChanges ->
-              viewModel.previewCompactAndRescueSchedule(onNoChanges)
+              viewModel.commitCompactAndRescueSchedule(onNoChanges)
             },
+            hasCompactCandidate = hasCompactCandidate,
             hasSmartAutoPlaceCandidate = hasSmartAutoPlaceCandidate,
             onSmartAutoPlace = { onNoChanges ->
               viewModel.previewSmartAutoPlace(onNoChanges)
+            },
+            listState = timelineListState,
+            hasPerformedInitialAutoScroll = hasPerformedInitialAutoScroll,
+            onInitialAutoScrollPerformed = {
+              viewModel.markInitialAutoScrollPerformed()
             },
             todayDateKey = todayDateKey,
             hasBackupStoragePermission = hasBackupStoragePermission,

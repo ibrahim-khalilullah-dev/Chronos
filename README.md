@@ -7,9 +7,9 @@
 <div align="center">
   <br/>
   <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.5 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.6 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v2.5 (<code>versionCode = 15</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v2.6 (<code>versionCode = 16</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -19,9 +19,9 @@
 
 ---
 
-## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 / v2.2 / v2.3 / v2.4 In-Place)
+## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 – v2.5 In-Place)
 
-Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, `v2.2`, `v2.3`, or `v2.4` installs directly in-place** without uninstalling or losing local routines.
+Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, `v2.2`, `v2.3`, `v2.4`, or `v2.5` installs directly in-place** without uninstalling or losing local routines.
 
 1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk).
 2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
@@ -31,9 +31,9 @@ Chronos is a 100% offline, self-signed APK distributed outside the Google Play S
 ```bash
 sha256sum chronos.apk
 ```
-Verify that the printed digest matches the `v2.5` SHA-256 checksum below before installing:
+Verify that the printed digest matches the `v2.6` SHA-256 checksum below before installing:
 ```text
-a06afa695f5e7a89615ac2527c74aef9ec3e59b7d478c90609f7792a36b41772
+93da7b2ebc48571078cb65202b1db911b92d52174e72ee179c37a7deb926e324
 ```
 
 ---
@@ -174,13 +174,13 @@ Manage temporary routine suspensions, all-day inspection, and expiring reminders
 
 ---
 
-### 15. Tag-Free Positional Bulk Terminal Engine (v2.5) 💻
+### 15. Tag-Free Form-Order Positional Bulk Terminal Engine (v2.6) 💻
 A developer-first, high-throughput monospace Obsidian terminal console with real-time debounced syntax parsing (250ms), active metrics diagnostic card, collapsible error accordion, and clickable inline context-aware ghost auto-prediction:
-- **0m Reminder (Format A):** `[P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]`
-- **Timed Task (Format B):** `[P |] Title | Category | Start | Dur | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]`
-- **Fluid Split (`S` / `SPLIT`):** `[P |] S | Category | TotalPool | S1Title | S1Start | S1Dur | [S1StartVoice] | [S1EndVoice] | [S1Safety] | S2Title | S2Start | [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]` (`1..12` = hours; `"p"` = Personal Goals only inside `Split`).
-- **Anchor (`A` / `ANCHOR`):** Form-specific positional layouts for Sleep (`A | 1 | Title | Dur | ...`), Break Auto-Span (`A | 5 | Title | ...`), standard anchors (`A | Slot | Title | Start | Dur | ...`), and Friday Jumu'ah (`A | 3 | Fri | FriTitle | FriStart | FriDur | ...`) with partial Slot 3 merge on Append so updating one side never wipes the other.
-- **Clean Formats & Silent Backup Modifiers:** Supports 12h/24h times (`9 AM`, `9:05 AM`, `14:15` — rejecting bare integers), `45` / `1:20` / `1h 30m` durations (rejecting legacy dot-decimals and removed `DND=`/`Flex=`/`Rest=`/`End=` tags), `Sound`/`Mute`, `D`/`NONE`/weekday lists, silent trailing modifiers (`Vol=`, `P1Vol=`, `P2Vol=`, `Pause=`, `Haptic=`, `Ringtone*=`, `Notif*=`) for lossless Backup export, and 4 field-label quick-insert buttons (`0m Reminder`, `Timed Task`, `Split`, and `Anchor` with a 4-option dropdown).
+- **0m Reminder (Format A):** `[Priority] | [Category] | Title | Start Time | [Start Voice] | [Notification (Y/N)] | [Auto Delete Days (Y/N or 1..365)] | [Days]` (0m Notification defaults to `N` when omitted).
+- **Timed Task (Format B):** `[Priority] | [Category] | Title | Start Time | Duration | [Start Voice] | [End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]`
+- **Fluid Split (`s`..`split`):** `[Priority] | Split | [Category] | Total Duration | S1 Title | S1 Start Time | S1 Duration | [S1 Safety] | [S1 Start Voice] | [S1 End Voice] | S2 Title | S2 Start Time | [S2 Safety] | [S2 Start Voice] | [S2 End Voice] | [Flexibility] | [Buffer] | [Notification (Y/N)] | [Auto DND (Y/N or mins)] | [Days]` (`1..12` = hours; `"p"` = Personal Goals only inside `Split`).
+- **Anchor (`a`..`anchor`):** Form-specific positional layouts for Sleep (`Anchor | 1 | Title | Target Sleep | ...`), Break Auto-Span (`Anchor | 5 | Title | [Start Voice] | [End Voice] | [Notification (Y/N)] | [Auto DND] | [Days]`), standard pillars (`Anchor | Slot | Title | Start Time | Duration | ...`), and Friday Jumu'ah (`Anchor | 3 | Friday | Title | Start Time | Duration | ...`) with partial Slot 3 merge on Append and no `Days` required or exported on Slots `1, 2, 3, 4, 6, 7`.
+- **Clean Formats, Field-Label Quick-Insert & Obsidian Anchor Menu:** Supports prefix shorthands (`a`..`anchor`, `s`..`split`, `f`/`fri`/`friday`), `Y`/`N` notifications, `D`/`NONE`/weekday lists, silent trailing modifiers (`Vol=`, `P1Vol=`, `P2Vol=`, `Pause=`, `Haptic=`, `Ringtone*=`, `Notif*=`) emitted only when customized, and 4 zero-dummy-data field-label quick-insert buttons (`0m Reminder`, `Timed Task`, `Split`, and a One UI 8.5 Obsidian `Anchor` dropdown with `Regular Anchor`, dual-line `Slot 3 (Sat–Thu & Fri)`, `Break Auto-Span`, and `Sleep Recovery`).
 - **One UI Active Metrics Row, Error Accordion & Dual Actions:** Real-time diagnostic cards (`Total Tasks`, `Anchors`, `Priority`, `Syntax Status`), collapsible chip error list, Gradient Cyan-to-Indigo `[ Append Tasks ]`, and Gradient Amber-to-Red `[ Replace All ]`.
 
 ---
@@ -236,6 +236,14 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ---
 
+### 22. v2.6 Smart Compact Auto-Hide & Confirmation, Session-Once Auto-Scroll, Zero-False-Positive Anchor Dismiss & Form-Order Terminal UX 🛡️
+- **Smart `Compact` Visibility & Single-Step Confirmation (`RoutineViewModel.kt`, `TimelineScreen.kt`, `MainActivity.kt`):** The `Compact` chip in the 24-Hour Cycle Map header now appears **strictly** when `compactProposal` detects fragmented gaps or rescuable overflows (`hasCompactCandidate == true`), opens a `"Compact & Optimize Schedule?"` confirmation modal (`compact_confirm_dialog`), commits changes immediately on confirmation without needing a second confirmation bar, reschedules alarms, and automatically hides until new schedule gaps appear.
+- **One-Time Initial Active-Task Auto-Scroll (`RoutineViewModel.kt`, `TimelineScreen.kt`, `MainActivity.kt`):** Hoists `LazyListState` into `MainScreen` above tab switching and gates initial active-task scrolling via `hasPerformedInitialAutoScroll` so Timeline auto-scrolls to the running task **once per session** on initial launch and preserves your scroll position across bottom-tab switches and day inspections (while keeping the floating `Jump to Active` pill responsive).
+- **Zero-False-Positive Anchor Dismiss Guard (`TaskModalBottomSheet.kt`, `AnchorEditBottomSheet.kt`):** Guarded Anchor category dirty-checks (`!isAnchor`) and aligned initial snapshots/defaults (`initialRegularDuration`, `customRingtoneTitle`, Slot 3 Friday defaults, and `remember(anchor)` state keys) so opening and immediately backing out of any Anchor or untouched Dynamic task closes cleanly without false `"Discard Unsaved Changes?"` prompts.
+- **v2.6 Form-Order Terminal Syntax & Obsidian Anchor Menu (`ConsoleParser.kt`, `ConsoleTerminalScreen.kt`):** Aligned Dynamic (`[Priority] | [Category] | Title | Start Time`), Split (Safety before Voices), prefix aliases (`a`..`anchor`, `s`..`split`, `f`/`fri`/`friday`), `Y`/`N` notifications (0m defaulting to `N`), Anchor export omitting `Days` on Slots `1, 2, 3, 4, 6, 7`, strict zero-dummy field-label quick-insert placeholders, and a polished One UI 8.5 Obsidian `Anchor` dropdown with dual-line Slot 3 (`Sat–Thu & Fri`) insertion.
+
+---
+
 ## 🛠️ Technology Stack
 
 | Layer | Technology | Rationale & Responsibility |
@@ -272,7 +280,7 @@ gradle :app:testDebugUnitTest
 
 # Assemble R8-minified production release APK and synchronize root APK
 gradle :app:assembleRelease && cp app/build/outputs/apk/release/app-release.apk chronos.apk
-git add chronos.apk README.md && git commit -m "release: v2.5 chronos.apk and documentation" && git push
+git add chronos.apk README.md && git commit -m "release: v2.6 chronos.apk and documentation" && git push
 ```
 
 The compiled release APK will be generated and synchronized at:
@@ -285,7 +293,7 @@ app/build/outputs/apk/release/app-release.apk
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v2.5 (`versionCode = 15`, R8 minified & resource-shrunk)
+- **App Release Version:** v2.6 (`versionCode = 16`, R8 minified & resource-shrunk)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)
