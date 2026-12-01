@@ -139,8 +139,8 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `console parser parses 7-field syntax with voice toggle and notification`() {
-    val input = "Client Sprint | 45 | 14:00 | Y | Mon,Wed | N | Heads up! Client sprint starting now"
+  fun `console parser parses v2_5 positional syntax with voice toggle and notification`() {
+    val input = "Client Sprint | General | 14:00 | 45 |  |  | 0 | 0 | Sound | 0 | Mon,Wed | NotifBody=Heads up! Client sprint starting now"
     val result = ConsoleParser.parse(input)
     assertEquals(0, result.errorCount)
     assertEquals(1, result.successCount)
@@ -149,13 +149,13 @@ class ExampleRobolectricTest {
     assertEquals(45, task.durationMinutes)
     assertEquals(840, task.startTimeMinute) // 14 * 60 = 840
     assertTrue(task.enableDnd)
-    assertFalse("Voice should be disabled by N flag", task.isVoiceEnabled)
+    assertFalse("Voice should be disabled when voice fields are blank", task.isVoiceEnabled)
     assertEquals("Heads up! Client sprint starting now", task.notificationDisplayBody)
   }
 
   @Test
   fun `console parser reports line by line syntax errors cleanly`() {
-    val badInput = "Invalid Task | not_a_number | 25:99 | maybe | nowhere"
+    val badInput = "Invalid Task | unknown_cat | 25:99 | not_a_number"
     val result = ConsoleParser.parse(badInput)
     assertTrue("Should flag syntax error", result.errorCount > 0)
     assertEquals(0, result.successCount)
@@ -567,7 +567,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun `console parser parses explicit flexibility, rest buffer, and priority tokens`() {
-    val line = "Deep Coding | 90 | 08:00 | Y | ALL | Y | Focus sprint | 15 | 5 | Y"
+    val line = "P | Deep Coding | Work | 8:00 AM | 1:30 | Focus sprint |  | 15 | 5 | Sound | 0 | D"
     val result = ConsoleParser.parse(line)
     assertEquals(0, result.errorCount)
     assertEquals(1, result.successCount)
@@ -2713,36 +2713,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `slot 5 0m point alert stays 0m on updateSlot5Protected and previewUpdateAnchorTask`() {
+  fun `slot 5 stays strict auto-span across updateSlot5Protected, previewUpdateAnchorTask, and partial slot 3 console merge`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     val prefs = app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE)
     prefs.edit().clear().commit()
-    val tempPubBackup = newTempPublicBackupFile("slot5_point_")
+    val tempPubBackup = newTempPublicBackupFile("slot5_autospan_")
     val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
 
     try {
       vm.updateSlot5Protected(
-        title = "Slot 5 Point",
-        voiceMessage = "Point chime",
-        selectedDays = RoutineDay.allDays(),
-        enableDnd = false,
-        dndDelayMinutes = 0,
-        isPointAlert = true
-      )
-      for (i in 0..25) {
-        Thread.sleep(20)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
-        if (s5?.title == "Slot 5 Point") break
-      }
-      val afterProtected = vm.anchors.value.first { it.slotNumber == 5 }
-      assertEquals(0, afterProtected.durationMinutes)
-      assertEquals(0, afterProtected.originalDurationMinutes)
-
-      // Subsequent updateSlot5Protected without explicit isPointAlert preserves 0m Point Alert mode
-      vm.updateSlot5Protected(
-        title = "Slot 5 Point Preserved",
-        voiceMessage = "Point chime 2",
+        title = "Slot 5 Auto",
+        voiceMessage = "Break started",
+        endVoiceMessage = "Break ended",
         selectedDays = RoutineDay.allDays(),
         enableDnd = true,
         dndDelayMinutes = 5
@@ -2751,24 +2733,61 @@ class ExampleRobolectricTest {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
-        if (s5?.title == "Slot 5 Point Preserved") break
+        if (s5?.title == "Slot 5 Auto") break
       }
-      val afterPreserved = vm.anchors.value.first { it.slotNumber == 5 }
-      assertEquals(0, afterPreserved.durationMinutes)
-      assertEquals(0, afterPreserved.originalDurationMinutes)
+      val afterProtected = vm.anchors.value.first { it.slotNumber == 5 }
+      assertEquals("anchor", afterProtected.category)
+      assertNull(afterProtected.originalDurationMinutes)
+      assertTrue(afterProtected.durationMinutes > 0)
+      assertEquals("Break ended", afterProtected.endVoiceMessage)
+      assertTrue(afterProtected.enableDnd)
+      assertEquals(5, afterProtected.dndDelayMinutes)
 
+      // Even if a legacy/manual caller passes 0m on Slot 5, previewUpdateAnchorTask enforces strict Auto-Span
       vm.previewUpdateAnchorTask(
-        afterPreserved.copy(title = "Slot 5 Still Point", durationMinutes = 0, originalDurationMinutes = 0),
+        afterProtected.copy(title = "Slot 5 Previewed", durationMinutes = 0, originalDurationMinutes = 0),
         fromEngineTab = true
       )
       for (i in 0..25) {
         Thread.sleep(20)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val s5 = vm.anchors.value.firstOrNull { it.slotNumber == 5 }
-        if (s5?.title == "Slot 5 Still Point") break
+        if (s5?.title == "Slot 5 Previewed") break
       }
       val afterAnchorPreview = vm.anchors.value.first { it.slotNumber == 5 }
-      assertEquals(0, afterAnchorPreview.durationMinutes)
+      assertEquals("anchor", afterAnchorPreview.category)
+      assertNull(afterAnchorPreview.originalDurationMinutes)
+      assertTrue(afterAnchorPreview.durationMinutes > 0)
+
+      // Partial Slot 3 Friday-only apply via Console preserves existing Regular Dhuhr values
+      val initialSlot3 = vm.anchors.value.first { it.slotNumber == 3 }
+      val friOnlyParsed = ConsoleParser.parse("A | 3 | Fri | Custom Jumu'ah | 12:45 PM | 1:45 | Friday start | Friday end | Sound | 5 | Fri")
+      assertEquals(0, friOnlyParsed.errorCount)
+      assertFalse(friOnlyParsed.parsedSlot3Regular)
+      assertTrue(friOnlyParsed.parsedSlot3Friday)
+
+      vm.applyBulkConsoleTasks(
+        newTasks = friOnlyParsed.validTasks,
+        replaceExisting = false,
+        parsedAnchors = friOnlyParsed.parsedAnchors,
+        backupSleepMinutes = friOnlyParsed.backupSleepMinutes,
+        backupBufferMinutes = friOnlyParsed.backupBufferMinutes,
+        parsedSlot3Regular = friOnlyParsed.parsedSlot3Regular,
+        parsedSlot3Friday = friOnlyParsed.parsedSlot3Friday
+      )
+      for (i in 0..25) {
+        Thread.sleep(20)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val s3 = vm.anchors.value.firstOrNull { it.slotNumber == 3 }
+        if (s3?.fridayTitle == "Custom Jumu'ah") break
+      }
+      val mergedSlot3 = vm.anchors.value.first { it.slotNumber == 3 }
+      assertEquals(initialSlot3.title, mergedSlot3.title)
+      assertEquals(initialSlot3.startTimeMinute, mergedSlot3.startTimeMinute)
+      assertEquals(initialSlot3.durationMinutes, mergedSlot3.durationMinutes)
+      assertEquals("Custom Jumu'ah", mergedSlot3.fridayTitle)
+      assertEquals(765, mergedSlot3.fridayStartTimeMinute)
+      assertEquals(105, mergedSlot3.fridayDurationMinutes)
     } finally {
       tempPubBackup.delete()
     }
@@ -3040,21 +3059,22 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `consoleParser supports EndTime, Haptic, NotifTitle, Ringtone, Pause tags, lossless export, and rejects legacy Y flex`() {
+  fun `consoleParser supports silent modifiers, lossless v2_5 export, and rejects legacy EndTime tag`() {
     val anchors = SchedulerEngine.createDefaultAnchors(360)
     val script = """
-      ANCHOR | 2 | Morning Block | 07:30 | auto | Y | 5 | Y | Morning focus | EndTime=08:45 | Haptic=N
-      Focus Sprint | auto | 09:00 | N | Mon,Tue | Y | Start sprint | 10 | 5 | Y | work | 85 | Y | 0 | EndTime=10:15 | Haptic=N | NotifTitle=Sprint Alert | NotifBody=Heads down | RingtoneTitle=Chime | RingtoneUri=content://ringtone/1 | Pause=TODAY
-      Legacy Flex | 30 | 12:00 | N | ALL | Y | Bad flex | Y
+      A | 2 | Morning Block | 7:30 AM | 1:15 | Morning focus |  | Sound | 5 | D | Haptic=N
+      Focus Sprint | Work | 9:00 AM | 1:15 | Start sprint |  | 10 | 5 | Sound | 0 | Mon,Tue | Vol=85% | Haptic=N | NotifTitle=Sprint Alert | NotifBody=Heads down | RingtoneTitle=Chime | RingtoneUri=content://ringtone/1 | Pause=TODAY
+      Legacy Tag | Work | 12:00 PM | 30 | Bad | EndTime=12:30 PM
     """.trimIndent()
 
     val parsed = ConsoleParser.parse(script)
     assertEquals(1, parsed.errorCount)
     val errorDiag = parsed.diagnostics.first { !it.isValid }
-    assertTrue(errorDiag.errorMessage.orEmpty().contains("use SPLIT for Fluid Twins"))
+    assertTrue(errorDiag.errorMessage.orEmpty().contains("removed in v2.5"))
 
     val anchor2 = parsed.parsedAnchors.first { it.slotNumber == 2 }
     assertEquals(75, anchor2.durationMinutes)
+    assertEquals("anchor", anchor2.category)
     assertFalse(anchor2.enableHaptic)
 
     val sprint = parsed.validTasks.first { it.title == "Focus Sprint" }
@@ -3078,6 +3098,7 @@ class ExampleRobolectricTest {
     assertTrue(exported.contains("RingtoneTitle=Chime"))
     assertTrue(exported.contains("RingtoneUri=content://ringtone/1"))
     assertTrue(exported.contains("Pause=TODAY"))
+    assertTrue(exported.contains("Vol=85"))
 
     val reparsed = ConsoleParser.parse(exported)
     assertEquals(0, reparsed.errorCount)

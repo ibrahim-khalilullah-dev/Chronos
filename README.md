@@ -7,9 +7,9 @@
 <div align="center">
   <br/>
   <a href="https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk" download="chronos.apk">
-    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.4 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
+    <img src="https://img.shields.io/badge/Download_APK-10B981?style=for-the-badge&logo=android&logoColor=white" height="54" alt="Download Chronos v2.5 APK" style="border-radius: 20px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);" />
   </a>
-  <p><sub>v2.4 (<code>versionCode = 14</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
+  <p><sub>v2.5 (<code>versionCode = 15</code>) • Android 7.0 to 16 • 100% Offline</sub></p>
   <br/>
 </div>
 
@@ -19,9 +19,9 @@
 
 ---
 
-## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 / v2.2 / v2.3 In-Place)
+## 🛡️ 3-Step Safe Install Guide (Upgrades Over v1.9 / v2.1 / v2.2 / v2.3 / v2.4 In-Place)
 
-Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, `v2.2`, or `v2.3` installs directly in-place** without uninstalling or losing local routines.
+Chronos is a 100% offline, self-signed APK distributed outside the Google Play Store. Because it is signed directly by its developer, Android may show a standard Play Protect notice (`"Play Protect hasn't seen an app from this developer before"`). **Upgrading from `v1.9`, `v2.1`, `v2.2`, `v2.3`, or `v2.4` installs directly in-place** without uninstalling or losing local routines.
 
 1. **Tap Download / `"Download anyway"`:** Download [`chronos.apk`](https://raw.githubusercontent.com/ibrahim-khalilullah-dev/Chronos/main/chronos.apk).
 2. **Allow `"Install unknown apps"`:** If Android prompts for permission, enable **Allow from this source** for Chrome or your Files app.
@@ -31,9 +31,9 @@ Chronos is a 100% offline, self-signed APK distributed outside the Google Play S
 ```bash
 sha256sum chronos.apk
 ```
-Verify that the printed digest matches the `v2.4` SHA-256 checksum below before installing:
+Verify that the printed digest matches the `v2.5` SHA-256 checksum below before installing:
 ```text
-PENDING_BUILD_SHA256
+a06afa695f5e7a89615ac2527c74aef9ec3e59b7d478c90609f7792a36b41772
 ```
 
 ---
@@ -48,8 +48,8 @@ The user interface adheres strictly to **Samsung One UI 8.5 ergonomics**: a pure
 
 ## 🏛️ Core Architectural Invariants & Features
 
-### 1. The 7 Immutable Anchors & Reverse Sleep Arithmetic
-Chronos anchors human circadian rhythms across 7 immovable daily boundaries. Dynamic tasks wrap around these slots and will **never** overwrite, compress, or push them:
+### 1. The 7 Immutable Anchors & Unified Anchor Category
+Chronos anchors human circadian rhythms across 7 immovable daily boundaries unified under a single immutable **Anchor** category (`"anchor"` across theme pills, scheduler, notifications, backup migration, and Settings analytics). Dynamic tasks wrap around these slots and will **never** overwrite, compress, or push them:
 
 | Slot | Anchor Name | Default Time | Duration | Hardware Automations & Circadian Function |
 | :---: | :--- | :---: | :---: | :--- |
@@ -57,11 +57,11 @@ Chronos anchors human circadian rhythms across 7 immovable daily boundaries. Dyn
 | **Slot 2** | **Fajr** | 05:00 AM | 35m | Circadian metabolic baseline & morning wakefulness anchor (supports `0m` Alert-Only mode). 8m DND delay timer. Voice: *"ফজরের সময় হয়েছে।"* |
 | **Slot 3** | **Dhuhr** | 01:15 PM | 35m | Midday cognitive peak boundary (supports `0m` Alert-Only mode). 8m DND delay timer. Features **Friday Jumu'ah Dual Mode**. Voice: *"যোহরের সময় হয়েছে।"* |
 | **Slot 4** | **Asr** | 04:30 PM | 25m | Afternoon restoration anchor defining the upper bound of Slot 5 (supports `0m` Alert-Only mode). 10m DND delay timer. Voice: *"আসরের সময় হয়েছে।"* |
-| **Slot 5** | **Break** | 04:55 PM → 06:00 PM | 65m | **Accordion Rubber Buffer / 0m Point Alert:** Auto-spans Slot 4 → Slot 6 (15m protected safety floor) or switches to non-blocking `0m Point Alert`, with full hardware alerts/ringtones, 0–25m DND delay, and 7-day recurrence (`NONE` supported). |
+| **Slot 5** | **Break** | 04:55 PM → 06:00 PM | 65m | **Strict Auto-Span Buffer:** Always spans Slot 4 End → Slot 6 Start (15m protected safety floor), with full Start/End Voice, hardware alerts/ringtones, 0–25m DND delay, and 7-day recurrence (`NONE` supported). |
 | **Slot 6** | **Maghrib** | 06:00 PM | 30m | Evening cognitive decompression threshold (supports `0m` Alert-Only mode). 5m DND delay timer. Voice: *"মাগরিবের সময় হয়েছে।"* |
 | **Slot 7** | **Isha** | 08:00 PM | 35m | Melatonin onset preparation and pre-sleep sanctuary (supports `0m` Alert-Only mode). 10m DND delay timer. Voice: *"এশার সময় হয়েছে।"* |
 
-*All 7 Anchors—including Slot 1 (Sleep `0m–12h`) and Slot 5 (`Auto-Span` or `0m Point Alert`)—support non-blocking `0m` Alert-Only mode as well as `0–25m` Auto DND Delay timers for timed blocks.*
+*Slots 1–4 and 6–7 support non-blocking `0m` Alert-Only mode, while Slot 5 always operates in strict Auto-Span mode between Slot 4 and Slot 6 with `0–25m` Auto DND Delay.*
 
 ---
 
@@ -73,11 +73,10 @@ On Fridays, Slot 3 autonomously transforms into dedicated Jumu'ah mode without d
 
 ---
 
-### 3. Slot 5 Accordion Elastic Buffer, 0m Point Alert & Weekly Recurrence
-Slot 5 functions either as an elastic mathematical shock absorber spanning Slot 4 End to Slot 6 Start or as a non-blocking **0m Point Alert**:
-- **Auto-Span Elastic Mode:** When Slot 4 or Slot 6 moves, Slot 5 automatically stretches or contracts while maintaining its **15-minute protected safety floor**.
-- **0m Point Alert Mode:** Fires a transient point reminder at Slot 4 End while keeping the entire Slot 4 → Slot 6 gap 100% open for dynamic tasks and cleanly disengaging Auto DND & End Voice.
-- **Full Hardware Alert Persistence & Weekly Recurrence:** Persists custom ringtones, sound alert & voice toggles, voice volume, haptic pulse, `0–25m` Auto DND Delay, and 7-day recurrence (`NONE` supported to disable across all days).
+### 3. Slot 5 Strict Auto-Span Buffer & Weekly Recurrence
+Slot 5 functions strictly as an elastic mathematical shock absorber spanning Slot 4 End to Slot 6 Start:
+- **Strict Auto-Span Mode:** Whenever Slot 4 or Slot 6 moves (or on legacy upgrade migration), Slot 5 automatically stretches or contracts between Slot 4 End and Slot 6 Start while maintaining its **15-minute protected safety floor**, nudging Slot 6 past `Slot 4 End + 15m` if needed.
+- **Full Hardware Alert Persistence & Weekly Recurrence:** Persists custom ringtones, Start & End Voice toggles and messages, sound alert toggle, voice volume, haptic pulse, `0–25m` Auto DND Delay, and 7-day recurrence (`NONE` supported to disable across all days).
 
 ---
 
@@ -175,13 +174,13 @@ Manage temporary routine suspensions, all-day inspection, and expiring reminders
 
 ---
 
-### 15. Form-Aligned Smart Terminal Studio CLI Engine (v2.4) 💻
+### 15. Tag-Free Positional Bulk Terminal Engine (v2.5) 💻
 A developer-first, high-throughput monospace Obsidian terminal console with real-time debounced syntax parsing (250ms), active metrics diagnostic card, collapsible error accordion, and clickable inline context-aware ghost auto-prediction:
-- **Dynamic Task / 0m Reminder:** `Title | [Priority] | Category | Start(9 AM / 09:00) | [Dur(45 / 1.20 / 1h 30m / 0m)] | [Voice] | [EndVoice] | [Days] | [Tags...]` (also supports prefix-free legacy `DYNAMIC`). `0m` durations automatically configure clean point reminders with DND/Flex/Rest/EndVoice disabled.
-- **`SPLIT` Directive (plus legacy `TWIN`):** `SPLIT | [Pool] | P1Title | P1Start | [P1Dur|auto] | [P1Voice] | P2Title | P2Start | [P2Dur|auto] | [P2Voice] | Category | Days | [Tags...]` with automatic pool/duration balancing and auto-enabled voice when custom speech messages are supplied.
-- **`ANCHOR` Directive:** `ANCHOR | Slot(1-7) | Title | Start | [Dur(0=Alert)] | [Voice] | [EndVoice] | [Days(or NONE)] | [FriTitle=... | FriStart=... | FriDur=... | Tags...]`.
-- **Smart Shorthands & Validation:** Supports 12h/24h times, `Nm`/`XhYm`/strict 2-digit `H.MM` durations (explicitly flagging ambiguous dot numbers like `1.5` or `1.200`), optional `Key=Value` tags (`DND=5`, `Flex=`, `Rest=`, `Alert=`, `Vol=`, `EndVoice=`, `End=`, `Del=`, `Haptic=`, `Pause=`), standalone weekdays (`Sat,Sun`, `WEEKDAYS`, `WEEKENDS`, `ALL`, `FRI`), and all 14 exact `RoutineDomainPalette` categories.
-- **Spacious 540dp Studio Layout & 4 Template Chips:** High-contrast AMOLED obsidian dark styling (`#0B0E14`), hairline border (`#1E293B`), a default-collapsed v2.4 CLI Grammar Guide, `BasicTextField` with visual Y-aligned task-only gutter numbering, **4 quick-insert template chips** (`Task`, `Reminder`, `Split`, `Anchor`), and a header-integrated **"Backup"** button exporting concise lossless scripts using each task's birth time & duration (zero `#` or blank lines).
+- **0m Reminder (Format A):** `[P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]`
+- **Timed Task (Format B):** `[P |] Title | Category | Start | Dur | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]`
+- **Fluid Split (`S` / `SPLIT`):** `[P |] S | Category | TotalPool | S1Title | S1Start | S1Dur | [S1StartVoice] | [S1EndVoice] | [S1Safety] | S2Title | S2Start | [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]` (`1..12` = hours; `"p"` = Personal Goals only inside `Split`).
+- **Anchor (`A` / `ANCHOR`):** Form-specific positional layouts for Sleep (`A | 1 | Title | Dur | ...`), Break Auto-Span (`A | 5 | Title | ...`), standard anchors (`A | Slot | Title | Start | Dur | ...`), and Friday Jumu'ah (`A | 3 | Fri | FriTitle | FriStart | FriDur | ...`) with partial Slot 3 merge on Append so updating one side never wipes the other.
+- **Clean Formats & Silent Backup Modifiers:** Supports 12h/24h times (`9 AM`, `9:05 AM`, `14:15` — rejecting bare integers), `45` / `1:20` / `1h 30m` durations (rejecting legacy dot-decimals and removed `DND=`/`Flex=`/`Rest=`/`End=` tags), `Sound`/`Mute`, `D`/`NONE`/weekday lists, silent trailing modifiers (`Vol=`, `P1Vol=`, `P2Vol=`, `Pause=`, `Haptic=`, `Ringtone*=`, `Notif*=`) for lossless Backup export, and 4 field-label quick-insert buttons (`0m Reminder`, `Timed Task`, `Split`, and `Anchor` with a 4-option dropdown).
 - **One UI Active Metrics Row, Error Accordion & Dual Actions:** Real-time diagnostic cards (`Total Tasks`, `Anchors`, `Priority`, `Syntax Status`), collapsible chip error list, Gradient Cyan-to-Indigo `[ Append Tasks ]`, and Gradient Amber-to-Red `[ Replace All ]`.
 
 ---
@@ -229,6 +228,14 @@ A developer-first, high-throughput monospace Obsidian terminal console with real
 
 ---
 
+### 21. v2.5 Tag-Free Positional Terminal, Unified Anchor Category, Strict Slot 5 Auto-Span & Concise User Guide ⚡
+- **Tag-Free Positional Bulk Terminal (`ConsoleParser.kt`, `ConsoleTerminalScreen.kt`, `RoutineViewModel.kt`):** Overhauled the parser, `getSyntaxPrediction()`, `CLI GRAMMAR GUIDE (v2.5)`, and live `generateRoutineScript()` Backup export to a clean positional pipe syntax aligned field-for-field with the manual forms (retaining silent trailing modifiers only for lossless round-trip export), added 4 field-label quick-insert buttons (`0m Reminder`, `Timed Task`, `Split`, and an `Anchor` 4-option dropdown), and added partial Slot 3 (Regular vs Friday) Append merge.
+- **Unified Immutable `"Anchor"` Category (`Color.kt`, `SchedulerEngine.kt`, `RoutineRepository.kt`, `AutomationManager.kt`, `SettingsScreen.kt`):** Consolidated all 7 Anchors under one immutable `"anchor"` category across UI badges, notifications, analytics, and legacy v2.4 rating/occurrence migration.
+- **Strict Slot 5 Auto-Span (`SchedulerEngine.kt`, `AnchorEditBottomSheet.kt`, `TaskModalBottomSheet.kt`, `OneUiCards.kt`, `RoutineViewModel.kt`):** Removed Slot 5 `"BUFFER MODE"` / `"0m Point Alert"` everywhere so Slot 5 always auto-spans Slot 4 End → Slot 6 Start with End Voice and Auto DND enabled.
+- **Streamlined User Guide (`ChronosArchitectureGuideSheet.kt`):** Refocused the in-app guide into 5 concise, plain-language bulleted sections covering Anchors, Tasks/Splits, Gestures/Controls, Alerts/Analytics, and Bulk Terminal/Backups.
+
+---
+
 ## 🛠️ Technology Stack
 
 | Layer | Technology | Rationale & Responsibility |
@@ -265,7 +272,7 @@ gradle :app:testDebugUnitTest
 
 # Assemble R8-minified production release APK and synchronize root APK
 gradle :app:assembleRelease && cp app/build/outputs/apk/release/app-release.apk chronos.apk
-git add chronos.apk README.md && git commit -m "release: v2.4 chronos.apk and documentation" && git push
+git add chronos.apk README.md && git commit -m "release: v2.5 chronos.apk and documentation" && git push
 ```
 
 The compiled release APK will be generated and synchronized at:
@@ -278,7 +285,7 @@ app/build/outputs/apk/release/app-release.apk
 
 ## 📱 System & Device Specifications
 
-- **App Release Version:** v2.4 (`versionCode = 14`, R8 minified & resource-shrunk)
+- **App Release Version:** v2.5 (`versionCode = 15`, R8 minified & resource-shrunk)
 - **Minimum SDK:** Android 7.0 (API Level 24)
 - **Target / Tested SDK:** Android 15 / 16 (API Level 35 & 36 Ready)
 - **Runtime Memory Footprint:** < 65MB RAM (lazy self-releasing TTS, single-earliest `setAlarmClock()`, zero background leaks)

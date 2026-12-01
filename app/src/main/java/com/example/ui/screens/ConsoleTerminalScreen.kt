@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -357,7 +359,7 @@ fun ConsoleTerminalScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "CLI GRAMMAR GUIDE (v2.4)",
+              text = "CLI GRAMMAR GUIDE (v2.5)",
               color = Color(0xFF67E8F9),
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
@@ -378,28 +380,35 @@ fun ConsoleTerminalScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = "1. TASK / 0m REMINDER: Name | [P1/P2] | Category | Start | [Dur] | [Voice] | [EndVoice] | [Days] | [Tags]",
+              text = "1. 0m REMINDER: [P |] Title | Category | Start | 0 | [StartVoice] | [Notif] | [AutoDeleteDays] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "2. SPLIT: SPLIT | [P1/P2] | Category | [Pool/auto] | P1Title | P1Start | [P1Dur/auto] | [P1Voice] | P2Title | P2Start | [P2Dur/auto] | [P2Voice] | [Days] | [Tags]",
+              text = "2. TIMED TASK: [P |] Title | Category | Start | Dur | [StartVoice] | [EndVoice] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "3. ANCHOR: ANCHOR | Slot(1-7) | Title | Start | [Dur/auto] | [Voice] | [Days] | [DND=5 | FriTitle=... | FriStart=... | FriDur=...]",
+              text = "3. SPLIT: [P |] S | Category | TotalPool | S1Title | S1Start | S1Dur | [S1StartVoice] | [S1EndVoice] | [S1Safety] | S2Title | S2Start | [S2StartVoice] | [S2EndVoice] | [S2Safety] | [Flex] | [Buffer] | [Notif] | [AutoDND] | [Days]",
               color = Color(0xFFCBD5E1),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               lineHeight = 14.sp
             )
             Text(
-              text = "Shorthands: Time (9 AM, 14:15) • Dur (45, 1h 30m, 1.20 = 1h20m, auto) • Tags (DND=5, Flex=10, Rest=5, Alert=N, Vol=80, Haptic=N, Del=7, End=5 PM, Pause=TODAY). Legacy v2 syntax also supported.",
+              text = "4. ANCHOR: A | 1 | Title | Dur | ... (Sleep) • A | 5 | Title | ... (Break) • A | Slot | Title | Start | Dur | ... • A | 3 | Fri | FriTitle | FriStart | FriDur | ...",
+              color = Color(0xFFCBD5E1),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 10.sp,
+              lineHeight = 14.sp
+            )
+            Text(
+              text = "Formats: Time (9 AM, 9:05 AM, 14:15) • Dur (45, 1:20, 1h 30m) • Pool 1..12 = hrs • Notif (Sound/Mute) • Days (D, Sat,Sun, NONE) • Silent modifiers (Vol=, P1Vol=, P2Vol=, Pause=, Haptic=N, Ringtone*=, Notif*=).",
               color = Color(0xFF67E8F9),
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
@@ -488,14 +497,51 @@ fun ConsoleTerminalScreen(
       consoleTextFieldValue = TextFieldValue(newText, TextRange(endPos))
     }
 
-    val quickInsertChips = remember {
+    val directQuickInsertChips = remember {
       listOf(
-        Triple("quick_insert_task", "+ Task", "Deep Focus | work | 9 AM | 45 | Time for deep focus"),
-        Triple("quick_insert_reminder", "+ 0m Reminder", "Vitamin Dose | eating | 9 AM | 0 | Take vitamins | Del=7"),
-        Triple("quick_insert_split", "+ Split", "SPLIT | work | 2.00 | Sprint Part 1 | 9 AM | 1.00 | Sprint Part 2 | 4 PM | 1.00 | DND=5"),
-        Triple("quick_insert_anchor", "+ Anchor", "ANCHOR | 2 | Focus Block | 7:30 AM | 1.00 | Anchor starting now | DND=0")
+        Triple(
+          "quick_insert_zero_duration",
+          "0m Reminder",
+          "Take Vitamins | Eating | 8:00 AM | 0 | Time for vitamins | Sound | 7 | D"
+        ),
+        Triple(
+          "quick_insert_duration",
+          "Timed Task",
+          "Deep Focus | Work | 9:00 AM | 45 | Start deep focus | Session complete | 10 | 5 | Sound | 5 | D"
+        ),
+        Triple(
+          "quick_insert_split",
+          "Split",
+          "S | Work | 2 | Focus Part 1 | 9:00 AM | 1:00 | Start part 1 | Part 1 done | 15 | Focus Part 2 | 4:00 PM | Start part 2 | Part 2 done | 15 | 10 | 5 | Sound | 5 | D"
+        )
       )
     }
+
+    val anchorMenuTemplates = remember {
+      listOf(
+        Triple(
+          "quick_insert_anchor_regular",
+          "Regular Anchor (Slots 2, 4, 6, 7)",
+          "A | 2 | Fajr | 5:00 AM | 35 | Fajr time | Fajr complete | Sound | 8 | D"
+        ),
+        Triple(
+          "quick_insert_anchor_sleep",
+          "Sleep Anchor (Slot 1)",
+          "A | 1 | Sleep | 6:00 | Sleep time | Wake up | Sound | 0 | D"
+        ),
+        Triple(
+          "quick_insert_anchor_break",
+          "Break Auto-Span (Slot 5)",
+          "A | 5 | Break | Break time | Break over | Sound | N | D"
+        ),
+        Triple(
+          "quick_insert_anchor_friday",
+          "Friday Jumu'ah (Slot 3)",
+          "A | 3 | Fri | Jumu'ah | 12:30 PM | 2:00 | Jumu'ah time | Jumu'ah complete | Sound | 8 | Fri"
+        )
+      )
+    }
+    var showAnchorTemplateMenu by remember { mutableStateOf(false) }
 
     LazyRow(
       modifier = Modifier
@@ -504,7 +550,7 @@ fun ConsoleTerminalScreen(
         .testTag("terminal_quick_insert_row"),
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      items(quickInsertChips, key = { it.first }) { (tagId, label, payload) ->
+      items(directQuickInsertChips, key = { it.first }) { (tagId, label, payload) ->
         Surface(
           onClick = { insertTemplateLine(payload) },
           shape = RoundedCornerShape(10.dp),
@@ -520,6 +566,64 @@ fun ConsoleTerminalScreen(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
           )
+        }
+      }
+
+      item(key = "quick_insert_anchor") {
+        Box {
+          Surface(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              showAnchorTemplateMenu = true
+            },
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFF101827),
+            border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.55f)),
+            modifier = Modifier.testTag("quick_insert_anchor")
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = "Anchor",
+                color = Color(0xFF93C5FD),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Icon(
+                imageVector = Icons.Default.ExpandMore,
+                contentDescription = "Choose Anchor Template",
+                tint = Color(0xFF93C5FD),
+                modifier = Modifier.size(14.dp)
+              )
+            }
+          }
+          DropdownMenu(
+            expanded = showAnchorTemplateMenu,
+            onDismissRequest = { showAnchorTemplateMenu = false },
+            containerColor = OneUiSurfaceHigh
+          ) {
+            anchorMenuTemplates.forEach { (itemTag, itemLabel, payload) ->
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = itemLabel,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                  )
+                },
+                modifier = Modifier.testTag(itemTag),
+                onClick = {
+                  showAnchorTemplateMenu = false
+                  insertTemplateLine(payload)
+                }
+              )
+            }
+          }
         }
       }
     }
@@ -665,7 +769,7 @@ fun ConsoleTerminalScreen(
           ) {
             if (consoleText.isEmpty()) {
               Text(
-                text = "# Enter dynamic tasks, 0m reminders, SPLIT twins, or ANCHOR overrides...\n# Example: Deep Focus | P1 | work | 9 AM | 1.20 | Focus time | DND=5 | Sat,Sun\n# Example: Take Vitamins | eating | 8 AM | 0 | Take vitamins | Del=7\n# Tap 'Backup' in header to export your live schedule.",
+                text = "# Enter 0m reminders, timed tasks, S splits, or A anchors...\n# Example: P | Deep Focus | Studying | 9:00 AM | 1:20 | Focus time | Done | 10 | 5 | Sound | 5 | D\n# Example: Take Vitamins | Eating | 8:00 AM | 0 | Take vitamins | Sound | 7 | D\n# Tap 'Backup' in header to export your live schedule.",
                 color = TextTertiary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,

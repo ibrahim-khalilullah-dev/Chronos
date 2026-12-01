@@ -308,9 +308,6 @@ fun TaskModalBottomSheet(
   val isSlot1 = slotNum == 1
   val isSlot3 = slotNum == 3
   val isSlot5 = slotNum == 5
-  var isSlot5PointAlert by remember(initialTask) {
-    mutableStateOf(isSlot5 && initialTask?.originalDurationMinutes == 0)
-  }
 
   // Slot 3 Friday Dual Mode State (strictly decoupled from Regular Dhuhr)
   var activeSlot3Tab by remember(initialTask) { mutableIntStateOf(0) } // 0 = Regular Days, 1 = Friday Mode 🕌
@@ -888,7 +885,6 @@ fun TaskModalBottomSheet(
             isAutoDeleteEnabled != initialTask.isAutoDeleteEnabled ||
               (isAutoDeleteEnabled && autoDeleteDays != initialAutoDeleteDays)
             )) ||
-          (isSlot5 && isSlot5PointAlert != (initialTask.originalDurationMinutes == 0)) ||
           (isSlot3 && (
             fridayTitle != (initialTask.fridayTitle ?: "Jumu'ah") ||
             (fridayDurationHours * 60 + fridayDurationMins) != (initialTask.fridayDurationMinutes ?: 120) ||
@@ -923,15 +919,15 @@ fun TaskModalBottomSheet(
         val updatedAnchor = when {
           isSlot5 -> {
             val safeTitle = title.ifBlank { "Elastic Rubber Buffer" }
-            val safeDnd = if (isSlot5PointAlert) false else enableDnd
+            val safeDnd = enableDnd
             val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
-            val safeEndVoice = if (isSlot5PointAlert) "" else endVoiceMessage
             initialTask.copy(
               title = safeTitle,
-              durationMinutes = if (isSlot5PointAlert) 0 else initialTask.durationMinutes.takeIf { it > 0 } ?: 1,
-              originalDurationMinutes = if (isSlot5PointAlert) 0 else null,
+              category = "anchor",
+              durationMinutes = initialTask.durationMinutes.takeIf { it > 0 } ?: 1,
+              originalDurationMinutes = null,
               voiceMessage = voiceMessage,
-              endVoiceMessage = safeEndVoice,
+              endVoiceMessage = endVoiceMessage,
               selectedDays = selectedDays,
               enableDnd = safeDnd,
               dndDelayMinutes = safeDelay,
@@ -955,6 +951,7 @@ fun TaskModalBottomSheet(
             val safeEndVoice = if (isZeroSleep) "" else endVoiceMessage
             initialTask.copy(
               title = safeTitle,
+              category = "anchor",
               startTimeMinute = calculatedBedtime,
               originalStartTimeMinute = calculatedBedtime,
               durationMinutes = finalSleepDuration,
@@ -984,6 +981,7 @@ fun TaskModalBottomSheet(
             val safeFriEndVoice = if (isSlot3 && calculatedFriDuration == 0) "" else fridayEndVoiceMessage.ifBlank { null }
             initialTask.copy(
               title = safeTitle,
+              category = "anchor",
               startTimeMinute = calculatedStart,
               originalStartTimeMinute = calculatedStart,
               durationMinutes = calculatedDuration,
@@ -1012,7 +1010,7 @@ fun TaskModalBottomSheet(
         onSaveAnchorComplete(updatedAnchor)
       } else if (isSlot5) {
         val safeTitle = title.ifBlank { "Elastic Rubber Buffer" }
-        val safeDnd = if (isSlot5PointAlert) false else enableDnd
+        val safeDnd = enableDnd
         val safeDelay = if (safeDnd) dndDelayMinutes.coerceIn(0, 25) else 0
         if (onSaveSlot5Detailed != null) {
           onSaveSlot5Detailed(
@@ -1601,9 +1599,7 @@ fun TaskModalBottomSheet(
             isVoiceEnabled = isVoiceEnabled,
             onIsVoiceEnabledChange = { isVoiceEnabled = it },
             selectedDays = selectedDays,
-            onSelectedDaysChange = { selectedDays = it },
-            isSlot5PointAlert = isSlot5PointAlert,
-            onIsSlot5PointAlertChange = { isSlot5PointAlert = it }
+            onSelectedDaysChange = { selectedDays = it }
           )
         } else {
           // -----------------------------------------------------------
@@ -3023,9 +3019,7 @@ private fun AnchorEditSection(
   isSpeakingVoicePreview: Boolean = false,
   isBengaliVoiceMissing: Boolean = false,
   selectedDays: Set<RoutineDay>,
-  onSelectedDaysChange: (Set<RoutineDay>) -> Unit,
-  isSlot5PointAlert: Boolean = false,
-  onIsSlot5PointAlertChange: (Boolean) -> Unit = {}
+  onSelectedDaysChange: (Set<RoutineDay>) -> Unit
 ) {
   var hoursInput by remember { mutableStateOf(durationHours.toString()) }
   var minsInput by remember { mutableStateOf(durationMins.toString()) }
@@ -3320,82 +3314,6 @@ private fun AnchorEditSection(
         singleLine = true
       )
 
-      if (isSlot5) {
-        Spacer(modifier = Modifier.height(14.dp))
-        Surface(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(BorderStroke(1.dp, Color(0xFF1E2C45)), RoundedCornerShape(16.dp)),
-          color = Color(0xFF0A0F1D)
-        ) {
-          Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-              text = "BUFFER MODE",
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Bold,
-              fontFamily = FontFamily.Monospace,
-              letterSpacing = 0.8.sp,
-              color = Color(0xFF94A3B8)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF070B13))
-                .padding(4.dp),
-              horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .weight(1f)
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(if (!isSlot5PointAlert) Color(0xFFF59E0B).copy(alpha = 0.2f) else Color.Transparent)
-                  .border(
-                    BorderStroke(1.dp, if (!isSlot5PointAlert) Color(0xFFF59E0B) else Color.Transparent),
-                    RoundedCornerShape(10.dp)
-                  )
-                  .clickable { onIsSlot5PointAlertChange(false) }
-                  .testTag("slot5_mode_auto_span")
-                  .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center
-              ) {
-                Text(
-                  text = "Auto-Span",
-                  fontSize = 11.sp,
-                  fontWeight = if (!isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
-                  fontFamily = FontFamily.Monospace,
-                  color = if (!isSlot5PointAlert) Color(0xFFFEF3C7) else Color(0xFF94A3B8)
-                )
-              }
-              Box(
-                modifier = Modifier
-                  .weight(1f)
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(if (isSlot5PointAlert) Color(0xFF06B6D4).copy(alpha = 0.2f) else Color.Transparent)
-                  .border(
-                    BorderStroke(1.dp, if (isSlot5PointAlert) Color(0xFF06B6D4) else Color.Transparent),
-                    RoundedCornerShape(10.dp)
-                  )
-                  .clickable { onIsSlot5PointAlertChange(true) }
-                  .testTag("slot5_mode_point_alert")
-                  .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center
-              ) {
-                Text(
-                  text = "0m Point Alert",
-                  fontSize = 11.sp,
-                  fontWeight = if (isSlot5PointAlert) FontWeight.Bold else FontWeight.Medium,
-                  fontFamily = FontFamily.Monospace,
-                  color = if (isSlot5PointAlert) Color(0xFF67E8F9) else Color(0xFF94A3B8)
-                )
-              }
-            }
-          }
-        }
-      }
-
       // Slot 1 & Slot 5: Start time is COMPLETELY HIDDEN
       if (!isSlot1 && !isSlot5) {
         Spacer(modifier = Modifier.height(14.dp))
@@ -3475,7 +3393,7 @@ private fun AnchorEditSection(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      val isRegularAnchorZero = if (isSlot5) isSlot5PointAlert else (durationHours * 60 + durationMins) == 0
+      val isRegularAnchorZero = if (isSlot5) false else (durationHours * 60 + durationMins) == 0
       // Voice Message Announcement Card with inline TTS preview
       LuxuryVoiceStudioCard(
         title = "Voice Announcement",
@@ -3511,7 +3429,7 @@ private fun AnchorEditSection(
     // 2. 2-COLUMN HARDWARE QUICK ACTION GRID (ALL ANCHORS)
     // ==============================================================
     val isAnchorZeroForDnd = when {
-      isSlot5 -> isSlot5PointAlert
+      isSlot5 -> false
       isSlot3 -> (durationHours * 60 + durationMins) == 0 && (fridayDurationHours * 60 + fridayDurationMins) == 0
       else -> (durationHours * 60 + durationMins) == 0
     }

@@ -202,126 +202,120 @@ private fun DomainStyle.toAnalyticsCategory(): AnalyticsCategory =
   AnalyticsCategory(id = id, icon = icon, name = analyticsName, color = accentColor, vectorIcon = vectorIcon)
 
 val ANALYTICS_CATEGORIES: Map<String, AnalyticsCategory> =
-  (RoutineDomainPalette.domains + RoutineDomainPalette.anchorElastic + RoutineDomainPalette.anchorStandard)
+  (RoutineDomainPalette.domains + RoutineDomainPalette.anchor)
     .associate { it.id to it.toAnalyticsCategory() }
 
+private val LEGACY_ANCHOR_CATEGORY_KEYS = setOf(
+  "anchor",
+  "anchor_elastic",
+  "anchor_standard",
+  "rest buffer",
+  "anchor pillar"
+)
+
 fun resolveTaskCategory(task: RoutineTask): AnalyticsCategory {
-  if (task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1) {
-    return ANALYTICS_CATEGORIES["sleep"]!!
-  }
-  if (task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5) {
-    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
+  if (task.type != TaskType.DYNAMIC || task.slotNumber != null) {
+    return ANALYTICS_CATEGORIES.getValue("anchor")
   }
   val catId = task.category?.trim()?.lowercase()?.ifBlank { null }
   if (catId != null && ANALYTICS_CATEGORIES.containsKey(catId)) {
-    return ANALYTICS_CATEGORIES[catId]!!
+    return ANALYTICS_CATEGORIES.getValue(catId)
   }
   val titleLower = task.title.lowercase()
   return when {
     titleLower.contains("sleep") || titleLower.contains("bed") || titleLower.contains("nap") ->
-      ANALYTICS_CATEGORIES["sleep"]!!
+      ANALYTICS_CATEGORIES.getValue("sleep")
     titleLower.contains("work") || titleLower.contains("code") || titleLower.contains("job") ->
-      ANALYTICS_CATEGORIES["work"]!!
+      ANALYTICS_CATEGORIES.getValue("work")
     titleLower.contains("study") || titleLower.contains("learn") || titleLower.contains("exam") ->
-      ANALYTICS_CATEGORIES["studying"]!!
+      ANALYTICS_CATEGORIES.getValue("studying")
     titleLower.contains("break") || titleLower.contains("coffee") || titleLower.contains("tea") ->
-      ANALYTICS_CATEGORIES["break"]!!
+      ANALYTICS_CATEGORIES.getValue("break")
     titleLower.contains("train") || titleLower.contains("gym") || titleLower.contains("run") || titleLower.contains("workout") ->
-      ANALYTICS_CATEGORIES["training"]!!
+      ANALYTICS_CATEGORIES.getValue("training")
     titleLower.contains("eat") || titleLower.contains("lunch") || titleLower.contains("dinner") || titleLower.contains("breakfast") || titleLower.contains("meal") ->
-      ANALYTICS_CATEGORIES["eating"]!!
+      ANALYTICS_CATEGORIES.getValue("eating")
     titleLower.contains("read") || titleLower.contains("book") ->
-      ANALYTICS_CATEGORIES["reading"]!!
+      ANALYTICS_CATEGORIES.getValue("reading")
     titleLower.contains("goal") ->
-      ANALYTICS_CATEGORIES["goals"]!!
+      ANALYTICS_CATEGORIES.getValue("goals")
     titleLower.contains("family") || titleLower.contains("home") ->
-      ANALYTICS_CATEGORIES["family"]!!
-    task.type == TaskType.ANCHOR_STANDARD ->
-      ANALYTICS_CATEGORIES["anchor_standard"]!!
+      ANALYTICS_CATEGORIES.getValue("family")
     else ->
-      ANALYTICS_CATEGORIES["general"]!!
+      ANALYTICS_CATEGORIES.getValue("general")
   }
 }
 
 fun resolveRecordCategory(record: TaskRatingRecord): AnalyticsCategory {
   val catId = record.category.trim().lowercase()
-  if (catId == "rest buffer") {
-    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
-  }
-  if (catId == "anchor") {
-    return ANALYTICS_CATEGORIES["anchor_standard"]!!
+  if (record.taskId.startsWith("anchor_slot_") ||
+    catId in LEGACY_ANCHOR_CATEGORY_KEYS ||
+    record.category.contains("ANCHOR", ignoreCase = true)
+  ) {
+    return ANALYTICS_CATEGORIES.getValue("anchor")
   }
   if (ANALYTICS_CATEGORIES.containsKey(catId)) {
-    return ANALYTICS_CATEGORIES[catId]!!
+    return ANALYTICS_CATEGORIES.getValue(catId)
   }
   val titleLower = record.taskTitle.lowercase()
   return when {
     titleLower.contains("sleep") || titleLower.contains("bed") || titleLower.contains("nap") ->
-      ANALYTICS_CATEGORIES["sleep"]!!
+      ANALYTICS_CATEGORIES.getValue("sleep")
     titleLower.contains("work") || titleLower.contains("code") || titleLower.contains("job") ->
-      ANALYTICS_CATEGORIES["work"]!!
+      ANALYTICS_CATEGORIES.getValue("work")
     titleLower.contains("study") || titleLower.contains("learn") || titleLower.contains("exam") ->
-      ANALYTICS_CATEGORIES["studying"]!!
+      ANALYTICS_CATEGORIES.getValue("studying")
     titleLower.contains("break") || titleLower.contains("coffee") || titleLower.contains("tea") ->
-      ANALYTICS_CATEGORIES["break"]!!
+      ANALYTICS_CATEGORIES.getValue("break")
     titleLower.contains("train") || titleLower.contains("gym") || titleLower.contains("run") || titleLower.contains("workout") ->
-      ANALYTICS_CATEGORIES["training"]!!
+      ANALYTICS_CATEGORIES.getValue("training")
     titleLower.contains("eat") || titleLower.contains("lunch") || titleLower.contains("dinner") || titleLower.contains("breakfast") || titleLower.contains("meal") ->
-      ANALYTICS_CATEGORIES["eating"]!!
+      ANALYTICS_CATEGORIES.getValue("eating")
     titleLower.contains("read") || titleLower.contains("book") ->
-      ANALYTICS_CATEGORIES["reading"]!!
+      ANALYTICS_CATEGORIES.getValue("reading")
     titleLower.contains("goal") ->
-      ANALYTICS_CATEGORIES["goals"]!!
+      ANALYTICS_CATEGORIES.getValue("goals")
     titleLower.contains("family") || titleLower.contains("home") ->
-      ANALYTICS_CATEGORIES["family"]!!
-    record.category.contains("ANCHOR", ignoreCase = true) ->
-      ANALYTICS_CATEGORIES["anchor_standard"]!!
+      ANALYTICS_CATEGORIES.getValue("family")
     else ->
-      ANALYTICS_CATEGORIES["general"]!!
+      ANALYTICS_CATEGORIES.getValue("general")
   }
 }
 
 fun resolveOccurrenceCategory(occurrence: CompletedTaskOccurrence): AnalyticsCategory {
-  if (occurrence.slotNumber == 1) {
-    return ANALYTICS_CATEGORIES["sleep"]!!
-  }
-  if (occurrence.slotNumber == 5) {
-    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
-  }
   val catId = occurrence.category.trim().lowercase()
-  if (catId == "rest buffer" || catId == "anchor_elastic") {
-    return ANALYTICS_CATEGORIES["anchor_elastic"]!!
-  }
-  if (catId == "anchor" || catId == "anchor_standard") {
-    return ANALYTICS_CATEGORIES["anchor_standard"]!!
+  if (occurrence.slotNumber != null ||
+    occurrence.taskId.startsWith("anchor_slot_") ||
+    catId in LEGACY_ANCHOR_CATEGORY_KEYS ||
+    occurrence.category.contains("ANCHOR", ignoreCase = true)
+  ) {
+    return ANALYTICS_CATEGORIES.getValue("anchor")
   }
   if (ANALYTICS_CATEGORIES.containsKey(catId)) {
-    return ANALYTICS_CATEGORIES[catId]!!
+    return ANALYTICS_CATEGORIES.getValue(catId)
   }
   val titleLower = occurrence.taskTitle.lowercase()
   return when {
     titleLower.contains("sleep") || titleLower.contains("bed") || titleLower.contains("nap") ->
-      ANALYTICS_CATEGORIES["sleep"]!!
+      ANALYTICS_CATEGORIES.getValue("sleep")
     titleLower.contains("work") || titleLower.contains("code") || titleLower.contains("job") ->
-      ANALYTICS_CATEGORIES["work"]!!
+      ANALYTICS_CATEGORIES.getValue("work")
     titleLower.contains("study") || titleLower.contains("learn") || titleLower.contains("exam") ->
-      ANALYTICS_CATEGORIES["studying"]!!
+      ANALYTICS_CATEGORIES.getValue("studying")
     titleLower.contains("break") || titleLower.contains("coffee") || titleLower.contains("tea") ->
-      ANALYTICS_CATEGORIES["break"]!!
+      ANALYTICS_CATEGORIES.getValue("break")
     titleLower.contains("train") || titleLower.contains("gym") || titleLower.contains("run") || titleLower.contains("workout") ->
-      ANALYTICS_CATEGORIES["training"]!!
+      ANALYTICS_CATEGORIES.getValue("training")
     titleLower.contains("eat") || titleLower.contains("lunch") || titleLower.contains("dinner") || titleLower.contains("breakfast") || titleLower.contains("meal") ->
-      ANALYTICS_CATEGORIES["eating"]!!
+      ANALYTICS_CATEGORIES.getValue("eating")
     titleLower.contains("read") || titleLower.contains("book") ->
-      ANALYTICS_CATEGORIES["reading"]!!
+      ANALYTICS_CATEGORIES.getValue("reading")
     titleLower.contains("goal") ->
-      ANALYTICS_CATEGORIES["goals"]!!
+      ANALYTICS_CATEGORIES.getValue("goals")
     titleLower.contains("family") || titleLower.contains("home") ->
-      ANALYTICS_CATEGORIES["family"]!!
-    occurrence.slotNumber != null || occurrence.category.contains("ANCHOR", ignoreCase = true) ->
-      ANALYTICS_CATEGORIES["anchor_standard"]!!
+      ANALYTICS_CATEGORIES.getValue("family")
     else ->
-      ANALYTICS_CATEGORIES["general"]!!
+      ANALYTICS_CATEGORIES.getValue("general")
   }
 }
 

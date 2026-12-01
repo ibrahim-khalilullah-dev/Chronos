@@ -1045,7 +1045,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `slot 5 point alert mode sets 0m duration, disables auto dnd, and hides end voice`() {
+  fun `slot 5 enforces strict auto-span mode with end voice and auto dnd enabled`() {
     val slot5 = RoutineTask(
       id = "anchor_slot_5",
       title = "Break",
@@ -1054,6 +1054,7 @@ class TaskModalBottomSheetUiTest {
       startTimeMinute = 1015,
       durationMinutes = 65,
       originalDurationMinutes = null,
+      category = "anchor",
       enableDnd = true,
       dndDelayMinutes = 10,
       isVoiceEnabled = true,
@@ -1076,19 +1077,17 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    composeTestRule.onNodeWithTag("slot5_mode_auto_span").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("slot5_mode_point_alert").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithText("N/A for 0m reminder").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("end_voice_message_input").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("slot5_mode_auto_span").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("slot5_mode_point_alert").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("end_voice_message_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("save_task_button").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(0, savedAnchor?.durationMinutes)
-    assertEquals(0, savedAnchor?.originalDurationMinutes)
-    assertEquals(false, savedAnchor?.enableDnd)
-    assertEquals("", savedAnchor?.endVoiceMessage)
+    org.junit.Assert.assertNull(savedAnchor?.originalDurationMinutes)
+    assertEquals("anchor", savedAnchor?.category)
+    assertEquals(true, savedAnchor?.enableDnd)
+    assertEquals(10, savedAnchor?.dndDelayMinutes)
+    assertEquals("Break ended", savedAnchor?.endVoiceMessage)
   }
 
   @Test
@@ -1293,7 +1292,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `console terminal collapses 1-2-3 v2 grammar by default and numbers only task lines in gutter`() {
+  fun `console terminal collapses v2_5 grammar by default and numbers only task lines in gutter`() {
     composeTestRule.setContent {
       MaterialTheme {
         com.example.ui.screens.ConsoleTerminalScreen(
@@ -1304,22 +1303,21 @@ class TaskModalBottomSheetUiTest {
     }
 
     // Default collapsed
-    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2.4)").assertIsDisplayed()
-    composeTestRule.onNodeWithText("1. TASK", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("CLI GRAMMAR GUIDE (v2.5)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1. 0m REMINDER:", substring = true).assertDoesNotExist()
 
     // Toggle open
     composeTestRule.onNodeWithTag("toggle_cli_grammar_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("1. TASK", substring = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("2. SPLIT", substring = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("3. ANCHOR", substring = true).assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("EndVoice", substring = true)).onFirst().assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("Del=7", substring = true)).onFirst().assertIsDisplayed()
-    composeTestRule.onAllNodes(hasText("Shorthands:", substring = true)).onFirst().assertIsDisplayed()
+    composeTestRule.onNodeWithText("1. 0m REMINDER:", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("2. TIMED TASK:", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("3. SPLIT:", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("4. ANCHOR:", substring = true).assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("Formats:", substring = true)).onFirst().assertIsDisplayed()
 
     // Task-only gutter: comment + blank + 2 tasks -> renders task indices "1" and "2", not "3" or "4"
     composeTestRule.onNodeWithTag("console_text_input").performScrollTo().performTextReplacement(
-      "# Header comment\n\nMorning Deep Work | 45 | 08:00\nVitamins | 0 | 09:00"
+      "# Header comment\n\nMorning Deep Work | Work | 8:00 AM | 45\nVitamins | Eating | 9:00 AM | 0"
     )
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("console_gutter_task_1").performScrollTo().assertIsDisplayed()
@@ -1801,7 +1799,7 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `consoleTerminalScreen quick insert chips show only 4 form-aligned templates and append snippets`() {
+  fun `consoleTerminalScreen quick insert chips show 4 form-aligned templates with Anchor dropdown and append snippets`() {
     composeTestRule.setContent {
       MaterialTheme {
         com.example.ui.screens.ConsoleTerminalScreen(
@@ -1812,23 +1810,34 @@ class TaskModalBottomSheetUiTest {
     }
 
     composeTestRule.onNodeWithTag("terminal_quick_insert_row").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_insert_task").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_insert_reminder").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_zero_duration").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_duration").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_insert_split").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_insert_anchor").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_task").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("quick_insert_reminder").assertDoesNotExist()
     composeTestRule.onNodeWithTag("quick_insert_haptic").assertDoesNotExist()
     composeTestRule.onNodeWithTag("quick_insert_dnd5").assertDoesNotExist()
 
-    composeTestRule.onNodeWithTag("quick_insert_task").performClick()
+    composeTestRule.onNodeWithTag("quick_insert_duration").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("quick_insert_split").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_insert_anchor").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_regular").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_sleep").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_break").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_friday").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_insert_anchor_break").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("console_text_input")
       .performScrollTo()
       .assertIsDisplayed()
-      .assert(hasText("Deep Focus | work | 9 AM | 45", substring = true))
-      .assert(hasText("SPLIT | work | 2.00", substring = true))
+      .assert(hasText("Deep Focus | Work | 9:00 AM | 45", substring = true))
+      .assert(hasText("S | Work | 2 | Focus Part 1", substring = true))
+      .assert(hasText("A | 5 | Break", substring = true))
   }
 
   @Test

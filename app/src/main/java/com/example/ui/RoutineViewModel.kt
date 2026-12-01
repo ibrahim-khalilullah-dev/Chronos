@@ -1681,11 +1681,10 @@ class RoutineViewModel internal constructor(
     }
     val dateKey = localDateIsoFromMillis(taskEndMillis)
     val taskStartMillis = (taskEndMillis - task.durationMinutes.coerceAtLeast(0) * 60_000L).coerceAtMost(taskEndMillis)
-    val normalizedCategory = when {
-      task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
-      task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
-      task.type == TaskType.ANCHOR_STANDARD -> "anchor_standard"
-      else -> task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+    val normalizedCategory = if (task.type != TaskType.DYNAMIC || task.slotNumber != null) {
+      "anchor"
+    } else {
+      task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
     }
     val record = TaskRatingRecord(
       taskId = task.id,
@@ -1736,10 +1735,20 @@ class RoutineViewModel internal constructor(
     }
     val resolvedEndMillis = existingRecord?.taskEndMillis?.takeIf { it > 0L }
       ?: occurrence.taskEndMillis.coerceAtMost(now)
+    val rawOccCategory = occurrence.category.trim().lowercase()
+    val resolvedOccurrenceCategory = if (
+      occurrence.slotNumber != null ||
+      occurrence.taskId.startsWith("anchor_slot_") ||
+      rawOccCategory in setOf("anchor", "anchor_elastic", "anchor_standard", "rest buffer", "anchor pillar")
+    ) {
+      "anchor"
+    } else {
+      rawOccCategory.ifBlank { "general" }
+    }
     val record = TaskRatingRecord(
       taskId = occurrence.taskId,
       taskTitle = occurrence.taskTitle,
-      category = occurrence.category.ifBlank { "general" },
+      category = resolvedOccurrenceCategory,
       durationMinutes = occurrence.durationMinutes.coerceAtLeast(0),
       ratingPct = ratingPct.coerceIn(0, 100),
       timestamp = resolvedEndMillis,
@@ -1759,7 +1768,7 @@ class RoutineViewModel internal constructor(
       slotNumber = occurrence.slotNumber,
       startTimeMinute = 0,
       durationMinutes = occurrence.durationMinutes.coerceAtLeast(0),
-      category = occurrence.category,
+      category = resolvedOccurrenceCategory,
       isFluidTwin = occurrence.isFluidTwin
     )
     viewModelScope.launch {
@@ -2432,24 +2441,23 @@ class RoutineViewModel internal constructor(
     isSoundAlertEnabled: Boolean = true,
     customRingtoneUri: String? = null,
     customRingtoneTitle: String? = null,
-    endVoiceMessage: String = "",
-    isPointAlert: Boolean? = null
+    endVoiceMessage: String = ""
   ) {
     viewModelScope.launch {
       scheduleMutex.withLock {
         clearPendingPreviewSnapshots()
         val current = _anchors.value.map { task ->
           if (task.slotNumber == 5) {
-            val usePointAlert = isPointAlert ?: (task.originalDurationMinutes == 0)
             task.copy(
               title = title.ifEmpty { "Elastic Rubber Buffer" },
+              category = "anchor",
               voiceMessage = voiceMessage,
-              endVoiceMessage = if (usePointAlert) "" else endVoiceMessage,
-              durationMinutes = if (usePointAlert) 0 else task.durationMinutes,
-              originalDurationMinutes = if (usePointAlert) 0 else null,
+              endVoiceMessage = endVoiceMessage,
+              durationMinutes = task.durationMinutes.takeIf { it > 0 } ?: 1,
+              originalDurationMinutes = null,
               selectedDays = selectedDays,
-              enableDnd = if (usePointAlert) false else enableDnd,
-              dndDelayMinutes = if (usePointAlert) 0 else dndDelayMinutes.coerceIn(0, 25),
+              enableDnd = enableDnd,
+              dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25),
               enableHaptic = enableHaptic,
               isVoiceEnabled = isVoiceEnabled,
               voiceVolume = voiceVolume.coerceIn(0f, 1f),
@@ -2491,7 +2499,6 @@ class RoutineViewModel internal constructor(
     customRingtoneUri: String? = null,
     customRingtoneTitle: String? = null,
     endVoiceMessage: String = "",
-    isPointAlert: Boolean? = null,
     fromEngineTab: Boolean = false
   ) {
     viewModelScope.launch {
@@ -2505,17 +2512,15 @@ class RoutineViewModel internal constructor(
         val buf = _bufferMinutes.value
         val existingBaselineSchedule = _baselineSnapshotSchedule.value
 
-        var usePointAlertResolved = false
         val updatedRaw = workingAnchors.map { task ->
           if (task.slotNumber == 5) {
-            val usePointAlert = isPointAlert ?: (task.originalDurationMinutes == 0)
-            usePointAlertResolved = usePointAlert
             task.copy(
               title = title.ifEmpty { "Elastic Rubber Buffer" },
+              category = "anchor",
               voiceMessage = voiceMessage,
               endVoiceMessage = endVoiceMessage,
-              durationMinutes = if (usePointAlert) 0 else task.durationMinutes.takeIf { it > 0 } ?: 1,
-              originalDurationMinutes = if (usePointAlert) 0 else null,
+              durationMinutes = task.durationMinutes.takeIf { it > 0 } ?: 1,
+              originalDurationMinutes = null,
               selectedDays = selectedDays,
               enableDnd = enableDnd,
               dndDelayMinutes = dndDelayMinutes.coerceIn(0, 25),
@@ -2533,19 +2538,7 @@ class RoutineViewModel internal constructor(
         val recalculated = SchedulerEngine.calculateAnchors(
           updatedRaw,
           workingAnchors.firstOrNull { it.slotNumber == 1 }?.durationMinutes ?: _sleepDurationMinutes.value
-        ).map { task ->
-          if (task.slotNumber == 5 && (usePointAlertResolved || task.durationMinutes <= 0)) {
-            task.copy(
-              durationMinutes = 0,
-              originalDurationMinutes = 0,
-              enableDnd = false,
-              dndDelayMinutes = 0,
-              endVoiceMessage = ""
-            )
-          } else {
-            task
-          }
-        }
+        )
 
         val (resolvedBaseline, diff) = withContext(Dispatchers.Default) {
           val baseSched = existingBaselineSchedule ?: SchedulerEngine.scheduleDay(
@@ -2639,6 +2632,7 @@ class RoutineViewModel internal constructor(
           if (task.slotNumber == slotNumber) {
             task.copy(
               title = title,
+              category = "anchor",
               startTimeMinute = startMinute,
               durationMinutes = effectiveDur,
               voiceMessage = voiceMessage,
@@ -2703,14 +2697,13 @@ class RoutineViewModel internal constructor(
         if (slotNumber == 1) {
           activeSleepMins = anchor.durationMinutes.coerceIn(0, 720)
         }
-        val isSlot5PointAlert = slotNumber == 5 && anchor.originalDurationMinutes == 0
         val effectiveDur = when (slotNumber) {
           1 -> activeSleepMins
-          5 -> if (isSlot5PointAlert) 0 else anchor.durationMinutes.coerceAtLeast(1)
+          5 -> anchor.durationMinutes.coerceAtLeast(1)
           else -> anchor.durationMinutes.coerceAtLeast(0)
         }
         val hasTimedFri = slotNumber == 3 && (anchor.fridayDurationMinutes ?: effectiveDur) > 0
-        val isZeroMain = if (slotNumber == 5) isSlot5PointAlert else effectiveDur <= 0
+        val isZeroMain = if (slotNumber == 5) false else effectiveDur <= 0
         val effDnd = if (isZeroMain && !hasTimedFri) false else anchor.enableDnd
         val effDelay = if (effDnd) anchor.dndDelayMinutes.coerceIn(0, 25) else 0
         val effEndVoice = if (isZeroMain) "" else anchor.endVoiceMessage
@@ -2719,12 +2712,9 @@ class RoutineViewModel internal constructor(
         val updatedRaw = workingAnchors.map { existing ->
           if (existing.slotNumber == slotNumber) {
             anchor.copy(
+              category = "anchor",
               durationMinutes = effectiveDur,
-              originalDurationMinutes = if (slotNumber == 5) {
-                if (isSlot5PointAlert) 0 else null
-              } else {
-                anchor.originalDurationMinutes
-              },
+              originalDurationMinutes = if (slotNumber == 5) null else anchor.originalDurationMinutes,
               enableDnd = effDnd,
               dndDelayMinutes = effDelay,
               endVoiceMessage = effEndVoice,
@@ -2735,19 +2725,7 @@ class RoutineViewModel internal constructor(
             existing
           }
         }
-        val recalculated = SchedulerEngine.calculateAnchors(updatedRaw, activeSleepMins).map { task ->
-          if (task.slotNumber == 5 && (isSlot5PointAlert || task.durationMinutes <= 0)) {
-            task.copy(
-              durationMinutes = 0,
-              originalDurationMinutes = 0,
-              enableDnd = false,
-              dndDelayMinutes = 0,
-              endVoiceMessage = ""
-            )
-          } else {
-            task
-          }
-        }
+        val recalculated = SchedulerEngine.calculateAnchors(updatedRaw, activeSleepMins)
 
         val (resolvedBaseline, diff) = withContext(Dispatchers.Default) {
           val baseSched = existingBaselineSchedule ?: SchedulerEngine.scheduleDay(
@@ -3336,7 +3314,9 @@ class RoutineViewModel internal constructor(
     replaceExisting: Boolean,
     parsedAnchors: List<RoutineTask> = emptyList(),
     backupSleepMinutes: Int? = null,
-    backupBufferMinutes: Int? = null
+    backupBufferMinutes: Int? = null,
+    parsedSlot3Regular: Boolean? = null,
+    parsedSlot3Friday: Boolean? = null
   ) {
     viewModelScope.launch {
       scheduleMutex.withLock {
@@ -3356,12 +3336,58 @@ class RoutineViewModel internal constructor(
 
         val recalculatedAnchors = if (parsedAnchors.isNotEmpty()) {
           val currentAnchors = _anchors.value.toMutableList()
-          for (parsed in parsedAnchors) {
+          for (rawParsed in parsedAnchors) {
+            val parsed = rawParsed.copy(
+              category = "anchor",
+              originalDurationMinutes = if (rawParsed.slotNumber == 5) null else rawParsed.originalDurationMinutes
+            )
             val idx = currentAnchors.indexOfFirst { it.slotNumber == parsed.slotNumber }
-            if (idx >= 0) {
-              currentAnchors[idx] = parsed
+            val merged = if (parsed.slotNumber == 3) {
+              val existing = if (idx >= 0) {
+                currentAnchors[idx]
+              } else {
+                SchedulerEngine.createDefaultAnchors(_sleepDurationMinutes.value).first { it.slotNumber == 3 }
+              }
+              val hasRegular = parsedSlot3Regular ?: (parsed.startTimeMinute >= 0)
+              val hasFriday = parsedSlot3Friday ?: (
+                parsed.fridayStartTimeMinute != null ||
+                  parsed.fridayDurationMinutes != null ||
+                  parsed.fridayTitle != null
+                )
+              when {
+                hasRegular && !hasFriday -> parsed.copy(
+                  category = "anchor",
+                  fridayTitle = existing.fridayTitle,
+                  fridayStartTimeMinute = existing.fridayStartTimeMinute,
+                  fridayDurationMinutes = existing.fridayDurationMinutes,
+                  fridayVoiceMessage = existing.fridayVoiceMessage,
+                  fridayEndVoiceMessage = existing.fridayEndVoiceMessage
+                )
+                !hasRegular && hasFriday -> existing.copy(
+                  category = "anchor",
+                  fridayTitle = parsed.fridayTitle,
+                  fridayStartTimeMinute = parsed.fridayStartTimeMinute,
+                  fridayDurationMinutes = parsed.fridayDurationMinutes,
+                  fridayVoiceMessage = parsed.fridayVoiceMessage,
+                  fridayEndVoiceMessage = parsed.fridayEndVoiceMessage,
+                  enableDnd = parsed.enableDnd,
+                  dndDelayMinutes = parsed.dndDelayMinutes,
+                  isSoundAlertEnabled = parsed.isSoundAlertEnabled,
+                  enableHaptic = parsed.enableHaptic,
+                  isVoiceEnabled = existing.isVoiceEnabled || parsed.isVoiceEnabled,
+                  voiceVolume = parsed.voiceVolume,
+                  customRingtoneUri = parsed.customRingtoneUri ?: existing.customRingtoneUri,
+                  customRingtoneTitle = parsed.customRingtoneTitle ?: existing.customRingtoneTitle
+                )
+                else -> parsed
+              }
             } else {
-              currentAnchors.add(parsed)
+              parsed
+            }
+            if (idx >= 0) {
+              currentAnchors[idx] = merged
+            } else {
+              currentAnchors.add(merged)
             }
           }
           SchedulerEngine.calculateAnchors(currentAnchors, _sleepDurationMinutes.value).also {

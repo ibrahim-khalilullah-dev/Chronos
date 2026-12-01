@@ -779,19 +779,15 @@ fun AnchorSlotCard(
             )
           }
         } else if (isElasticSlot) {
-          val isPointAlert = task.durationMinutes <= 0 || task.originalDurationMinutes == 0
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(12.dp))
-              .background(
-                if (isPointAlert) Color(0xFF06B6D4).copy(alpha = 0.16f)
-                else Color.White.copy(alpha = 0.08f)
-              )
+              .background(Color.White.copy(alpha = 0.08f))
               .padding(horizontal = 10.dp, vertical = 6.dp)
           ) {
             Text(
-              text = if (isPointAlert) "0m Point Alert" else "Auto-Spanned (Slot 4→6)",
-              color = if (isPointAlert) Color(0xFF67E8F9) else WarningAmber,
+              text = "Auto-Spanned (Slot 4→6)",
+              color = WarningAmber,
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold
             )

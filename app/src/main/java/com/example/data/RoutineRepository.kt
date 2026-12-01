@@ -505,11 +505,13 @@ class RoutineRepository internal constructor(
       val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
       val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
       val locked = obj.optBoolean("isLocked", false)
+      val taskId = obj.optString("taskId", "")
+      val rawCat = obj.optString("category", "General")
       result.add(
         TaskRatingRecord(
-          taskId = obj.optString("taskId", ""),
+          taskId = taskId,
           taskTitle = obj.optString("taskTitle", ""),
-          category = obj.optString("category", "General"),
+          category = normalizeAnalyticsCategory(rawCat, taskId),
           durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(0),
           ratingPct = obj.optInt("ratingPct", 0).coerceIn(0, 100),
           timestamp = ts,
@@ -555,11 +557,12 @@ class RoutineRepository internal constructor(
       val startMillis = obj.optLong("taskStartMillis", endMillis).coerceAtLeast(0L)
       val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(endMillis)
       val slotNum = if (obj.has("slotNumber") && !obj.isNull("slotNumber")) obj.optInt("slotNumber") else null
+      val rawCat = obj.optString("category", "general")
       result.add(
         CompletedTaskOccurrence(
           taskId = taskId,
           taskTitle = obj.optString("taskTitle", ""),
-          category = obj.optString("category", "general"),
+          category = normalizeAnalyticsCategory(rawCat, taskId, slotNum),
           durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(0),
           dateKey = dateKey,
           taskStartMillis = startMillis,
@@ -1232,12 +1235,26 @@ class RoutineRepository internal constructor(
     }
   }
 
+  private fun normalizeAnalyticsCategory(
+    rawCategory: String?,
+    taskId: String = "",
+    slotNumber: Int? = null
+  ): String {
+    val trimmed = rawCategory?.trim()?.lowercase().orEmpty()
+    if (taskId.startsWith("anchor_slot_") ||
+      slotNumber != null ||
+      trimmed in setOf("anchor", "anchor_elastic", "anchor_standard", "rest buffer", "anchor pillar")
+    ) {
+      return "anchor"
+    }
+    return trimmed.ifBlank { "general" }
+  }
+
   private fun normalizedCategoryForTask(task: RoutineTask): String {
-    return when {
-      task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1 -> "sleep"
-      task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5 -> "anchor_elastic"
-      task.type == TaskType.ANCHOR_STANDARD -> "anchor_standard"
-      else -> task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
+    return if (task.type != TaskType.DYNAMIC || task.slotNumber != null) {
+      "anchor"
+    } else {
+      task.category?.trim()?.lowercase()?.ifBlank { null } ?: "general"
     }
   }
 
@@ -1255,11 +1272,19 @@ class RoutineRepository internal constructor(
   fun getCompletedOccurrences90d(nowMillis: Long = System.currentTimeMillis()): List<CompletedTaskOccurrence> {
     val rawJson = prefs.getString(KEY_COMPLETED_OCCURRENCES, null) ?: return emptyList()
     return try {
-      val parsed = parseCompletedOccurrencesFromJsonArray(JSONArray(rawJson))
+      val rawArray = JSONArray(rawJson)
+      val parsed = parseCompletedOccurrencesFromJsonArray(rawArray)
       val cutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
       val valid = parsed.filter { it.taskEndMillis > cutoff && it.taskEndMillis <= nowMillis }
         .sortedByDescending { it.taskEndMillis }
-      if (valid.size != parsed.size) {
+      val hasLegacyCategory = (0 until rawArray.length()).any { idx ->
+        val obj = rawArray.optJSONObject(idx) ?: return@any false
+        val id = obj.optString("taskId", "")
+        val slotNum = if (obj.has("slotNumber") && !obj.isNull("slotNumber")) obj.optInt("slotNumber") else null
+        val cat = obj.optString("category", "general")
+        normalizeAnalyticsCategory(cat, id, slotNum) != cat
+      }
+      if (valid.size != parsed.size || hasLegacyCategory) {
         saveCompletedOccurrencesMirrorOnly(valid)
       }
       valid
@@ -1398,7 +1423,7 @@ class RoutineRepository internal constructor(
       val array = JSONArray(rawJson)
       val list = mutableListOf<TaskRatingRecord>()
       val cutoff = System.currentTimeMillis() - RATING_HISTORY_THRESHOLD_MILLIS
-      var hasExpired = false
+      var needsResave = false
       for (i in 0 until array.length()) {
         val obj = array.getJSONObject(i)
         val ts = obj.optLong("timestamp", 0L)
@@ -1407,11 +1432,17 @@ class RoutineRepository internal constructor(
           val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
           val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
           val isLocked = obj.optBoolean("isLocked", false)
+          val taskId = obj.optString("taskId", "")
+          val rawCategory = obj.optString("category", "General")
+          val normalizedCategory = normalizeAnalyticsCategory(rawCategory, taskId)
+          if (normalizedCategory != rawCategory) {
+            needsResave = true
+          }
           list.add(
             TaskRatingRecord(
-              taskId = obj.optString("taskId", ""),
+              taskId = taskId,
               taskTitle = obj.optString("taskTitle", ""),
-              category = obj.optString("category", "General"),
+              category = normalizedCategory,
               durationMinutes = obj.optInt("durationMinutes", 0),
               ratingPct = obj.optInt("ratingPct", 0),
               timestamp = ts,
@@ -1422,10 +1453,10 @@ class RoutineRepository internal constructor(
             )
           )
         } else {
-          hasExpired = true
+          needsResave = true
         }
       }
-      if (hasExpired) {
+      if (needsResave) {
         saveTaskRatingHistoryInternal(list)
       }
       list
@@ -1513,6 +1544,7 @@ class RoutineRepository internal constructor(
     val sleepDuration = getSleepDurationMinutes()
     if (rawJson.isNullOrEmpty()) {
       val defaultAnchors = SchedulerEngine.createDefaultAnchors(sleepDuration)
+        .map { it.copy(category = "anchor") }
       // Seed defaults without flagging as user-edited so BackupSyncState sees fresh install accurately
       val json = serializeTaskList(defaultAnchors)
       prefs.edit().putString(KEY_ANCHORS, json).apply()
@@ -1520,17 +1552,22 @@ class RoutineRepository internal constructor(
     }
 
     return try {
-      val list = deserializeTaskList(rawJson)
+      val list = deserializeTaskList(rawJson).map { it.copy(category = "anchor") }
       SchedulerEngine.calculateAnchors(list, sleepDuration)
+        .map { it.copy(category = "anchor") }
     } catch (_: Exception) {
       val defaultAnchors = SchedulerEngine.createDefaultAnchors(sleepDuration)
+        .map { it.copy(category = "anchor") }
       saveAnchors(defaultAnchors)
       defaultAnchors
     }
   }
 
   fun saveAnchors(anchors: List<RoutineTask>) {
-    val json = serializeTaskList(anchors)
+    val normalizedAnchors = anchors.map {
+      if (it.type != TaskType.DYNAMIC || it.slotNumber != null) it.copy(category = "anchor") else it
+    }
+    val json = serializeTaskList(normalizedAnchors)
     prefs.edit()
       .putString(KEY_ANCHORS, json)
       .putBoolean(KEY_HAS_LOCAL_USER_STATE, true)
@@ -1745,6 +1782,22 @@ class RoutineRepository internal constructor(
         0L
       }
 
+      val isAnchorTask = taskType != TaskType.DYNAMIC || slotNum != null
+      val resolvedCategory = if (isAnchorTask) {
+        "anchor"
+      } else if (obj.has("category") && !obj.isNull("category")) {
+        obj.getString("category")
+      } else {
+        null
+      }
+      val resolvedOriginalDuration = if (slotNum == 5) {
+        null
+      } else if (obj.has("originalDurationMinutes") && !obj.isNull("originalDurationMinutes")) {
+        obj.getInt("originalDurationMinutes")
+      } else {
+        null
+      }
+
       val task = RoutineTask(
         id = obj.getString("id"),
         title = obj.getString("title"),
@@ -1774,7 +1827,7 @@ class RoutineRepository internal constructor(
         isSoundAlertEnabled = obj.optBoolean("isSoundAlertEnabled", true),
         toleranceMinutes = obj.optInt("toleranceMinutes", 0),
         interTaskBufferMinutes = obj.optInt("interTaskBufferMinutes", 0).coerceIn(0, 30),
-        category = if (obj.has("category") && !obj.isNull("category")) obj.getString("category") else null,
+        category = resolvedCategory,
         fridayTitle = if (obj.has("fridayTitle") && !obj.isNull("fridayTitle")) obj.getString("fridayTitle") else null,
         fridayStartTimeMinute = if (obj.has("fridayStartTimeMinute") && !obj.isNull("fridayStartTimeMinute")) obj.getInt("fridayStartTimeMinute") else null,
         fridayDurationMinutes = if (obj.has("fridayDurationMinutes") && !obj.isNull("fridayDurationMinutes")) obj.getInt("fridayDurationMinutes") else null,
@@ -1786,7 +1839,7 @@ class RoutineRepository internal constructor(
         dndDelayMinutes = obj.optInt("dndDelayMinutes", 0).coerceIn(0, 25),
         originalStartTimeMinute = if (obj.has("originalStartTimeMinute") && !obj.isNull("originalStartTimeMinute")) obj.getInt("originalStartTimeMinute") else null,
         manualPlacementOrder = obj.optLong("manualPlacementOrder", 0L),
-        originalDurationMinutes = if (obj.has("originalDurationMinutes") && !obj.isNull("originalDurationMinutes")) obj.getInt("originalDurationMinutes") else null,
+        originalDurationMinutes = resolvedOriginalDuration,
         endVoiceMessage = obj.optString("endVoiceMessage", ""),
         fridayEndVoiceMessage = if (obj.has("fridayEndVoiceMessage") && !obj.isNull("fridayEndVoiceMessage")) obj.getString("fridayEndVoiceMessage") else null,
         isAutoDeleteEnabled = obj.optBoolean("isAutoDeleteEnabled", false),

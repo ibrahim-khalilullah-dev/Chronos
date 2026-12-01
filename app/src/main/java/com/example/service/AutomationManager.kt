@@ -61,15 +61,8 @@ object AutomationManager {
 
   fun resolveCategoryInfo(task: RoutineTask, activeDay: RoutineDay = RoutineDay.today()): Pair<String, String> {
     return when {
-      task.type == TaskType.ANCHOR_SLEEP -> "🌙" to "Night Sleep"
-      task.type == TaskType.ANCHOR_ELASTIC -> "🛡️" to "Rest Buffer"
-      task.type == TaskType.ANCHOR_STANDARD -> when (task.slotNumber) {
-        2 -> "🌅" to "Morning Routine"
-        3 -> if (activeDay == RoutineDay.FRIDAY) "🕌" to "Friday Jumu'ah" else "☀️" to "Midday Focus"
-        4 -> "☕" to "Afternoon Reset"
-        6 -> "🌆" to "Evening Wind-Down"
-        7 -> "🌌" to "Night Reflection"
-        else -> "⚓" to "Fixed Anchor"
+      task.type != TaskType.DYNAMIC || task.slotNumber != null -> {
+        if (task.slotNumber == 3 && activeDay == RoutineDay.FRIDAY) "🕌" to "Friday Jumu'ah" else "⚓" to "Anchor"
       }
       else -> when (task.category?.lowercase()?.trim()) {
         "work" -> "💼" to "Productive Work"

@@ -170,7 +170,8 @@ object SchedulerEngine {
       durationMinutes = safeSleepDuration,
       voiceMessage = "ঘুমানোর সময় হয়েছে।",
       enableDnd = safeSleepDuration > 0,
-      dndDelayMinutes = 0
+      dndDelayMinutes = 0,
+      category = "anchor"
     )
 
     val slot2 = RoutineTask(
@@ -182,7 +183,8 @@ object SchedulerEngine {
       durationMinutes = 35,         // 35 mins (05:00 AM -> 05:35 AM)
       voiceMessage = "ফজরের সময় হয়েছে।",
       enableDnd = true,
-      dndDelayMinutes = 8
+      dndDelayMinutes = 8,
+      category = "anchor"
     )
 
     val slot3 = RoutineTask(
@@ -195,6 +197,7 @@ object SchedulerEngine {
       voiceMessage = "যোহরের সময় হয়েছে।",
       enableDnd = true,
       dndDelayMinutes = 8,
+      category = "anchor",
       fridayTitle = "Jumu'ah",
       fridayStartTimeMinute = 750, // 12:30 PM
       fridayDurationMinutes = 120, // 2 hours
@@ -210,7 +213,8 @@ object SchedulerEngine {
       durationMinutes = 25,  // 25 mins (04:30 PM -> 04:55 PM)
       voiceMessage = "আসরের সময় হয়েছে।",
       enableDnd = true,
-      dndDelayMinutes = 10
+      dndDelayMinutes = 10,
+      category = "anchor"
     )
 
     val slot6 = RoutineTask(
@@ -222,7 +226,8 @@ object SchedulerEngine {
       durationMinutes = 30,   // 30 mins (06:00 PM -> 06:30 PM)
       voiceMessage = "মাগরিবের সময় হয়েছে।",
       enableDnd = true,
-      dndDelayMinutes = 5
+      dndDelayMinutes = 5,
+      category = "anchor"
     )
 
     val slot7 = RoutineTask(
@@ -234,7 +239,8 @@ object SchedulerEngine {
       durationMinutes = 35,   // 35 mins (08:00 PM -> 08:35 PM)
       voiceMessage = "এশার সময় হয়েছে।",
       enableDnd = true,
-      dndDelayMinutes = 10
+      dndDelayMinutes = 10,
+      category = "anchor"
     )
 
     // Slot 5: Spans between Slot 4 End and Slot 6 Start
@@ -250,6 +256,7 @@ object SchedulerEngine {
       voiceMessage = "বিরতির সময় হয়েছে।",
       enableDnd = slot5Dnd,
       dndDelayMinutes = 0,
+      category = "anchor",
       selectedDays = RoutineDay.allDays()
     )
 
@@ -394,84 +401,50 @@ object SchedulerEngine {
       }
     }
 
-    // 7. Slot 5: Elastic / Rubber Buffer Slot (Auto-Span OR 0m Point Alert encoded by originalDurationMinutes == 0)
-    // Positioned strictly between Anchor 4 End and Anchor 6 Start
+    // 7. Slot 5: Elastic / Rubber Buffer Slot (Always Auto-Span between Anchor 4 End and Anchor 6 Start)
     val slot4 = map[4]!!
     var slot6 = map[6]!!
     val slot4End = slot4.startTimeMinute + slot4.durationMinutes
 
     val existingSlot5 = map[5]
-    val isSlot5ZeroPointAlert = existingSlot5?.originalDurationMinutes == 0
-
-    if (isSlot5ZeroPointAlert) {
-      if (slot6.startTimeMinute < slot4End) {
-        val adjustedSlot6Start = slot4End.coerceAtMost(1300)
-        slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
-        map[6] = slot6
-      }
-      val slot5 = (existingSlot5 ?: RoutineTask(
-        id = "anchor_slot_5",
-        title = "Break",
-        type = TaskType.ANCHOR_ELASTIC,
-        slotNumber = 5,
-        startTimeMinute = slot4End,
-        durationMinutes = 0,
-        originalDurationMinutes = 0,
-        voiceMessage = "বিরতির সময় হয়েছে।",
-        enableDnd = false,
-        dndDelayMinutes = 0,
-        endVoiceMessage = "",
-        selectedDays = RoutineDay.allDays()
-      )).copy(
-        type = TaskType.ANCHOR_ELASTIC,
-        slotNumber = 5,
-        startTimeMinute = slot4End,
-        durationMinutes = 0,
-        originalDurationMinutes = 0,
-        enableDnd = false,
-        dndDelayMinutes = 0,
-        endVoiceMessage = "",
-        selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
-      )
-      map[5] = slot5
-    } else {
-      // Auto-Span mode: only push Slot 6 if Slot 6 overlaps or matches Slot 4 End (allow tight <15m gaps e.g. 10m to span cleanly)
-      if (slot6.startTimeMinute <= slot4End) {
-        val adjustedSlot6Start = (slot4End + MIN_ELASTIC_BUFFER_MINUTES).coerceAtMost(1300)
-        slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
-        map[6] = slot6
-      }
-
-      val slot6Start = slot6.startTimeMinute
-      val rawElasticGap = slot6Start - slot4End
-      val elasticDuration = rawElasticGap.coerceAtLeast(0)
-
-      val slot5 = (existingSlot5 ?: RoutineTask(
-        id = "anchor_slot_5",
-        title = "Break",
-        type = TaskType.ANCHOR_ELASTIC,
-        slotNumber = 5,
-        startTimeMinute = slot4End,
-        durationMinutes = elasticDuration,
-        voiceMessage = "বিরতির সময় হয়েছে।",
-        enableDnd = false,
-        dndDelayMinutes = 0,
-        selectedDays = RoutineDay.allDays()
-      )).copy(
-        type = TaskType.ANCHOR_ELASTIC,
-        slotNumber = 5,
-        startTimeMinute = slot4End,
-        durationMinutes = elasticDuration,
-        originalDurationMinutes = null,
-        enableDnd = if (elasticDuration <= 0) false else (existingSlot5?.enableDnd ?: false),
-        dndDelayMinutes = if (elasticDuration <= 0) 0 else (existingSlot5?.dndDelayMinutes ?: 0),
-        endVoiceMessage = if (elasticDuration <= 0) "" else (existingSlot5?.endVoiceMessage ?: ""),
-        selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
-      )
-      map[5] = slot5
+    // Auto-Span mode: only push Slot 6 if Slot 6 overlaps or matches Slot 4 End (allow tight <15m gaps e.g. 10m to span cleanly)
+    if (slot6.startTimeMinute <= slot4End) {
+      val adjustedSlot6Start = (slot4End + MIN_ELASTIC_BUFFER_MINUTES).coerceAtMost(1300)
+      slot6 = slot6.copy(startTimeMinute = adjustedSlot6Start)
+      map[6] = slot6
     }
 
-    return (1..7).mapNotNull { map[it] }
+    val slot6Start = slot6.startTimeMinute
+    val rawElasticGap = slot6Start - slot4End
+    val elasticDuration = rawElasticGap.coerceAtLeast(0)
+
+    val slot5 = (existingSlot5 ?: RoutineTask(
+      id = "anchor_slot_5",
+      title = "Break",
+      type = TaskType.ANCHOR_ELASTIC,
+      slotNumber = 5,
+      startTimeMinute = slot4End,
+      durationMinutes = elasticDuration,
+      voiceMessage = "বিরতির সময় হয়েছে।",
+      enableDnd = false,
+      dndDelayMinutes = 0,
+      category = "anchor",
+      selectedDays = RoutineDay.allDays()
+    )).copy(
+      type = TaskType.ANCHOR_ELASTIC,
+      slotNumber = 5,
+      startTimeMinute = slot4End,
+      durationMinutes = elasticDuration,
+      originalDurationMinutes = null,
+      category = "anchor",
+      enableDnd = if (elasticDuration <= 0) false else (existingSlot5?.enableDnd ?: false),
+      dndDelayMinutes = if (elasticDuration <= 0) 0 else (existingSlot5?.dndDelayMinutes ?: 0),
+      endVoiceMessage = if (elasticDuration <= 0) "" else (existingSlot5?.endVoiceMessage ?: ""),
+      selectedDays = existingSlot5?.selectedDays ?: RoutineDay.allDays()
+    )
+    map[5] = slot5
+
+    return (1..7).mapNotNull { map[it]?.copy(category = "anchor") }
   }
 
   /**

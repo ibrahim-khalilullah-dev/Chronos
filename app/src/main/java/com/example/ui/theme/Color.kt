@@ -254,10 +254,9 @@ object RoutineDomainPalette {
     DomainStyle("work", "", "Work", "Productive Work", "Productive Work Sprint", Color(0xFF9026A8), Icons.Filled.Work)
   )
 
-  val anchorElastic = DomainStyle("anchor_elastic", "", "Elastic Buffer", "Elastic Buffer", "Break", Color(0xFF8B5CF6), Icons.Filled.Shield)
-  val anchorStandard = DomainStyle("anchor_standard", "", "Anchor Pillar", "Anchor Pillar", "Anchor", Color(0xFF3B82F6), Icons.Filled.Anchor)
+  val anchor = DomainStyle("anchor", "", "Anchor", "Anchor", "Anchor", Color(0xFF3B82F6), Icons.Filled.Anchor)
 
-  private val byId: Map<String, DomainStyle> = (domains + anchorElastic + anchorStandard).associateBy { it.id }
+  private val byId: Map<String, DomainStyle> = (domains + anchor).associateBy { it.id }
 
   fun forId(rawId: String?): DomainStyle {
     val key = rawId?.trim()?.lowercase().orEmpty()
@@ -265,14 +264,8 @@ object RoutineDomainPalette {
   }
 
   fun forTask(task: RoutineTask): DomainStyle {
-    if (task.type == TaskType.ANCHOR_SLEEP || task.slotNumber == 1) {
-      return forId("sleep")
-    }
-    if (task.type == TaskType.ANCHOR_ELASTIC || task.slotNumber == 5) {
-      return anchorElastic
-    }
-    if (task.type == TaskType.ANCHOR_STANDARD) {
-      return anchorStandard
+    if (task.type != TaskType.DYNAMIC || task.slotNumber != null) {
+      return anchor
     }
     return forId(task.category)
   }
