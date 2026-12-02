@@ -15,6 +15,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -31,6 +33,8 @@ import com.example.model.TaskType
 import com.example.receiver.RoutineAlarmReceiver
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 object AutomationManager {
 
@@ -376,6 +380,304 @@ object AutomationManager {
     )
   )
 
+  data class DiscoveredTtsVoice(
+    val id: String,
+    val enginePackage: String,
+    val voiceName: String,
+    val label: String,
+    val localeTag: String,
+    val languageLabel: String,
+    val quality: Int
+  )
+
+  data class ScriptSegment(
+    val text: String,
+    val languageCode: String
+  )
+
+  private val discoveredVoicesCache = ConcurrentHashMap<String, DiscoveredTtsVoice>()
+
+  fun parseSysVoiceId(id: String?): Pair<String, String>? {
+    if (id.isNullOrBlank() || !id.startsWith("sys:")) return null
+    val raw = id.removePrefix("sys:")
+    val sep = raw.indexOf('|')
+    if (sep <= 0 || sep >= raw.length - 1) return null
+    val pkg = raw.substring(0, sep).trim()
+    val voiceName = raw.substring(sep + 1).trim()
+    if (pkg.isBlank() || voiceName.isBlank()) return null
+    return pkg to voiceName
+  }
+
+  private fun cleanEngineShortName(enginePackage: String): String {
+    val lower = enginePackage.lowercase(Locale.ROOT)
+    return when {
+      lower.contains("google") -> "Google"
+      lower.contains("samsung") -> "Samsung"
+      lower.contains("rhvoice") -> "RHVoice"
+      lower.contains("espeak") -> "eSpeak"
+      lower.contains("sherpa") -> "Sherpa"
+      lower.contains("ivona") -> "Ivona"
+      else -> enginePackage.substringAfterLast('.').replaceFirstChar {
+        if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
+      }.ifBlank { "Device" }
+    }
+  }
+
+  private fun formatDiscoveredVoiceLabel(
+    locale: Locale?,
+    voiceName: String,
+    enginePackage: String
+  ): Pair<String, String> {
+    val langCode = locale?.language?.lowercase(Locale.ROOT).orEmpty()
+    val country = locale?.country?.uppercase(Locale.ROOT).orEmpty()
+    val langName = when (langCode) {
+      "bn" -> "Bangla"
+      "en" -> "English"
+      "ar" -> "Arabic"
+      "hi" -> "Hindi"
+      "ur" -> "Urdu"
+      else -> locale?.getDisplayLanguage(Locale.ENGLISH)?.takeIf { it.isNotBlank() } ?: "System"
+    }
+    val languageLabel = if (country.isNotBlank()) "$langName ($country)" else langName
+    val lowerName = voiceName.lowercase(Locale.ROOT)
+    val styleHint = when {
+      lowerName.contains("female") || lowerName.contains("woman") || lowerName.contains("bnf") ||
+        lowerName.contains("bdf") || lowerName.contains("sfg") || lowerName.contains("tpf") ||
+        lowerName.contains("sfc") || lowerName.contains("iob") -> "Female"
+      lowerName.contains("male") || lowerName.contains("man") || lowerName.contains("bnm") ||
+        lowerName.contains("bdm") || lowerName.contains("tpm") || lowerName.contains("tpd") ||
+        lowerName.contains("iom") || lowerName.contains("iol") || lowerName.contains("rjs") ||
+        lowerName.contains("bnc") -> "Male"
+      else -> null
+    }
+    val tailCode = voiceName
+      .substringAfterLast('#')
+      .substringAfterLast('-')
+      .removeSuffix("_local")
+      .take(10)
+      .uppercase(Locale.ROOT)
+    val engineLabel = cleanEngineShortName(enginePackage)
+    val detail = listOfNotNull(styleHint, tailCode.takeIf { it.isNotBlank() && styleHint == null })
+      .joinToString(" ")
+    val label = if (detail.isNotBlank()) {
+      "$languageLabel • $detail ($engineLabel)"
+    } else {
+      "$languageLabel ($engineLabel)"
+    }
+    return label to languageLabel
+  }
+
+  fun resolveVoiceLabel(context: Context, id: String?): String {
+    if (id.isNullOrBlank()) return VOICE_PRESETS.first().label
+    discoveredVoicesCache[id]?.let { return it.label }
+    val parsed = parseSysVoiceId(id)
+    if (parsed != null) {
+      val (pkg, voiceName) = parsed
+      val cleanToken = voiceName
+        .replace('#', ' ')
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .trim()
+      val lower = cleanToken.lowercase(Locale.ROOT)
+      val inferredLang = when {
+        lower.contains("bn bd") || lower.contains("bn in") || lower.startsWith("bn") -> "Bangla"
+        lower.contains("en us") || lower.contains("en gb") || lower.startsWith("en") -> "English"
+        lower.contains("ar ") || lower.startsWith("ar") -> "Arabic"
+        else -> null
+      }
+      val engineShort = cleanEngineShortName(pkg)
+      return if (inferredLang != null) "$inferredLang • $engineShort Voice" else "$engineShort Voice"
+    }
+    return getVoicePreset(id).label
+  }
+
+  fun scanInstalledTtsVoices(context: Context, onResult: (List<DiscoveredTtsVoice>) -> Unit) {
+    val appCtx = context.applicationContext ?: context
+    val mainHandler = Handler(Looper.getMainLooper())
+    val pm = appCtx.packageManager
+    val orderedPackages = linkedSetOf<String>()
+
+    fun addIfValid(pkg: String?) {
+      if (!pkg.isNullOrBlank()) orderedPackages.add(pkg)
+    }
+
+    if (hasGoogleTtsEngine(appCtx)) {
+      addIfValid("com.google.android.tts")
+    }
+    try {
+      val probe = TextToSpeech(appCtx, null)
+      addIfValid(probe.defaultEngine)
+      probe.engines?.forEach { info -> addIfValid(info.name) }
+      probe.shutdown()
+    } catch (_: Throwable) {}
+
+    if (pm != null) {
+      val intentActions = listOf(
+        TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE,
+        "android.speech.tts.TextToSpeech.Engine"
+      )
+      for (action in intentActions) {
+        try {
+          val ttsIntent = Intent(action)
+          val services = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentServices(ttsIntent, PackageManager.ResolveInfoFlags.of(0L))
+          } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentServices(ttsIntent, 0)
+          }
+          for (ri in services) {
+            addIfValid(ri.serviceInfo?.packageName)
+          }
+        } catch (_: Throwable) {}
+      }
+    }
+
+    if (orderedPackages.isEmpty()) {
+      mainHandler.post { onResult(emptyList()) }
+      return
+    }
+
+    val packages = orderedPackages.toList()
+    val pending = AtomicInteger(packages.size)
+    val collected = ConcurrentHashMap<String, DiscoveredTtsVoice>()
+
+    fun finishOne() {
+      if (pending.decrementAndGet() <= 0) {
+        val sorted = collected.values
+          .sortedWith(
+            compareBy<DiscoveredTtsVoice>(
+              {
+                when {
+                  it.localeTag.startsWith("bn", ignoreCase = true) -> 0
+                  it.localeTag.startsWith("en", ignoreCase = true) -> 1
+                  else -> 2
+                }
+              },
+              { if (it.enginePackage == "com.google.android.tts") 0 else 1 },
+              { -it.quality },
+              { it.label }
+            )
+          )
+        sorted.forEach { discoveredVoicesCache[it.id] = it }
+        mainHandler.post { onResult(sorted) }
+      }
+    }
+
+    for (pkg in packages) {
+      var tempTts: TextToSpeech? = null
+      try {
+        tempTts = TextToSpeech(appCtx, { status ->
+          try {
+            if (status == TextToSpeech.SUCCESS && tempTts != null) {
+              val voices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                try {
+                  tempTts?.voices?.filter { !it.isNetworkConnectionRequired }.orEmpty()
+                } catch (_: Throwable) {
+                  emptyList()
+                }
+              } else {
+                emptyList()
+              }
+              for (voice in voices) {
+                val name = voice.name ?: continue
+                val id = "sys:$pkg|$name"
+                val locale = voice.locale
+                val localeTag = locale?.toLanguageTag().orEmpty()
+                val (label, langLabel) = formatDiscoveredVoiceLabel(locale, name, pkg)
+                collected[id] = DiscoveredTtsVoice(
+                  id = id,
+                  enginePackage = pkg,
+                  voiceName = name,
+                  label = label,
+                  localeTag = localeTag,
+                  languageLabel = langLabel,
+                  quality = voice.quality
+                )
+              }
+            }
+          } catch (_: Throwable) {
+          } finally {
+            try {
+              tempTts?.shutdown()
+            } catch (_: Throwable) {}
+            finishOne()
+          }
+        }, pkg)
+      } catch (_: Throwable) {
+        try {
+          tempTts?.shutdown()
+        } catch (_: Throwable) {}
+        finishOne()
+      }
+    }
+  }
+
+  private fun detectCharScript(ch: Char): String? {
+    return when {
+      ch in '\u0980'..'\u09FF' -> "bn"
+      ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' -> "ar"
+      ch in '\u0900'..'\u097F' -> "hi"
+      ch in '\u0400'..'\u04FF' -> "ru"
+      ch in '\u4E00'..'\u9FFF' || ch in '\u3040'..'\u30FF' || ch in '\uAC00'..'\uD7AF' -> "cjk"
+      ch in 'A'..'Z' || ch in 'a'..'z' -> "en"
+      else -> null
+    }
+  }
+
+  fun shapeProsodyText(raw: String): String {
+    val trimmed = raw.trim().replace(Regex("\\s+"), " ")
+    if (trimmed.isBlank()) return ""
+    var shaped = trimmed
+      .replace("→", ", to ")
+      .replace("•", ", ")
+      .replace("...", "… ")
+      .replace(";", ", ")
+      .replace(":", ", ")
+      .replace("—", ", ")
+      .replace(" - ", ", ")
+      .replace(" | ", ", ")
+      .replace(Regex(",\\s*,+"), ", ")
+      .replace(Regex("\\s+"), " ")
+      .trim()
+    val last = shaped.lastOrNull()
+    if (last != null && last !in charArrayOf('.', '!', '?', '।', '…', '؟')) {
+      shaped += if (containsBengali(shaped)) "।" else "."
+    }
+    return shaped
+  }
+
+  fun segmentByScript(text: String): List<ScriptSegment> {
+    val cleaned = text.trim()
+    if (cleaned.isEmpty()) return emptyList()
+    val result = mutableListOf<ScriptSegment>()
+    val current = StringBuilder()
+    var currentScript: String? = null
+
+    for (ch in cleaned) {
+      val script = detectCharScript(ch)
+      if (script == null) {
+        current.append(ch)
+      } else if (currentScript == null || currentScript == script) {
+        currentScript = script
+        current.append(ch)
+      } else {
+        val segmentStr = current.toString().trim()
+        if (segmentStr.isNotEmpty()) {
+          result.add(ScriptSegment(segmentStr, currentScript))
+        }
+        current.clear()
+        current.append(ch)
+        currentScript = script
+      }
+    }
+    val tail = current.toString().trim()
+    if (tail.isNotEmpty()) {
+      val fallbackLang = currentScript ?: if (containsBengali(tail)) "bn" else "en"
+      result.add(ScriptSegment(tail, fallbackLang))
+    }
+    return result
+  }
+
   fun getVoicePreset(id: String?): VoicePreset {
     return VOICE_PRESETS.firstOrNull { it.id == id } ?: VOICE_PRESETS.first()
   }
@@ -446,17 +748,42 @@ object AutomationManager {
     return candidates[index]
   }
 
-  fun applyTtsLanguage(
-    tts: TextToSpeech?,
-    text: String,
-    voicePresetId: String = "natural_female"
+  private fun applyLanguageForSegment(
+    tts: TextToSpeech,
+    segmentText: String,
+    languageHint: String,
+    voicePresetId: String
   ): Boolean {
-    if (tts == null) return false
     configureAlarmTtsAttributes(tts)
-    return try {
-      val preset = getVoicePreset(voicePresetId)
-      var selectedDistinctMaleVoice = false
-      val languageOk = if (containsBengali(text)) {
+    val sysVoice = parseSysVoiceId(voicePresetId)
+    if (sysVoice != null) {
+      val (_, targetVoiceName) = sysVoice
+      val exactVoice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        try {
+          tts.voices?.firstOrNull { it.name == targetVoiceName }
+        } catch (_: Throwable) {
+          null
+        }
+      } else null
+      val exactLang = exactVoice?.locale?.language?.lowercase(Locale.ROOT)
+      if (exactVoice != null && (exactLang == languageHint || languageHint.isBlank())) {
+        try {
+          tts.voice = exactVoice
+          exactVoice.locale?.let { tts.language = it }
+        } catch (_: Throwable) {}
+        tts.setPitch(1.0f)
+        tts.setSpeechRate(0.98f)
+        return true
+      }
+    }
+
+    val preset = getVoicePreset(voicePresetId)
+    var selectedDistinctMaleVoice = false
+    val resolvedLang = languageHint.ifBlank {
+      if (containsBengali(segmentText)) "bn" else "en"
+    }
+    val languageOk = when (resolvedLang) {
+      "bn" -> {
         val matchedLocale = bengaliTtsLocales.firstOrNull { locale ->
           tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
         }
@@ -479,7 +806,23 @@ object AutomationManager {
           tts.language = Locale.forLanguageTag("bn-BD")
           false
         }
-      } else {
+      }
+      "ar", "hi", "ru" -> {
+        val candidateLocale = Locale(resolvedLang)
+        val avail = tts.isLanguageAvailable(candidateLocale) >= TextToSpeech.LANG_AVAILABLE
+        if (avail) {
+          tts.language = candidateLocale
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val voices = tts.voices?.filter { it.locale?.language.equals(resolvedLang, ignoreCase = true) }.orEmpty()
+            selectOfflineQualityVoice(voices, preset, allowAnyFallback = true)?.let { tts.voice = it }
+          }
+          true
+        } else {
+          tts.language = Locale.US
+          false
+        }
+      }
+      else -> {
         val englishCandidates = listOf(Locale.US, Locale.ENGLISH, Locale.getDefault())
         val matchedEnglish = englishCandidates.firstOrNull { locale ->
           tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
@@ -499,18 +842,62 @@ object AutomationManager {
         }
         true
       }
+    }
 
-      val effectivePitch = if (preset.preferredGender == "male" && selectedDistinctMaleVoice) {
-        preset.nativeMalePitch ?: (preset.pitch + 0.06f).coerceAtMost(1.04f)
-      } else {
-        preset.pitch
-      }
-      tts.setPitch(effectivePitch)
-      tts.setSpeechRate(preset.speechRate)
-      languageOk
+    val effectivePitch = if (sysVoice != null) {
+      1.0f
+    } else if (preset.preferredGender == "male" && selectedDistinctMaleVoice) {
+      preset.nativeMalePitch ?: (preset.pitch + 0.06f).coerceAtMost(1.04f)
+    } else {
+      preset.pitch
+    }
+    val effectiveRate = if (sysVoice != null) 0.98f else preset.speechRate
+    tts.setPitch(effectivePitch)
+    tts.setSpeechRate(effectiveRate)
+    return languageOk
+  }
+
+  fun applyTtsLanguage(
+    tts: TextToSpeech?,
+    text: String,
+    voicePresetId: String = "natural_female"
+  ): Boolean {
+    if (tts == null) return false
+    return try {
+      val hint = if (containsBengali(text)) "bn" else "en"
+      applyLanguageForSegment(tts, text, hint, voicePresetId)
     } catch (_: Exception) {
       false
     }
+  }
+
+  fun speakWithAutoDetect(
+    tts: TextToSpeech?,
+    text: String,
+    presetId: String = "natural_female",
+    volumeParams: Bundle,
+    utteranceId: String
+  ): Int {
+    if (tts == null) return TextToSpeech.ERROR
+    val shaped = shapeProsodyText(text)
+    if (shaped.isBlank()) return TextToSpeech.ERROR
+    val segments = segmentByScript(shaped)
+    if (segments.isEmpty()) return TextToSpeech.ERROR
+    if (segments.size == 1) {
+      applyLanguageForSegment(tts, segments[0].text, segments[0].languageCode, presetId)
+      return tts.speak(segments[0].text, TextToSpeech.QUEUE_FLUSH, volumeParams, utteranceId)
+    }
+    var overallStatus = TextToSpeech.SUCCESS
+    segments.forEachIndexed { idx, seg ->
+      val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+      val segUttId = if (idx == segments.lastIndex) utteranceId else "${utteranceId}_seg_$idx"
+      applyLanguageForSegment(tts, seg.text, seg.languageCode, presetId)
+      val res = tts.speak(seg.text, queueMode, volumeParams, segUttId)
+      if (res == TextToSpeech.ERROR && idx == 0) {
+        overallStatus = TextToSpeech.ERROR
+      }
+    }
+    return overallStatus
   }
 
   fun hasGoogleTtsEngine(context: Context): Boolean {

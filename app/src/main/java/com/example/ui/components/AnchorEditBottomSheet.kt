@@ -11,6 +11,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Anchor
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -114,8 +117,10 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
+import com.example.model.formatAnalyticsDuration
 import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
+import com.example.ui.theme.RoutineDomainPalette
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -184,6 +189,7 @@ fun AnchorEditBottomSheet(
   ) -> Unit)? = null,
   onSave: ((RoutineTask) -> Unit)? = null,
   activeVoicePresetId: String = "natural_female",
+  slot2StartMinute: Int = 300,
   modifier: Modifier = Modifier
 ) {
   val slotIdx = anchor.slotIndex
@@ -354,20 +360,24 @@ fun AnchorEditBottomSheet(
     }
   }
 
-  // Lazy TTS Engine Setup (uses applicationContext; only initialized when preview explicitly tapped)
+  // Pre-warmed TTS Engine Setup (uses applicationContext; binds configured sys engine when selected)
   val appContext = context.applicationContext ?: context
   val anchorAudioManager = remember(appContext) {
     appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
   }
+  val mainHandler = remember { Handler(Looper.getMainLooper()) }
   var anchorAudioFocusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
   var ttsInstance by remember { mutableStateOf<TextToSpeech?>(null) }
   var isTtsReady by remember { mutableStateOf(false) }
   var isSpeakingVoicePreview by remember { mutableStateOf(false) }
   var activeVoiceUtteranceId by remember { mutableStateOf<String?>(null) }
-  var ttsRequested by remember { mutableStateOf(false) }
+  var ttsRequested by remember { mutableStateOf(true) }
   var pendingVoicePreview by remember { mutableStateOf<Triple<String, Float, String>?>(null) }
+  var ttsRetryRunnable by remember { mutableStateOf<Runnable?>(null) }
 
   val stopAnchorPreviewPlayback: () -> Unit = {
+    ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    ttsRetryRunnable = null
     try {
       ttsInstance?.stop()
     } catch (_: Exception) {}
@@ -386,9 +396,45 @@ fun AnchorEditBottomSheet(
     }
   }
 
-  DisposableEffect(appContext, ttsRequested) {
+  fun dispatchAnchorSpeechWithRetry(
+    tts: TextToSpeech,
+    textToSpeak: String,
+    vol: Float,
+    uttId: String,
+    isDisposed: () -> Boolean = { false }
+  ) {
+    ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    ttsRetryRunnable = null
+    AutomationManager.configureAlarmTtsAttributes(tts)
+    AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
+    anchorAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(anchorAudioManager)
+    val effectiveVol = vol.coerceIn(0f, 1f)
+    val params = AutomationManager.createTtsVolumeParams(effectiveVol)
+    isSpeakingVoicePreview = true
+    activeVoiceUtteranceId = uttId
+    val status = AutomationManager.speakWithAutoDetect(tts, textToSpeak, activeVoicePresetId, params, uttId)
+    if (status == TextToSpeech.ERROR) {
+      val retry = Runnable {
+        if (!isDisposed() && ttsInstance === tts && isTtsReady) {
+          val retryStatus = AutomationManager.speakWithAutoDetect(tts, textToSpeak, activeVoicePresetId, params, uttId)
+          if (retryStatus == TextToSpeech.ERROR) {
+            isSpeakingVoicePreview = false
+            activeVoiceUtteranceId = null
+            AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
+            anchorAudioFocusRequest = null
+          }
+        }
+      }
+      ttsRetryRunnable = retry
+      mainHandler.postDelayed(retry, 180L)
+    }
+  }
+
+  DisposableEffect(appContext, ttsRequested, activeVoicePresetId) {
     if (!ttsRequested) {
       onDispose {
+        ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        ttsRetryRunnable = null
         AutomationManager.clearActivePreviewStop(stopAnchorPreviewPlayback)
         AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
         anchorAudioFocusRequest = null
@@ -398,66 +444,133 @@ fun AnchorEditBottomSheet(
       }
     } else {
       var instance: TextToSpeech? = null
+      var triedGoogleFallback = false
       var disposed = false
+      val configuredSysEngine = AutomationManager.parseSysVoiceId(activeVoicePresetId)?.first
+
       val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
-          isSpeakingVoicePreview = true
-          activeVoiceUtteranceId = utteranceId
+          val baseId = utteranceId?.substringBefore("_seg_")
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = true
+              if (baseId != null) {
+                activeVoiceUtteranceId = baseId
+              }
+            }
+          }
         }
 
         override fun onDone(utteranceId: String?) {
-          if (activeVoiceUtteranceId == null || activeVoiceUtteranceId == utteranceId) {
-            isSpeakingVoicePreview = false
-            activeVoiceUtteranceId = null
-            AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
-            anchorAudioFocusRequest = null
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed && (activeVoiceUtteranceId == null || activeVoiceUtteranceId == utteranceId)) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
+              anchorAudioFocusRequest = null
+            }
           }
         }
 
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
-          isSpeakingVoicePreview = false
-          activeVoiceUtteranceId = null
-          AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
-          anchorAudioFocusRequest = null
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
+              anchorAudioFocusRequest = null
+            }
+          }
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {
-          isSpeakingVoicePreview = false
-          activeVoiceUtteranceId = null
-          AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
-          anchorAudioFocusRequest = null
-        }
-      }
-      instance = TextToSpeech(appContext) { status ->
-        if (disposed) {
-          try {
-            instance?.shutdown()
-          } catch (_: Exception) {}
-          return@TextToSpeech
-        }
-        if (status == TextToSpeech.SUCCESS) {
-          isTtsReady = true
-          AutomationManager.configureAlarmTtsAttributes(instance)
-          AutomationManager.applyTtsLanguage(instance, "", activeVoicePresetId)
-          instance?.setOnUtteranceProgressListener(listener)
-          pendingVoicePreview?.let { (msg, vol, uttId) ->
-            pendingVoicePreview = null
-            AutomationManager.configureAlarmTtsAttributes(instance)
-            AutomationManager.applyTtsLanguage(instance, msg, activeVoicePresetId)
-            AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
-            anchorAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(anchorAudioManager)
-            val effectiveVol = vol.coerceIn(0f, 1f)
-            try {
-              instance?.speak(msg, TextToSpeech.QUEUE_FLUSH, AutomationManager.createTtsVolumeParams(effectiveVol), uttId)
-            } catch (_: Exception) {}
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
+              anchorAudioFocusRequest = null
+            }
           }
         }
       }
-      instance?.setOnUtteranceProgressListener(listener)
-      ttsInstance = instance
+
+      fun createTts(enginePackage: String? = null) {
+        var created: TextToSpeech? = null
+        val initListener = TextToSpeech.OnInitListener { status ->
+          mainHandler.post {
+            if (disposed) {
+              try {
+                created?.shutdown()
+              } catch (_: Throwable) {}
+              return@post
+            }
+            val active = created ?: instance
+            if (status == TextToSpeech.SUCCESS && active != null) {
+              val bnAvailable = AutomationManager.isBengaliTtsAvailable(active)
+              if (configuredSysEngine == null &&
+                !bnAvailable &&
+                !triedGoogleFallback &&
+                AutomationManager.hasGoogleTtsEngine(appContext)
+              ) {
+                triedGoogleFallback = true
+                try {
+                  active.shutdown()
+                } catch (_: Throwable) {}
+                createTts("com.google.android.tts")
+                return@post
+              }
+              instance = active
+              ttsInstance = active
+              isTtsReady = true
+              AutomationManager.configureAlarmTtsAttributes(active)
+              AutomationManager.applyTtsLanguage(active, "", activeVoicePresetId)
+              active.setOnUtteranceProgressListener(listener)
+              pendingVoicePreview?.let { (msg, vol, uttId) ->
+                pendingVoicePreview = null
+                dispatchAnchorSpeechWithRetry(active, msg, vol, uttId) { disposed }
+              }
+            } else if (!triedGoogleFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
+              triedGoogleFallback = true
+              try {
+                active?.shutdown()
+              } catch (_: Throwable) {}
+              createTts("com.google.android.tts")
+            } else {
+              isTtsReady = false
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              pendingVoicePreview = null
+            }
+          }
+        }
+        created = try {
+          if (enginePackage != null) {
+            TextToSpeech(appContext, initListener, enginePackage)
+          } else {
+            TextToSpeech(appContext, initListener)
+          }
+        } catch (_: Throwable) {
+          null
+        }
+        if (created != null) {
+          try {
+            created.setOnUtteranceProgressListener(listener)
+          } catch (_: Throwable) {}
+          instance = created
+          ttsInstance = created
+        }
+      }
+
+      createTts(configuredSysEngine)
       onDispose {
         disposed = true
+        ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        ttsRetryRunnable = null
         isTtsReady = false
         isSpeakingVoicePreview = false
         activeVoiceUtteranceId = null
@@ -470,20 +583,17 @@ fun AnchorEditBottomSheet(
           tonePreviewPlayer?.stop()
           instance?.stop()
           instance?.shutdown()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
       }
     }
   }
 
   val speakAnchorVoicePreview: (String, Float, String) -> Unit = { textToSpeak, vol, uttId ->
+    isSpeakingVoicePreview = true
+    activeVoiceUtteranceId = uttId
     val activeTts = ttsInstance
     if (activeTts != null && isTtsReady) {
-      AutomationManager.configureAlarmTtsAttributes(activeTts)
-      AutomationManager.applyTtsLanguage(activeTts, textToSpeak, activeVoicePresetId)
-      AutomationManager.abandonTransientAlarmAudioFocus(anchorAudioManager, anchorAudioFocusRequest)
-      anchorAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(anchorAudioManager)
-      val effectiveVol = vol.coerceIn(0f, 1f)
-      activeTts.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, AutomationManager.createTtsVolumeParams(effectiveVol), uttId)
+      dispatchAnchorSpeechWithRetry(activeTts, textToSpeak, vol, uttId)
     } else {
       pendingVoicePreview = Triple(textToSpeak, vol, uttId)
       ttsRequested = true
@@ -784,21 +894,13 @@ fun AnchorEditBottomSheet(
             Column {
               Text(
                 text = when {
-                  isSlot1 -> "Slot 1: Reverse Sleep Tracker"
-                  isSlot5 -> "Slot 5: Elastic Rubber Buffer"
-                  else -> "Anchor Slot $slotIdx"
+                  isSlot1 -> "Edit Sleep"
+                  isSlot5 -> "Edit Break"
+                  else -> "Edit Anchor"
                 },
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFF8FAFC)
-              )
-              Text(
-                text = "GALAXY ONE UI ENGINE",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp,
-                color = Color(0xFF94A3B8)
               )
             }
           }
@@ -807,20 +909,30 @@ fun AnchorEditBottomSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
+            val anchorDomain = RoutineDomainPalette.anchor
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(accentColor.copy(alpha = 0.15f))
-                .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)), RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(CircleShape)
+                .background(anchorDomain.containerColor(false))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
-              Text(
-                text = "ANCHOR",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = accentLight
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(
+                  imageVector = anchorDomain.vectorIcon,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(11.dp)
+                )
+                Text(
+                  text = anchorDomain.title,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color.White
+                )
+              }
             }
 
             IconButton(
@@ -1119,15 +1231,16 @@ fun AnchorEditBottomSheet(
 
           Spacer(modifier = Modifier.height(10.dp))
 
-          // Friday Live Duration Preview Pill
+          // Friday Ending Time Summary
           val totalFriMins = fridayDurationHours * 60 + fridayDurationMins
+          val friEndMinute = ((fridayStartHour * 60 + fridayStartMinute + totalFriMins) % 1440 + 1440) % 1440
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
             Text(
-              text = "FRIDAY DURATION PREVIEW",
+              text = "ENDING TIME",
               fontSize = 10.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
@@ -1141,7 +1254,7 @@ fun AnchorEditBottomSheet(
                 .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
               Text(
-                text = if (totalFriMins == 0) "Alert Only (0m)" else "${fridayDurationHours}h ${fridayDurationMins}m ($totalFriMins mins total)",
+                text = if (totalFriMins == 0) "Alert Only (0m)" else RoutineTask.formatTime(friEndMinute),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -1361,35 +1474,14 @@ fun AnchorEditBottomSheet(
           // ==============================================================
           // REGULAR ANCHOR FORM (SLOTS 1, 2, 3 REGULAR, 4, 5, 6, 7)
           // ==============================================================
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Text(
-              text = "ANCHOR TITLE",
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              fontFamily = FontFamily.Monospace,
-              letterSpacing = 1.sp,
-              color = Color(0xFF94A3B8)
-            )
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(accentColor.copy(alpha = 0.15f))
-                .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)), RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-              Text(
-                text = "SLOT $slotIdx",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = accentLight
-              )
-            }
-          }
+          Text(
+            text = "ANCHOR TITLE",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.sp,
+            color = Color(0xFF94A3B8)
+          )
 
           Spacer(modifier = Modifier.height(8.dp))
 
@@ -1567,15 +1659,16 @@ fun AnchorEditBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Dynamic Duration Preview Pill
+            // Ending Time Summary Row
             val currentTotalMins = durationHours * 60 + durationMins
+            val regEndMinute = ((startHour * 60 + startMinute + currentTotalMins) % 1440 + 1440) % 1440
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
               Text(
-                text = "DURATION PREVIEW",
+                text = "ENDING TIME",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -1589,7 +1682,7 @@ fun AnchorEditBottomSheet(
                   .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
                 Text(
-                  text = if (currentTotalMins == 0) "Alert Only (0m)" else "${durationHours}h ${durationMins}m ($currentTotalMins mins total)",
+                  text = if (currentTotalMins == 0) "Alert Only (0m)" else RoutineTask.formatTime(regEndMinute),
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   fontFamily = FontFamily.Monospace,
@@ -1599,55 +1692,8 @@ fun AnchorEditBottomSheet(
             }
           }
 
-          // Slot 1 Informational Note Regarding Bedtime Calculation & Sleep Duration Numeric Box
+          // Slot 1 Sleep Duration Numeric Box & Live Sleep Window
           if (isSlot1) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF0A0F1D))
-                .border(BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)), RoundedCornerShape(16.dp)),
-              color = Color.Transparent
-            ) {
-              Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Box(
-                  modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF6366F1).copy(alpha = 0.15f)),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Bedtime,
-                    contentDescription = null,
-                    tint = Color(0xFFA5B4FC),
-                    modifier = Modifier.size(20.dp)
-                  )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                  Text(
-                    text = "REVERSE BEDTIME CALCULATION",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color(0xFFA5B4FC)
-                  )
-                  Spacer(modifier = Modifier.height(2.dp))
-                  Text(
-                    text = "Bedtime is mathematically computed backwards from Slot 2 wake time minus your Sleep Duration.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFE0E7FF),
-                    lineHeight = 16.sp
-                  )
-                }
-              }
-            }
-
             Spacer(modifier = Modifier.height(14.dp))
 
             // Side-by-Side Numeric Inputs for Sleep Duration
@@ -1746,14 +1792,15 @@ fun AnchorEditBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val totalSleepMins = durationHours * 60 + durationMins
+            val dur = (durationHours * 60 + durationMins).coerceIn(0, 720)
+            val startMin = ((slot2StartMinute - dur) % 1440 + 1440) % 1440
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
               Text(
-                text = "TARGET SLEEP QUOTA",
+                text = "SLEEP WINDOW",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -1764,10 +1811,14 @@ fun AnchorEditBottomSheet(
                   .clip(RoundedCornerShape(8.dp))
                   .background(Color(0xFF6366F1).copy(alpha = 0.15f))
                   .border(BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)), RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp)
+                  .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
                 Text(
-                  text = if (totalSleepMins == 0) "0h 0m (Alert Only)" else "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
+                  text = if (dur == 0) {
+                    "${RoutineTask.formatTime(slot2StartMinute)} • Alert Only (0m)"
+                  } else {
+                    "${RoutineTask.formatTime(startMin)} → ${RoutineTask.formatTime(slot2StartMinute)} (${formatAnalyticsDuration(dur)})"
+                  },
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   fontFamily = FontFamily.Monospace,
@@ -1777,52 +1828,35 @@ fun AnchorEditBottomSheet(
             }
           }
 
-          // Slot 5 Informational Note Regarding 100% Elastic Spanning
+          // Slot 5 Compact Auto Schedule Summary
           if (isSlot5) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF0A0F1D))
-                .border(BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)), RoundedCornerShape(16.dp)),
-              color = Color.Transparent
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+              Text(
+                text = "AUTO SCHEDULE",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = Color(0xFF64748B)
+              )
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(Color(0xFFF59E0B).copy(alpha = 0.15f))
+                  .border(BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)), RoundedCornerShape(8.dp))
+                  .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
-                Box(
-                  modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFF59E0B).copy(alpha = 0.15f)),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Shield,
-                    contentDescription = null,
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier.size(20.dp)
-                  )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                  Text(
-                    text = "ACCORDION BUFFER GUARANTEE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color(0xFFF59E0B)
-                  )
-                  Spacer(modifier = Modifier.height(2.dp))
-                  Text(
-                    text = "Slot 5 Start Time and Duration are locked. The engine automatically spans 100% of the duration between Slot 4 completion and Slot 6 commencement on active days.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFFEF3C7),
-                    lineHeight = 16.sp
-                  )
-                }
+                Text(
+                  text = "${anchor.formattedStartTime} → ${anchor.formattedEndTime} (${formatAnalyticsDuration(anchor.durationMinutes)})",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  color = Color(0xFFFEF3C7)
+                )
               }
             }
           }

@@ -454,33 +454,29 @@ class RoutineRepository internal constructor(
     }
     val dynamicArray = JSONArray(serializeTaskList(cleanDynamics))
 
-    val cutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
     val ratingArray = JSONArray()
     for (record in ratingRecords) {
-      if (record.timestamp >= cutoff) {
-        val cleanTaskEnd = if (record.taskEndMillis > 0L) record.taskEndMillis else record.timestamp
-        val cleanDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(cleanTaskEnd) }
-        val cleanRatedAt = if (record.ratedAtMillis > 0L) record.ratedAtMillis else record.timestamp
-        ratingArray.put(
-          JSONObject().apply {
-            put("taskId", record.taskId)
-            put("taskTitle", record.taskTitle)
-            put("category", record.category.ifBlank { "General" })
-            put("durationMinutes", record.durationMinutes.coerceAtLeast(0))
-            put("ratingPct", record.ratingPct.coerceIn(0, 100))
-            put("timestamp", record.timestamp)
-            put("dateKey", cleanDateKey)
-            put("taskEndMillis", cleanTaskEnd)
-            put("ratedAtMillis", cleanRatedAt)
-            put("isLocked", record.isLocked)
-          }
-        )
-      }
+      val cleanTaskEnd = if (record.taskEndMillis > 0L) record.taskEndMillis else record.timestamp
+      val cleanDateKey = record.dateKey.ifBlank { localDateIsoFromMillis(cleanTaskEnd) }
+      val cleanRatedAt = if (record.ratedAtMillis > 0L) record.ratedAtMillis else record.timestamp
+      ratingArray.put(
+        JSONObject().apply {
+          put("taskId", record.taskId)
+          put("taskTitle", record.taskTitle)
+          put("category", record.category.ifBlank { "General" })
+          put("durationMinutes", record.durationMinutes.coerceAtLeast(0))
+          put("ratingPct", record.ratingPct.coerceIn(0, 100))
+          put("timestamp", record.timestamp)
+          put("dateKey", cleanDateKey)
+          put("taskEndMillis", cleanTaskEnd)
+          put("ratedAtMillis", cleanRatedAt)
+          put("isLocked", record.isLocked)
+        }
+      )
     }
 
-    val occurrenceCutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
     val occurrencesArray = serializeCompletedOccurrencesToJsonArray(
-      completedOccurrencesList.filter { it.taskEndMillis > occurrenceCutoff && it.taskEndMillis <= nowMillis }
+      completedOccurrencesList.filter { it.taskEndMillis <= nowMillis }
     )
 
     return JSONObject().apply {
@@ -1274,8 +1270,7 @@ class RoutineRepository internal constructor(
     return try {
       val rawArray = JSONArray(rawJson)
       val parsed = parseCompletedOccurrencesFromJsonArray(rawArray)
-      val cutoff = nowMillis - RATING_HISTORY_THRESHOLD_MILLIS
-      val valid = parsed.filter { it.taskEndMillis > cutoff && it.taskEndMillis <= nowMillis }
+      val valid = parsed.filter { it.taskEndMillis <= nowMillis }
         .sortedByDescending { it.taskEndMillis }
       val hasLegacyCategory = (0 until rawArray.length()).any { idx ->
         val obj = rawArray.optJSONObject(idx) ?: return@any false
@@ -1307,7 +1302,7 @@ class RoutineRepository internal constructor(
     if (task.isDeleted || task.isCurrentlyPaused(taskStartMillis)) {
       return getCompletedOccurrences7d(nowMillis)
     }
-    if (taskEndMillis > nowMillis || (nowMillis - taskEndMillis) >= RATING_HISTORY_THRESHOLD_MILLIS) {
+    if (taskEndMillis > nowMillis) {
       return getCompletedOccurrences7d(nowMillis)
     }
     val dateKey = localDateIsoFromMillis(taskEndMillis)
@@ -1422,39 +1417,34 @@ class RoutineRepository internal constructor(
     return try {
       val array = JSONArray(rawJson)
       val list = mutableListOf<TaskRatingRecord>()
-      val cutoff = System.currentTimeMillis() - RATING_HISTORY_THRESHOLD_MILLIS
       var needsResave = false
       for (i in 0 until array.length()) {
         val obj = array.getJSONObject(i)
         val ts = obj.optLong("timestamp", 0L)
-        if (ts >= cutoff) {
-          val taskEnd = obj.optLong("taskEndMillis", ts).takeIf { it > 0L } ?: ts
-          val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
-          val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
-          val isLocked = obj.optBoolean("isLocked", false)
-          val taskId = obj.optString("taskId", "")
-          val rawCategory = obj.optString("category", "General")
-          val normalizedCategory = normalizeAnalyticsCategory(rawCategory, taskId)
-          if (normalizedCategory != rawCategory) {
-            needsResave = true
-          }
-          list.add(
-            TaskRatingRecord(
-              taskId = taskId,
-              taskTitle = obj.optString("taskTitle", ""),
-              category = normalizedCategory,
-              durationMinutes = obj.optInt("durationMinutes", 0),
-              ratingPct = obj.optInt("ratingPct", 0),
-              timestamp = ts,
-              dateKey = dateKey,
-              taskEndMillis = taskEnd,
-              ratedAtMillis = ratedAt,
-              isLocked = isLocked
-            )
-          )
-        } else {
+        val taskEnd = obj.optLong("taskEndMillis", ts).takeIf { it > 0L } ?: ts
+        val ratedAt = obj.optLong("ratedAtMillis", ts).takeIf { it > 0L } ?: ts
+        val dateKey = obj.optString("dateKey", "").takeIf { it.isNotBlank() } ?: localDateIsoFromMillis(taskEnd)
+        val isLocked = obj.optBoolean("isLocked", false)
+        val taskId = obj.optString("taskId", "")
+        val rawCategory = obj.optString("category", "General")
+        val normalizedCategory = normalizeAnalyticsCategory(rawCategory, taskId)
+        if (normalizedCategory != rawCategory) {
           needsResave = true
         }
+        list.add(
+          TaskRatingRecord(
+            taskId = taskId,
+            taskTitle = obj.optString("taskTitle", ""),
+            category = normalizedCategory,
+            durationMinutes = obj.optInt("durationMinutes", 0),
+            ratingPct = obj.optInt("ratingPct", 0),
+            timestamp = ts,
+            dateKey = dateKey,
+            taskEndMillis = taskEnd,
+            ratedAtMillis = ratedAt,
+            isLocked = isLocked
+          )
+        )
       }
       if (needsResave) {
         saveTaskRatingHistoryInternal(list)

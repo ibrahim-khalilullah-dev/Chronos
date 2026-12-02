@@ -146,12 +146,14 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
   private var triedGoogleTtsFallback = false
   private var pendingSpeechText: String? = null
   private var activeTaskId: String? = null
+  private var activeUtteranceId: String? = null
   private var currentDndApplied = false
   private var isDndConfiguredForTask = false
   private var dndHandler: Handler? = null
   private var dndRunnable: Runnable? = null
   private val mainHandler = Handler(Looper.getMainLooper())
   private var ttsDelayRunnable: Runnable? = null
+  private var ttsRetryRunnable: Runnable? = null
   private var ttsSafetyTimeoutRunnable: Runnable? = null
   private var isVoiceEnabled = true
   private var voiceVolume = 1.0f
@@ -409,8 +411,11 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
 
   private fun releaseTtsEngine() {
     cancelTtsSafetyTimeout()
+    ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    ttsRetryRunnable = null
     unregisterVoiceStopHardwareListeners()
     pendingSpeechText = null
+    activeUtteranceId = null
     isTtsReady = false
     triedGoogleTtsFallback = false
     try {
@@ -722,7 +727,7 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
 
     acquireWakeLock()
 
-    // Start as Foreground Service with professional One UI notification
+    // Start as Foreground Service with clean routine notification
     val notification = buildNotification(
       title = notifTitle,
       categoryEmoji = categoryEmoji,
@@ -881,24 +886,35 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
     }
   }
 
+  private fun createTtsForConfiguredPreset(presetId: String): TextToSpeech {
+    val preferredEngine = AutomationManager.parseSysVoiceId(presetId)?.first
+    return if (!preferredEngine.isNullOrBlank()) {
+      TextToSpeech(applicationContext, this, preferredEngine)
+    } else {
+      TextToSpeech(applicationContext, this)
+    }
+  }
+
   private fun triggerLazyTtsSpeech(text: String) {
-    if (activeSpeechItem == null || text.isBlank()) {
+    val shaped = AutomationManager.shapeProsodyText(text)
+    if (activeSpeechItem == null || shaped.isBlank()) {
       onSpeechItemFinished()
       return
     }
     if (tts == null) {
       isTtsReady = false
       triedGoogleTtsFallback = false
-      pendingSpeechText = text
+      pendingSpeechText = shaped
       try {
-        tts = TextToSpeech(applicationContext, this)
+        val presetId = RoutineRepository(applicationContext).getVoicePresetId()
+        tts = createTtsForConfiguredPreset(presetId)
       } catch (_: Exception) {
         onSpeechItemFinished()
       }
     } else if (isTtsReady) {
-      speakMessage(text)
+      speakMessage(shaped)
     } else {
-      pendingSpeechText = text
+      pendingSpeechText = shaped
     }
   }
 
@@ -908,10 +924,14 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
       releaseTtsEngine()
       return
     }
+    val repo = RoutineRepository(applicationContext)
+    val presetId = repo.getVoicePresetId()
+    val hasSysEngine = AutomationManager.parseSysVoiceId(presetId) != null
     if (status == TextToSpeech.SUCCESS) {
       try {
         val pending = pendingSpeechText
         if (pending != null &&
+          !hasSysEngine &&
           AutomationManager.containsBengali(pending) &&
           !AutomationManager.isBengaliTtsAvailable(tts) &&
           !triedGoogleTtsFallback &&
@@ -926,8 +946,6 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
           return
         }
 
-        val repo = RoutineRepository(applicationContext)
-        val presetId = repo.getVoicePresetId()
         AutomationManager.configureAlarmTtsAttributes(tts)
         AutomationManager.applyTtsLanguage(tts, pending ?: "", presetId)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -936,6 +954,7 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
           }
 
           override fun onDone(utteranceId: String?) {
+            if (utteranceId != null && utteranceId.contains("_seg_")) return
             mainHandler.post {
               onSpeechItemFinished()
             }
@@ -943,12 +962,14 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
 
           @Deprecated("Deprecated in Java")
           override fun onError(utteranceId: String?) {
+            if (utteranceId != null && utteranceId.contains("_seg_")) return
             mainHandler.post {
               onSpeechItemFinished()
             }
           }
 
           override fun onError(utteranceId: String?, errorCode: Int) {
+            if (utteranceId != null && utteranceId.contains("_seg_")) return
             mainHandler.post {
               onSpeechItemFinished()
             }
@@ -980,20 +1001,25 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
     }
   }
 
-  private fun speakMessage(text: String) {
-    if (activeSpeechItem == null || tts == null || text.isBlank()) {
+  private fun speakMessage(text: String, allowRetry: Boolean = true) {
+    val shaped = AutomationManager.shapeProsodyText(text)
+    if (activeSpeechItem == null || tts == null || shaped.isBlank()) {
       onSpeechItemFinished()
       return
     }
     try {
-      if (AutomationManager.containsBengali(text) &&
+      val repo = RoutineRepository(applicationContext)
+      val presetId = repo.getVoicePresetId()
+      val hasSysEngine = AutomationManager.parseSysVoiceId(presetId) != null
+      if (!hasSysEngine &&
+        AutomationManager.containsBengali(shaped) &&
         !AutomationManager.isBengaliTtsAvailable(tts) &&
         !triedGoogleTtsFallback &&
         AutomationManager.hasGoogleTtsEngine(this)
       ) {
         triedGoogleTtsFallback = true
         isTtsReady = false
-        pendingSpeechText = text
+        pendingSpeechText = shaped
         try {
           tts?.shutdown()
         } catch (_: Exception) {}
@@ -1001,16 +1027,33 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
         return
       }
       scheduleTtsSafetyTimeout()
-      val repo = RoutineRepository(applicationContext)
-      val presetId = repo.getVoicePresetId()
       val effectiveVol = (activeSpeechItem?.voiceVolume ?: voiceVolume).coerceIn(0.0f, 1.0f)
       AutomationManager.configureAlarmTtsAttributes(tts)
-      AutomationManager.applyTtsLanguage(tts, text, presetId)
       requestTransientAudioFocus()
       val params = AutomationManager.createTtsVolumeParams(effectiveVol)
-      val speakResult = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "chronos_voice_${System.currentTimeMillis()}")
+      val uttId = "chronos_voice_${System.currentTimeMillis()}"
+      activeUtteranceId = uttId
+      val speakResult = AutomationManager.speakWithAutoDetect(
+        tts = tts,
+        text = shaped,
+        presetId = presetId,
+        volumeParams = params,
+        utteranceId = uttId
+      )
       if (speakResult == TextToSpeech.ERROR) {
-        onSpeechItemFinished()
+        if (allowRetry) {
+          ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+          val retry = Runnable {
+            ttsRetryRunnable = null
+            if (activeSpeechItem != null && tts != null) {
+              speakMessage(shaped, allowRetry = false)
+            }
+          }
+          ttsRetryRunnable = retry
+          mainHandler.postDelayed(retry, 180L)
+        } else {
+          onSpeechItemFinished()
+        }
       }
     } catch (_: Exception) {
       onSpeechItemFinished()
@@ -1097,7 +1140,7 @@ class RoutineAutomationService : Service(), TextToSpeech.OnInitListener {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    // Clean One UI layout without prefixes like "Category:" or "Duration:".
+    // Clean notification layout without prefixes like "Category:" or "Duration:".
     // Format: ${categoryEmoji} ${categoryName}  •  ${formattedDuration}  •  Ends at ${formattedEndTime}
     val parts = mutableListOf<String>()
     if (categoryName.isNotBlank()) parts.add("$categoryEmoji $categoryName")

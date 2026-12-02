@@ -3109,10 +3109,10 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `routineRepository retains 90-day completedOccurrences in vault while filtering getCompletedOccurrences7d to 7 days`() {
+  fun `routineRepository retains unlimited completedOccurrences beyond 95 days while filtering getCompletedOccurrences7d to 7 days`() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
-    val tempPubBackup = newTempPublicBackupFile("occ90d_")
+    val tempPubBackup = newTempPublicBackupFile("occ_unlim_")
     val repo = RoutineRepository(app, tempPubBackup)
 
     try {
@@ -3120,44 +3120,46 @@ class ExampleRobolectricTest {
       val dayMs = 86_400_000L
       val task = RoutineTask(
         id = "occ90_task",
-        title = "Deep Work 90d",
+        title = "Deep Work Unlimited",
         type = TaskType.DYNAMIC,
         startTimeMinute = 540,
         durationMinutes = 60,
         category = "work",
         selectedDays = RoutineDay.allDays(),
-        createdAtMillis = now - 60L * dayMs
+        createdAtMillis = now - 120L * dayMs
       )
 
-      // 45 days ago -> inside 90d, outside 7d
+      // 45 days ago -> retained in vault, outside 7d
       val end45 = now - 45L * dayMs
       repo.recordTaskOccurrenceCompleted(task, end45 - 60L * 60_000L, end45, nowMillis = now)
-      // 3 days ago -> inside both 90d and 7d
+      // 3 days ago -> retained in vault and inside 7d
       val end3 = now - 3L * dayMs
       repo.recordTaskOccurrenceCompleted(task, end3 - 60L * 60_000L, end3, nowMillis = now)
-      // 95 days ago -> outside 90d (auto-pruned)
+      // 95 days ago -> permanently retained (no 90-day auto-pruning in v2.7)
       val end95 = now - 95L * dayMs
       repo.recordTaskOccurrenceCompleted(task, end95 - 60L * 60_000L, end95, nowMillis = now)
 
-      val occ90 = repo.getCompletedOccurrences90d(nowMillis = now)
+      val occAll = repo.getCompletedOccurrences90d(nowMillis = now)
       val occ7 = repo.getCompletedOccurrences7d(nowMillis = now)
 
-      assertEquals(2, occ90.count { it.taskId == "occ90_task" })
+      assertEquals(3, occAll.count { it.taskId == "occ90_task" })
       assertEquals(1, occ7.count { it.taskId == "occ90_task" })
 
-      // Backfill does not wipe the 45-day occurrence
+      // Backfill does not wipe either 45-day or 95-day occurrences
       repo.saveAnchors(SchedulerEngine.createDefaultAnchors(360))
       repo.saveDynamicTasks(listOf(task))
       repo.backfillCompletedOccurrences(nowMillis = now)
-      val occ90AfterBackfill = repo.getCompletedOccurrences90d(nowMillis = now)
-      assertTrue(occ90AfterBackfill.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end45) < 1000L })
+      val occAfterBackfill = repo.getCompletedOccurrences90d(nowMillis = now)
+      assertTrue(occAfterBackfill.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end45) < 1000L })
+      assertTrue(occAfterBackfill.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end95) < 1000L })
 
-      // Write backup & restore -> preserves 90d occurrences
+      // Write backup & restore -> preserves unlimited occurrences (>95 days)
       assertTrue(repo.writePublicBackupNow())
       app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
       assertTrue(repo.restoreFromPublicBackupNow())
-      val restored90 = repo.getCompletedOccurrences90d(nowMillis = now)
-      assertTrue(restored90.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end45) < 1000L })
+      val restoredAll = repo.getCompletedOccurrences90d(nowMillis = now)
+      assertEquals(3, restoredAll.count { it.taskId == "occ90_task" })
+      assertTrue(restoredAll.any { it.taskId == "occ90_task" && kotlin.math.abs(it.taskEndMillis - end95) < 1000L })
     } finally {
       tempPubBackup.delete()
       repo.getPrivateMirrorFile().delete()
@@ -3576,6 +3578,94 @@ class ExampleRobolectricTest {
       assertFalse(noChangesCalled)
       assertFalse("hasPendingEdits must stay false after direct Compact commit", vm.hasPendingEdits.value)
       assertFalse("hasCompactCandidate must auto-hide after compact commit", vm.hasCompactCandidate.value)
+    } finally {
+      tempPubBackup.delete()
+      repo.getPrivateMirrorFile().delete()
+    }
+  }
+
+  @Test
+  fun `automationManager prosody shaping, multi-script segmentation, and sys voice id parsing`() {
+    // parseSysVoiceId
+    val parsed = AutomationManager.parseSysVoiceId("sys:com.google.android.tts|bn-bd-x-ban-local")
+    assertNotNull(parsed)
+    assertEquals("com.google.android.tts", parsed?.first)
+    assertEquals("bn-bd-x-ban-local", parsed?.second)
+    assertNull(AutomationManager.parseSysVoiceId("natural_female"))
+    assertNull(AutomationManager.parseSysVoiceId("sys:broken_without_pipe"))
+
+    // shapeProsodyText normalizes arrows/separators cleanly without breaking plain text
+    val shaped = AutomationManager.shapeProsodyText("Focus Block • 10:00 AM → 11:00 AM")
+    assertTrue(shaped.isNotBlank())
+    assertFalse(shaped.contains("•"))
+    assertFalse(shaped.contains("→"))
+
+    // segmentByScript splits Latin, Bengali, and Arabic runs cleanly
+    val mixed = "Start ফজর and القران now"
+    val segments = AutomationManager.segmentByScript(mixed)
+    assertTrue("Expected multiple script segments for mixed text", segments.size >= 3)
+    assertTrue(segments.any { it.languageCode == "bn" && it.text.contains("ফজর") })
+    assertTrue(segments.any { it.languageCode == "ar" && it.text.contains("القران") })
+    assertTrue(segments.any { it.languageCode == "en" && it.text.contains("Start") })
+  }
+
+  @Test
+  fun `routineViewModel updateVoicePreset accepts sys id and analytics computes per-task summaries with isDeletedTask`() {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    app.getSharedPreferences("chronos_routine_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    val tempPubBackup = newTempPublicBackupFile("v27_voice_sum_")
+    val repo = RoutineRepository(app, tempPubBackup)
+
+    try {
+      val vm = com.example.ui.RoutineViewModel(app, tempPubBackup)
+      val sysId = "sys:com.google.android.tts|en-us-x-sfg-local"
+      vm.updateVoicePreset(sysId)
+      assertEquals(sysId, vm.voicePresetId.value)
+      val deadline = System.currentTimeMillis() + 2000L
+      while (repo.getVoicePresetId() != sysId && System.currentTimeMillis() < deadline) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        Thread.sleep(20)
+      }
+      assertEquals(sysId, repo.getVoicePresetId())
+
+      val now = System.currentTimeMillis()
+      val dayMs = 86_400_000L
+      val ratings = listOf(
+        com.example.model.TaskRatingRecord(
+          taskId = "active_work_1",
+          taskTitle = "Deep Code",
+          category = "work",
+          durationMinutes = 60,
+          ratingPct = 100,
+          timestamp = now - 1L * dayMs,
+          dateKey = com.example.model.localDateIsoFromMillis(now - 1L * dayMs)
+        ),
+        com.example.model.TaskRatingRecord(
+          taskId = "deleted_work_1",
+          taskTitle = "Legacy Audit",
+          category = "work",
+          durationMinutes = 40,
+          ratingPct = 50,
+          timestamp = now - 2L * dayMs,
+          dateKey = com.example.model.localDateIsoFromMillis(now - 2L * dayMs)
+        )
+      )
+      val summaries = com.example.ui.computeAnalyticsSummaries(
+        ratingHistory = ratings,
+        occurrences90d = emptyList(),
+        baselineMillis = now - 10L * dayMs,
+        activeTaskIds = setOf("active_work_1"),
+        nowMillis = now
+      )
+      val workCat = summaries[com.example.ui.screens.AnalyticsTimeRange.WEEK]!!
+        .categoryItems.first { it.category.id == "work" }
+      assertEquals(2, workCat.taskSummaries.size)
+      val activeSummary = workCat.taskSummaries.first { it.taskId == "active_work_1" }
+      val deletedSummary = workCat.taskSummaries.first { it.taskId == "deleted_work_1" }
+      assertFalse(activeSummary.isDeletedTask)
+      assertTrue(deletedSummary.isDeletedTask)
+      assertEquals(60.0, activeSummary.totalEarnedMinutesExact, 0.001)
+      assertEquals(20.0, deletedSummary.totalEarnedMinutesExact, 0.001)
     } finally {
       tempPubBackup.delete()
       repo.getPrivateMirrorFile().delete()

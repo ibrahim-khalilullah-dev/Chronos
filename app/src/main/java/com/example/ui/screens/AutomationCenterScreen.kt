@@ -115,7 +115,7 @@ fun AutomationCenterScreen(
         color = TextPrimary
       )
       Text(
-        text = "Hardware DND automation, background execution, and Exact Alarm Engine",
+        text = "DND, background execution & alarms",
         fontSize = 12.sp,
         color = TextSecondary
       )
@@ -481,7 +481,7 @@ fun AutomationCenterScreen(
       }
     }
 
-    // 3. Samsung One UI Background Optimization & Battery Whitelist Card
+    // 3. Background Execution & Battery Whitelist Card
     Surface(
       modifier = Modifier
         .fillMaxWidth()
@@ -515,14 +515,14 @@ fun AutomationCenterScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "Samsung One UI Deep Sleep Whitelist",
+                text = "Background Execution Whitelist",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
               )
               Text(
                 text = if (isBatteryOptimizationIgnored) {
-                  "Unrestricted • Immune to Deep Sleep suspension"
+                  "Unrestricted • Protected in background"
                 } else {
                   "Optimized • May be throttled in background"
                 },
@@ -543,7 +543,7 @@ fun AutomationCenterScreen(
         if (!isBatteryOptimizationIgnored) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(
-            text = "Samsung One UI and Android 14+ aggressively put routine apps to sleep. Whitelist Chronos to ensure lock-screen alarms and TTS reminders never get suppressed.",
+            text = "Allow unrestricted background execution so alarms, DND transitions, and voice alerts trigger reliably on all Android devices.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 16.sp
@@ -558,7 +558,7 @@ fun AutomationCenterScreen(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("whitelist_battery_button")
           ) {
-            Text("Whitelist for One UI", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Allow Unrestricted", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         }
       }
@@ -638,7 +638,7 @@ fun AutomationCenterScreen(
           "App (${diff.localDynamicCount} tasks, ${diff.localRatingCount} ratings) will replace Storage (${diff.publicDynamicCount} tasks, ${diff.publicRatingCount} ratings).\n\n"
         } else ""
         Text(
-          text = "${comparison}This updates chronos_backup.json in your selected Storage folder with your current app routine and 90-day focus history.",
+          text = "${comparison}This updates chronos_backup.json in your selected Storage folder with your current app routine and full focus history.",
           fontSize = 13.sp,
           lineHeight = 18.sp
         )

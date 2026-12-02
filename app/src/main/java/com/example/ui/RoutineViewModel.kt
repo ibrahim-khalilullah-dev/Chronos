@@ -71,6 +71,18 @@ data class AnalyticsSessionEntry(
 )
 
 @androidx.compose.runtime.Immutable
+data class AnalyticsTaskSummary(
+  val taskId: String,
+  val taskTitle: String,
+  val totalScheduledMinutes: Int,
+  val totalEarnedMinutesExact: Double,
+  val avgRatingPct: Int?,
+  val sessionsCount: Int,
+  val isDeletedTask: Boolean,
+  val dateRecords: List<AnalyticsSessionEntry>
+)
+
+@androidx.compose.runtime.Immutable
 data class CategoryAnalyticsItem(
   val category: AnalyticsCategory,
   val totalMinutes: Int,
@@ -80,7 +92,8 @@ data class CategoryAnalyticsItem(
   val avgRating: Int?,
   val scheduledMinutes: Int = totalMinutes,
   val earnedMinutesExact: Double = totalMinutes.toDouble(),
-  val sessions: List<AnalyticsSessionEntry> = emptyList()
+  val sessions: List<AnalyticsSessionEntry> = emptyList(),
+  val taskSummaries: List<AnalyticsTaskSummary> = emptyList()
 )
 
 @androidx.compose.runtime.Immutable
@@ -127,7 +140,8 @@ fun computeAnalyticsSummaries(
   ratingHistory: List<TaskRatingRecord>,
   occurrences90d: List<CompletedTaskOccurrence>,
   baselineMillis: Long,
-  nowMillis: Long = System.currentTimeMillis()
+  nowMillis: Long = System.currentTimeMillis(),
+  activeTaskIds: Set<String> = emptySet()
 ): Map<AnalyticsTimeRange, RangeAnalyticsSummary> {
   val dayMillis = 86_400_000L
   val monthFormatter = SimpleDateFormat("MMM", Locale.US)
@@ -269,6 +283,34 @@ fun computeAnalyticsSummaries(
             ratingPct = s.ratingPct
           )
         }
+      val taskSummaries = sessionEntries
+        .groupBy { entry ->
+          entry.taskId.ifBlank { "title:${entry.taskTitle.trim().lowercase(Locale.ROOT)}" }
+        }
+        .values
+        .mapNotNull { entries ->
+          val sortedEntries = entries.sortedByDescending { it.taskEndMillis }
+          val rep = sortedEntries.firstOrNull() ?: return@mapNotNull null
+          val tRatings = sortedEntries.mapNotNull { it.ratingPct }
+          val tSched = sortedEntries.sumOf { it.scheduledMinutes }
+          val tEarned = sortedEntries.sumOf { it.earnedMinutesExact }
+          val isDeleted = activeTaskIds.isNotEmpty() && sortedEntries.none { it.taskId in activeTaskIds }
+          AnalyticsTaskSummary(
+            taskId = rep.taskId.ifBlank { "title:${rep.taskTitle.trim().lowercase(Locale.ROOT)}" },
+            taskTitle = rep.taskTitle,
+            totalScheduledMinutes = tSched,
+            totalEarnedMinutesExact = tEarned,
+            avgRatingPct = if (tRatings.isNotEmpty()) tRatings.average().roundToInt() else null,
+            sessionsCount = sortedEntries.size,
+            isDeletedTask = isDeleted,
+            dateRecords = sortedEntries
+          )
+        }
+        .sortedWith(
+          compareByDescending<AnalyticsTaskSummary> { it.totalEarnedMinutesExact }
+            .thenByDescending { it.totalScheduledMinutes }
+            .thenByDescending { it.sessionsCount }
+        )
       CategoryAnalyticsItem(
         category = cat,
         totalMinutes = catEarnedRounded,
@@ -278,7 +320,8 @@ fun computeAnalyticsSummaries(
         avgRating = if (catRatings.isNotEmpty()) catRatings.average().roundToInt() else null,
         scheduledMinutes = catSched,
         earnedMinutesExact = catEarnedExact,
-        sessions = sessionEntries
+        sessions = sessionEntries,
+        taskSummaries = taskSummaries
       )
     }.sortedWith(
       compareByDescending<CategoryAnalyticsItem> { it.earnedMinutesExact }
@@ -459,15 +502,22 @@ class RoutineViewModel internal constructor(
   val analyticsSummaries: StateFlow<Map<AnalyticsTimeRange, RangeAnalyticsSummary>> = combine(
     _taskRatingHistory,
     _completedOccurrences90d,
-    _todayDateKey
-  ) { ratings, occurrences90d, _ ->
+    _todayDateKey,
+    _anchors,
+    _dynamicTasks
+  ) { ratings, occurrences90d, _, currentAnchors, currentDynamics ->
     val now = System.currentTimeMillis()
     val baseline = repository.getOrInitRatingSystemBaselineMillis(now)
+    val activeIds = (currentAnchors + currentDynamics)
+      .filter { !it.isDeleted }
+      .map { it.id }
+      .toSet()
     computeAnalyticsSummaries(
       ratingHistory = ratings,
       occurrences90d = occurrences90d,
       baselineMillis = baseline,
-      nowMillis = now
+      nowMillis = now,
+      activeTaskIds = activeIds
     )
   }.flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -1688,7 +1738,20 @@ class RoutineViewModel internal constructor(
       _dynamicTasks.value = draftDyn
     }
 
-    val (hasStoragePerm, backedUp, resultTuple) = withContext(Dispatchers.IO) {
+    val newlyDeletedTasks = if (newlyDeletedIds.isNotEmpty()) {
+      previousDyn.filter { it.id in newlyDeletedIds && !it.isDeleted }
+    } else emptyList()
+    val baseAnchorsForFlush = _baselineAnchorsSnapshot.value ?: draftAnc ?: _anchors.value
+
+    val (hasStoragePerm, backedUp, resultTuple, flushedOccurrences) = withContext(Dispatchers.IO) {
+      val flushed = if (newlyDeletedTasks.isNotEmpty()) {
+        flushCompletedOccurrencesForTasks(
+          tasksToFlush = newlyDeletedTasks,
+          anchorsContext = baseAnchorsForFlush,
+          allDynamicContext = previousDyn,
+          nowMillis = System.currentTimeMillis()
+        )
+      } else null
       draftAnc?.let { anchorsList ->
         val slot1Dur = anchorsList.firstOrNull { it.slotNumber == 1 }?.durationMinutes
         if (slot1Dur != null) {
@@ -1716,9 +1779,12 @@ class RoutineViewModel internal constructor(
       val didBackup = if (perm) repository.writePublicBackupNow() else false
       val vaultStatus = repository.getBackupVaultStatus()
       val syncState = repository.evaluateBackupSyncState()
-      Triple(perm, didBackup, Triple(freshDeleted, vaultStatus, syncState))
+      Quadruple(perm, didBackup, Triple(freshDeleted, vaultStatus, syncState), flushed)
     }
 
+    if (flushedOccurrences != null) {
+      _completedOccurrences90d.value = flushedOccurrences
+    }
     _deletedTasks.value = resultTuple.first
     _hasBackupStoragePermission.value = hasStoragePerm
     _backupVaultStatus.value = resultTuple.second
@@ -2241,7 +2307,11 @@ class RoutineViewModel internal constructor(
   }
 
   fun updateVoicePreset(presetId: String) {
-    val resolved = AutomationManager.getVoicePreset(presetId).id
+    val resolved = if (presetId.startsWith("sys:") && presetId.contains("|")) {
+      presetId
+    } else {
+      AutomationManager.getVoicePreset(presetId).id
+    }
     _voicePresetId.value = resolved
     viewModelScope.launch {
       val (vaultStatus, syncState) = withContext(Dispatchers.IO) {
@@ -3094,10 +3164,9 @@ class RoutineViewModel internal constructor(
         val now = System.currentTimeMillis()
         if (commitImmediately) {
           val workingDyn = _pendingDraftTasks.value ?: _dynamicTasks.value
-          val deletedIds = workingDyn
-            .filter { (it.id == taskId || it.parentTaskId == taskId) && !it.isDeleted }
-            .map { it.id }
-            .toSet()
+          val workingAnchors = _pendingDraftAnchors.value ?: _anchors.value
+          val tasksToDelete = workingDyn.filter { (it.id == taskId || it.parentTaskId == taskId) && !it.isDeleted }
+          val deletedIds = tasksToDelete.map { it.id }.toSet()
           deletedIds.forEach { id ->
             if (_activeAutomationStateIsTask(id)) {
               stopActiveAutomation()
@@ -3112,14 +3181,23 @@ class RoutineViewModel internal constructor(
           }
           clearPendingPreviewSnapshots()
           _dynamicTasks.value = updatedList
-          val (freshDeleted, backupPair) = withContext(Dispatchers.IO) {
+          val (freshDeleted, backupPair, flushedOcc) = withContext(Dispatchers.IO) {
+            val flushed = flushCompletedOccurrencesForTasks(
+              tasksToFlush = tasksToDelete,
+              anchorsContext = workingAnchors,
+              allDynamicContext = workingDyn,
+              nowMillis = now
+            )
             repository.saveDynamicTasks(updatedList)
             deletedIds.forEach { id ->
               AutomationManager.cancelTaskAlarms(getApplication(), id)
               AutomationManager.releaseDndIfHeldByTask(getApplication(), id)
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
-            repository.getDeletedTasks() to autoSyncPublicBackupAndRefreshStatus()
+            Triple(repository.getDeletedTasks(), autoSyncPublicBackupAndRefreshStatus(), flushed)
+          }
+          if (flushedOcc != null) {
+            _completedOccurrences90d.value = flushedOcc
           }
           _deletedTasks.value = freshDeleted
           _backupVaultStatus.value = backupPair.first
@@ -3170,10 +3248,9 @@ class RoutineViewModel internal constructor(
         val now = System.currentTimeMillis()
         if (commitImmediately) {
           val workingDyn = _pendingDraftTasks.value ?: _dynamicTasks.value
-          val deletedIds = workingDyn
-            .filter { it.fluidTwinId == twinId && !it.isDeleted }
-            .map { it.id }
-            .toSet()
+          val workingAnchors = _pendingDraftAnchors.value ?: _anchors.value
+          val tasksToDelete = workingDyn.filter { it.fluidTwinId == twinId && !it.isDeleted }
+          val deletedIds = tasksToDelete.map { it.id }.toSet()
           deletedIds.forEach { id ->
             if (_activeAutomationStateIsTask(id)) {
               stopActiveAutomation()
@@ -3188,14 +3265,23 @@ class RoutineViewModel internal constructor(
           }
           clearPendingPreviewSnapshots()
           _dynamicTasks.value = updatedList
-          val (freshDeleted, backupPair) = withContext(Dispatchers.IO) {
+          val (freshDeleted, backupPair, flushedOcc) = withContext(Dispatchers.IO) {
+            val flushed = flushCompletedOccurrencesForTasks(
+              tasksToFlush = tasksToDelete,
+              anchorsContext = workingAnchors,
+              allDynamicContext = workingDyn,
+              nowMillis = now
+            )
             repository.saveDynamicTasks(updatedList)
             deletedIds.forEach { id ->
               AutomationManager.cancelTaskAlarms(getApplication(), id)
               AutomationManager.releaseDndIfHeldByTask(getApplication(), id)
             }
             AutomationManager.rescheduleAllAlarms(getApplication())
-            repository.getDeletedTasks() to autoSyncPublicBackupAndRefreshStatus()
+            Triple(repository.getDeletedTasks(), autoSyncPublicBackupAndRefreshStatus(), flushed)
+          }
+          if (flushedOcc != null) {
+            _completedOccurrences90d.value = flushedOcc
           }
           _deletedTasks.value = freshDeleted
           _backupVaultStatus.value = backupPair.first
@@ -3423,6 +3509,51 @@ class RoutineViewModel internal constructor(
     }
   }
 
+  private fun flushCompletedOccurrencesForTasks(
+    tasksToFlush: List<RoutineTask>,
+    anchorsContext: List<RoutineTask>,
+    allDynamicContext: List<RoutineTask>,
+    nowMillis: Long
+  ): List<CompletedTaskOccurrence>? {
+    if (tasksToFlush.isEmpty()) return null
+    val today = RoutineDay.today()
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val dayMidnightMillis = (cal.clone() as Calendar).apply {
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val evalMiddayMillis = dayMidnightMillis + 12L * 60L * 60L * 1000L
+    val todaySchedule = SchedulerEngine.scheduleDay(
+      anchors = anchorsContext,
+      dynamicTasks = allDynamicContext.filter { !it.isDeleted },
+      activeDay = today,
+      interTaskBufferMinutes = _bufferMinutes.value,
+      evaluationMillis = evalMiddayMillis
+    )
+    val scheduledById = todaySchedule.scheduledTasks.associateBy { it.id }
+    var flushedAny = false
+    for (rawTask in tasksToFlush) {
+      val scheduled = scheduledById[rawTask.id]
+      val candidate = scheduled ?: rawTask
+      if (candidate.isDeleted || candidate.isCurrentlyPaused(nowMillis)) continue
+      if (scheduled == null && today !in rawTask.selectedDays) continue
+      val startMs = dayMidnightMillis + candidate.startTimeMinute * 60_000L
+      val endMs = startMs + candidate.durationMinutes.coerceAtLeast(0) * 60_000L
+      val isCompletedToday = if (candidate.durationMinutes > 0) {
+        endMs <= nowMillis
+      } else {
+        startMs < nowMillis
+      }
+      if (isCompletedToday) {
+        repository.recordTaskOccurrenceCompleted(candidate, startMs, endMs, nowMillis = nowMillis)
+        flushedAny = true
+      }
+    }
+    return if (flushedAny) repository.getCompletedOccurrences90d(nowMillis) else null
+  }
+
   private fun refreshTrash() {
     _deletedTasks.value = repository.getDeletedTasks()
   }
@@ -3430,6 +3561,8 @@ class RoutineViewModel internal constructor(
   private fun _activeAutomationStateIsTask(taskId: String): Boolean {
     return activeAutomation.value.isRunning && activeAutomation.value.taskId == taskId
   }
+
+  private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
   fun applyBulkConsoleTasks(
     newTasks: List<RoutineTask>,

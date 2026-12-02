@@ -52,6 +52,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -148,6 +149,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.engine.ScheduleImpactItem
 import com.example.engine.SchedulerEngine
 import com.example.model.CompletedTaskOccurrence
@@ -159,6 +163,7 @@ import com.example.model.currentLocalDateIso
 import com.example.model.formatAnalyticsDuration
 import com.example.service.AutomationManager
 import com.example.ui.AnalyticsSessionEntry
+import com.example.ui.AnalyticsTaskSummary
 import com.example.ui.RangeAnalyticsSummary
 import com.example.ui.components.RatingCatchUpBottomSheet
 import com.example.ui.components.taskRatingCache
@@ -345,8 +350,41 @@ data class CategoryAggregate(
   val avgRating: Int?,
   val scheduledMinutes: Int = totalMinutes,
   val earnedMinutesExact: Double = totalMinutes.toDouble(),
-  val sessions: List<AnalyticsSessionEntry> = emptyList()
+  val sessions: List<AnalyticsSessionEntry> = emptyList(),
+  val taskSummaries: List<AnalyticsTaskSummary> = emptyList()
 )
+
+private fun buildFallbackTaskSummaries(
+  sessions: List<AnalyticsSessionEntry>,
+  activeTaskIds: Set<String>
+): List<AnalyticsTaskSummary> {
+  return sessions
+    .groupBy { it.taskId }
+    .map { (taskId, entries) ->
+      val sortedEntries = entries.sortedByDescending { it.taskEndMillis }
+      val title = sortedEntries.first().taskTitle
+      val schedSum = sortedEntries.sumOf { it.scheduledMinutes }
+      val earnedSum = sortedEntries.sumOf { it.earnedMinutesExact }
+      val ratings = sortedEntries.mapNotNull { it.ratingPct }
+      val avg = if (ratings.isNotEmpty()) ratings.average().roundToInt() else null
+      val isDeleted = activeTaskIds.isNotEmpty() && taskId !in activeTaskIds
+      AnalyticsTaskSummary(
+        taskId = taskId,
+        taskTitle = title,
+        totalScheduledMinutes = schedSum,
+        totalEarnedMinutesExact = earnedSum,
+        avgRatingPct = avg,
+        sessionsCount = sortedEntries.size,
+        isDeletedTask = isDeleted,
+        dateRecords = sortedEntries
+      )
+    }
+    .sortedWith(
+      compareByDescending<AnalyticsTaskSummary> { it.totalEarnedMinutesExact }
+        .thenByDescending { it.totalScheduledMinutes }
+        .thenBy { it.taskTitle }
+    )
+}
 
 /**
  * PHASE 5B / 6C / PART 2: 24-Hour Circular Donut & Dual-Mode Analytics Chart Engine in SettingsScreen.
@@ -437,7 +475,7 @@ fun SettingsScreen(
     cal.timeInMillis
   }
 
-  // Historical data filtered by selected range (90-day threshold auto-purged)
+  // Historical data filtered by selected range
   val rangeFilteredHistory = remember(taskRatingHistory, selectedRange) {
     val now = System.currentTimeMillis()
     when (selectedRange) {
@@ -448,7 +486,15 @@ fun SettingsScreen(
     }
   }
 
-  val effectiveAnalyticsSummaries = remember(analyticsSummaries, taskRatingHistory, completedOccurrences7d) {
+  val activeTaskIdsSet = remember(anchors, dynamicTasks, effectiveTasks) {
+    (anchors.filter { !it.isDeleted } +
+      dynamicTasks.filter { !it.isDeleted } +
+      effectiveTasks.filter { !it.isDeleted })
+      .map { it.id }
+      .toSet()
+  }
+
+  val effectiveAnalyticsSummaries = remember(analyticsSummaries, taskRatingHistory, completedOccurrences7d, activeTaskIdsSet) {
     if (analyticsSummaries.isNotEmpty()) {
       analyticsSummaries
     } else {
@@ -457,7 +503,8 @@ fun SettingsScreen(
         ratingHistory = taskRatingHistory,
         occurrences90d = completedOccurrences7d,
         baselineMillis = now - 7L * 86_400_000L,
-        nowMillis = now
+        nowMillis = now,
+        activeTaskIds = activeTaskIdsSet
       )
     }
   }
@@ -472,7 +519,7 @@ fun SettingsScreen(
     }
   }
 
-  // Aggregated Categories (90d occurrence + rating summaries for historical modes; scheduled + earned for Day mode)
+  // Aggregated Categories (occurrence + rating summaries for historical modes; scheduled + earned for Day mode)
   val categoryAggregates = remember(
     effectiveTasks,
     selectedRange,
@@ -480,7 +527,8 @@ fun SettingsScreen(
     rangeFilteredHistory,
     todayDateKey,
     taskRatingHistory,
-    ratingCacheSnapshot
+    ratingCacheSnapshot,
+    activeTaskIdsSet
   ) {
     if (selectedRange == AnalyticsTimeRange.DAY) {
       val totalDayEarnedExact = effectiveTasks.sumOf { t ->
@@ -520,7 +568,8 @@ fun SettingsScreen(
           avgRating = avgRating,
           scheduledMinutes = schedMins,
           earnedMinutesExact = earnedExact,
-          sessions = sessionEntries
+          sessions = sessionEntries,
+          taskSummaries = buildFallbackTaskSummaries(sessionEntries, activeTaskIdsSet)
         )
       }.sortedWith(
         compareByDescending<CategoryAggregate> { it.earnedMinutesExact }
@@ -538,7 +587,10 @@ fun SettingsScreen(
             avgRating = item.avgRating,
             scheduledMinutes = item.scheduledMinutes,
             earnedMinutesExact = item.earnedMinutesExact,
-            sessions = item.sessions
+            sessions = item.sessions,
+            taskSummaries = item.taskSummaries.ifEmpty {
+              buildFallbackTaskSummaries(item.sessions, activeTaskIdsSet)
+            }
           )
         }
       } else {
@@ -576,7 +628,8 @@ fun SettingsScreen(
             avgRating = avgRating,
             scheduledMinutes = schedMins,
             earnedMinutesExact = earnedExact,
-            sessions = sessionEntries
+            sessions = sessionEntries,
+            taskSummaries = buildFallbackTaskSummaries(sessionEntries, activeTaskIdsSet)
           )
         }.sortedWith(
           compareByDescending<CategoryAggregate> { it.earnedMinutesExact }
@@ -873,14 +926,14 @@ fun SettingsScreen(
     // ==============================================================
     Column {
       Text(
-        text = "Engine Analytics & Routine Insights",
+        text = "Engine & Analytics",
         fontSize = 24.sp,
         fontWeight = FontWeight.Bold,
         color = TextPrimary
       )
       Spacer(modifier = Modifier.height(2.dp))
       Text(
-        text = "24-hour circadian visualizer, category balance & engine buffers",
+        text = "Circadian analytics, voice & routine controls",
         fontSize = 12.sp,
         color = TextSecondary
       )
@@ -1117,7 +1170,7 @@ fun SettingsScreen(
         }
 
         if (selectedRange != AnalyticsTimeRange.DAY && !hasHistoricalData) {
-          // Sleek Samsung One UI Empty State for Historical Analytics (Fresh Install)
+          // Sleek Empty State for Historical Analytics (Fresh Install)
           Surface(
             modifier = Modifier
               .fillMaxWidth()
@@ -1715,12 +1768,20 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
                     Spacer(modifier = Modifier.height(8.dp))
-                    CategoryHistoryBreakdown(
-                      category = cat,
-                      sessions = dayCatAgg.sessions,
-                      range = AnalyticsTimeRange.DAY,
-                      highlightTaskId = task.id
-                    )
+                    NestedScrollListBox(
+                      scrollState = rememberScrollState(),
+                      maxHeight = 260.dp,
+                      isExpanded = false,
+                      scrimColor = Color(0xFF161C28),
+                      modifier = Modifier.fillMaxWidth()
+                    ) {
+                      CategoryHistoryBreakdown(
+                        category = cat,
+                        sessions = dayCatAgg.sessions,
+                        range = AnalyticsTimeRange.DAY,
+                        highlightTaskId = task.id
+                      )
+                    }
                   }
                 }
               }
@@ -1732,6 +1793,9 @@ fun SettingsScreen(
               val cat = agg.category
               val earnedStr = formatAnalyticsDuration(agg.earnedMinutesExact.roundToInt())
               val schedStr = formatAnalyticsDuration(agg.scheduledMinutes)
+              var selectedTaskSummaryId by remember(inspectedCategoryId, selectedRange) {
+                mutableStateOf<String?>(null)
+              }
               Spacer(modifier = Modifier.height(10.dp))
               Surface(
                 modifier = Modifier
@@ -1801,15 +1865,26 @@ fun SettingsScreen(
                     }
                   }
 
-                  if (agg.sessions.isNotEmpty()) {
+                  if (agg.taskSummaries.isNotEmpty() || agg.sessions.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
                     Spacer(modifier = Modifier.height(8.dp))
-                    CategoryHistoryBreakdown(
-                      category = cat,
-                      sessions = agg.sessions,
-                      range = selectedRange
-                    )
+                    NestedScrollListBox(
+                      scrollState = rememberScrollState(),
+                      maxHeight = 260.dp,
+                      isExpanded = false,
+                      scrimColor = Color(0xFF161C28),
+                      modifier = Modifier.fillMaxWidth()
+                    ) {
+                      CategoryTaskDrilldownContent(
+                        category = cat,
+                        taskSummaries = agg.taskSummaries,
+                        sessions = agg.sessions,
+                        range = selectedRange,
+                        selectedTaskId = selectedTaskSummaryId,
+                        onSelectTask = { selectedTaskSummaryId = it }
+                      )
+                    }
                   }
                 }
               }
@@ -1972,8 +2047,11 @@ fun SettingsScreen(
                     }
                   }
 
-                  // Expandable Accordion: Shared CategoryHistoryBreakdown across Day, Week, Month & 3 Months
+                  // Expandable Accordion: Bounded task-drilldown & history across Day, Week, Month & 3 Months
                   AnimatedVisibility(visible = isExpanded) {
+                    var selectedProgressTaskId by remember(item.category.id, selectedRange) {
+                      mutableStateOf<String?>(null)
+                    }
                     Column(
                       modifier = Modifier
                         .fillMaxWidth()
@@ -1981,11 +2059,30 @@ fun SettingsScreen(
                     ) {
                       HorizontalDivider(color = Color(0xFF1F2637), thickness = 1.dp)
                       Spacer(modifier = Modifier.height(8.dp))
-                      CategoryHistoryBreakdown(
-                        category = item.category,
-                        sessions = item.sessions,
-                        range = selectedRange
-                      )
+                      NestedScrollListBox(
+                        scrollState = rememberScrollState(),
+                        maxHeight = 260.dp,
+                        isExpanded = false,
+                        scrimColor = Color(0xFF161B26),
+                        modifier = Modifier.fillMaxWidth()
+                      ) {
+                        if (selectedRange == AnalyticsTimeRange.DAY || item.taskSummaries.isEmpty()) {
+                          CategoryHistoryBreakdown(
+                            category = item.category,
+                            sessions = item.sessions,
+                            range = selectedRange
+                          )
+                        } else {
+                          CategoryTaskDrilldownContent(
+                            category = item.category,
+                            taskSummaries = item.taskSummaries,
+                            sessions = item.sessions,
+                            range = selectedRange,
+                            selectedTaskId = selectedProgressTaskId,
+                            onSelectTask = { selectedProgressTaskId = it }
+                          )
+                        }
+                      }
                     }
                   }
                 }
@@ -2409,10 +2506,11 @@ fun SettingsScreen(
     }
 
     // ==============================================================
-    // 2B. VOICE PERSONA STUDIO (COLLAPSIBLE 12-PERSONA BN & EN DROPDOWN)
+    // 2B. DYNAMIC VOICE PERSONA STUDIO (12 CURATED + DISCOVERED DEVICE VOICES)
     // ==============================================================
     val settingsContext = LocalContext.current
     val appContext = settingsContext.applicationContext ?: settingsContext
+    val lifecycleOwner = LocalLifecycleOwner.current
     val settingsAudioManager = remember(appContext) {
       appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -2420,20 +2518,27 @@ fun SettingsScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var personaTts by remember { mutableStateOf<TextToSpeech?>(null) }
     var isPersonaTtsReady by remember { mutableStateOf(false) }
+    var currentPersonaEnginePkg by remember { mutableStateOf<String?>(null) }
+    var requestedPersonaEnginePkg by remember {
+      mutableStateOf<String?>(AutomationManager.parseSysVoiceId(selectedVoicePresetId)?.first)
+    }
     var triedPersonaGoogleFallback by remember { mutableStateOf(false) }
     var playingPresetId by remember { mutableStateOf<String?>(null) }
-    var pendingPreviewPresetId by remember { mutableStateOf<String?>(null) }
+    var pendingPreviewSample by remember { mutableStateOf<Pair<String, String>?>(null) }
     var isVoiceDropdownExpanded by remember { mutableStateOf(false) }
-    var personaTtsRequested by remember { mutableStateOf(false) }
     var customTestText by remember { mutableStateOf("") }
-    var pendingConfirmPreset by remember { mutableStateOf<AutomationManager.VoicePreset?>(null) }
+    var pendingConfirmVoice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var discoveredVoices by remember { mutableStateOf<List<AutomationManager.DiscoveredTtsVoice>>(emptyList()) }
+    var personaRetryRunnable by remember { mutableStateOf<Runnable?>(null) }
     val voiceListScrollState = rememberScrollState()
 
-    val activePreset = remember(selectedVoicePresetId) {
-      AutomationManager.getVoicePreset(selectedVoicePresetId)
+    val activeVoiceLabel = remember(selectedVoicePresetId, discoveredVoices) {
+      AutomationManager.resolveVoiceLabel(appContext, selectedVoicePresetId)
     }
 
     val stopPersonaPreview: () -> Unit = {
+      personaRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+      personaRetryRunnable = null
       try {
         personaTts?.stop()
       } catch (_: Exception) {}
@@ -2451,26 +2556,73 @@ fun SettingsScreen(
       }
     }
 
-    fun speakVoicePresetSample(ttsEngine: TextToSpeech?, preset: AutomationManager.VoicePreset) {
+    LaunchedEffect(isVoiceDropdownExpanded, appContext) {
+      if (isVoiceDropdownExpanded) {
+        AutomationManager.scanInstalledTtsVoices(appContext) { voices ->
+          discoveredVoices = voices
+        }
+      }
+    }
+
+    DisposableEffect(lifecycleOwner, appContext, isVoiceDropdownExpanded) {
+      val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME && isVoiceDropdownExpanded) {
+          AutomationManager.scanInstalledTtsVoices(appContext) { voices ->
+            discoveredVoices = voices
+          }
+        }
+      }
+      lifecycleOwner.lifecycle.addObserver(observer)
+      onDispose {
+        lifecycleOwner.lifecycle.removeObserver(observer)
+      }
+    }
+
+    fun speakVoiceSampleWithRetry(
+      ttsEngine: TextToSpeech?,
+      voiceId: String,
+      defaultSample: String,
+      isDisposed: () -> Boolean = { false }
+    ) {
       if (ttsEngine == null) return
-      val textToSpeak = customTestText.trim().ifBlank { preset.defaultSampleText }
+      personaRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+      personaRetryRunnable = null
+      val textToSpeak = customTestText.trim().ifBlank { defaultSample }
       AutomationManager.configureAlarmTtsAttributes(ttsEngine)
-      AutomationManager.applyTtsLanguage(ttsEngine, textToSpeak, preset.id)
       AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
       personaAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(settingsAudioManager)
-      playingPresetId = preset.id
-      ttsEngine.speak(
-        textToSpeak,
-        TextToSpeech.QUEUE_FLUSH,
-        AutomationManager.createTtsVolumeParams(1.0f),
-        "voice_persona_preview_${preset.id}"
-      )
+      playingPresetId = voiceId
+      val params = AutomationManager.createTtsVolumeParams(1.0f)
+      val uttId = "voice_persona_preview_$voiceId"
+      val status = AutomationManager.speakWithAutoDetect(ttsEngine, textToSpeak, voiceId, params, uttId)
+      if (status == TextToSpeech.ERROR) {
+        val retry = Runnable {
+          if (!isDisposed() && personaTts === ttsEngine && isPersonaTtsReady) {
+            val retryStatus = AutomationManager.speakWithAutoDetect(ttsEngine, textToSpeak, voiceId, params, uttId)
+            if (retryStatus == TextToSpeech.ERROR) {
+              playingPresetId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
+              personaAudioFocusRequest = null
+            }
+          }
+        }
+        personaRetryRunnable = retry
+        mainHandler.postDelayed(retry, 180L)
+      }
     }
 
     fun attachPersonaTtsListener(engine: TextToSpeech?) {
       engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) {}
+        override fun onStart(utteranceId: String?) {
+          val baseId = utteranceId?.removePrefix("voice_persona_preview_")?.substringBefore("_seg_")
+          mainHandler.post {
+            if (baseId != null) {
+              playingPresetId = baseId
+            }
+          }
+        }
         override fun onDone(utteranceId: String?) {
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
           mainHandler.post {
             playingPresetId = null
             AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
@@ -2479,6 +2631,7 @@ fun SettingsScreen(
         }
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
           mainHandler.post {
             playingPresetId = null
             AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
@@ -2486,6 +2639,7 @@ fun SettingsScreen(
           }
         }
         override fun onError(utteranceId: String?, errorCode: Int) {
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
           mainHandler.post {
             playingPresetId = null
             AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
@@ -2495,9 +2649,11 @@ fun SettingsScreen(
       })
     }
 
-    DisposableEffect(appContext, personaTtsRequested, isVoiceDropdownExpanded) {
-      if (!personaTtsRequested || !isVoiceDropdownExpanded) {
+    DisposableEffect(appContext, isVoiceDropdownExpanded, requestedPersonaEnginePkg) {
+      if (!isVoiceDropdownExpanded) {
         onDispose {
+          personaRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+          personaRetryRunnable = null
           AutomationManager.clearActivePreviewStop(stopPersonaPreview)
           AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
           personaAudioFocusRequest = null
@@ -2505,70 +2661,105 @@ fun SettingsScreen(
       } else {
         var engine: TextToSpeech? = null
         var disposed = false
-        try {
-          engine = TextToSpeech(appContext) { status ->
-            if (disposed) {
-              try {
-                engine?.shutdown()
-              } catch (_: Exception) {}
-              return@TextToSpeech
-            }
-            if (status == TextToSpeech.SUCCESS) {
-              isPersonaTtsReady = true
-              AutomationManager.configureAlarmTtsAttributes(engine)
-              attachPersonaTtsListener(engine)
-              val queued = pendingPreviewPresetId
-              if (queued != null) {
-                pendingPreviewPresetId = null
-                speakVoicePresetSample(engine, AutomationManager.getVoicePreset(queued))
+        val targetEnginePkg = requestedPersonaEnginePkg
+
+        fun bootPersonaEngine(enginePkg: String?) {
+          var created: TextToSpeech? = null
+          val initListener = TextToSpeech.OnInitListener { status ->
+            mainHandler.post {
+              if (disposed) {
+                try {
+                  created?.shutdown()
+                } catch (_: Throwable) {}
+                return@post
               }
-            } else if (!triedPersonaGoogleFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
-              triedPersonaGoogleFallback = true
-              try {
-                engine?.shutdown()
-              } catch (_: Exception) {}
-              try {
-                var googleEngine: TextToSpeech? = null
-                googleEngine = TextToSpeech(appContext, { gStatus ->
-                  if (disposed) {
-                    try {
-                      googleEngine?.shutdown()
-                    } catch (_: Exception) {}
-                    return@TextToSpeech
-                  }
-                  if (gStatus == TextToSpeech.SUCCESS) {
-                    isPersonaTtsReady = true
-                    personaTts = googleEngine
-                    AutomationManager.configureAlarmTtsAttributes(googleEngine)
-                    attachPersonaTtsListener(googleEngine)
-                    val queued = pendingPreviewPresetId
-                    if (queued != null) {
-                      pendingPreviewPresetId = null
-                      speakVoicePresetSample(googleEngine, AutomationManager.getVoicePreset(queued))
-                    }
-                  }
-                }, "com.google.android.tts")
-                personaTts = googleEngine
-              } catch (_: Exception) {}
+              val active = created ?: engine
+              if (status == TextToSpeech.SUCCESS && active != null) {
+                isPersonaTtsReady = true
+                currentPersonaEnginePkg = enginePkg
+                engine = active
+                personaTts = active
+                AutomationManager.configureAlarmTtsAttributes(active)
+                attachPersonaTtsListener(active)
+                val queued = pendingPreviewSample
+                if (queued != null) {
+                  pendingPreviewSample = null
+                  speakVoiceSampleWithRetry(active, queued.first, queued.second) { disposed }
+                }
+              } else if (enginePkg == null && !triedPersonaGoogleFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
+                triedPersonaGoogleFallback = true
+                try {
+                  active?.shutdown()
+                } catch (_: Throwable) {}
+                bootPersonaEngine("com.google.android.tts")
+              } else {
+                isPersonaTtsReady = false
+                playingPresetId = null
+                pendingPreviewSample = null
+              }
             }
           }
-          personaTts = engine
-        } catch (_: Exception) {
-          isPersonaTtsReady = false
+          created = try {
+            if (enginePkg != null) {
+              TextToSpeech(appContext, initListener, enginePkg)
+            } else {
+              TextToSpeech(appContext, initListener)
+            }
+          } catch (_: Throwable) {
+            null
+          }
+          if (created != null) {
+            engine = created
+            personaTts = created
+          }
         }
+
+        bootPersonaEngine(targetEnginePkg)
+
         onDispose {
           disposed = true
+          personaRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+          personaRetryRunnable = null
           isPersonaTtsReady = false
+          currentPersonaEnginePkg = null
           playingPresetId = null
-          pendingPreviewPresetId = null
+          pendingPreviewSample = null
           AutomationManager.clearActivePreviewStop(stopPersonaPreview)
           AutomationManager.abandonTransientAlarmAudioFocus(settingsAudioManager, personaAudioFocusRequest)
           personaAudioFocusRequest = null
           try {
-            personaTts?.stop()
-            personaTts?.shutdown()
-          } catch (_: Exception) {}
+            engine?.stop()
+            engine?.shutdown()
+          } catch (_: Throwable) {}
           personaTts = null
+        }
+      }
+    }
+
+    val triggerPersonaPreview: (String, String, String?) -> Unit = { voiceId, defaultSample, explicitEnginePkg ->
+      if (playingPresetId == voiceId) {
+        stopPersonaPreview()
+      } else {
+        val textToSpeak = customTestText.trim().ifBlank { defaultSample }
+        val needsBengali = AutomationManager.containsBengali(textToSpeak)
+        val desiredEnginePkg = explicitEnginePkg ?: if (
+          needsBengali &&
+          isPersonaTtsReady &&
+          !AutomationManager.isBengaliTtsAvailable(personaTts) &&
+          !triedPersonaGoogleFallback &&
+          AutomationManager.hasGoogleTtsEngine(appContext)
+        ) {
+          triedPersonaGoogleFallback = true
+          "com.google.android.tts"
+        } else {
+          null
+        }
+        playingPresetId = voiceId
+        if (personaTts != null && isPersonaTtsReady && desiredEnginePkg == currentPersonaEnginePkg) {
+          speakVoiceSampleWithRetry(personaTts, voiceId, defaultSample)
+        } else {
+          pendingPreviewSample = voiceId to defaultSample
+          requestedPersonaEnginePkg = desiredEnginePkg
         }
       }
     }
@@ -2632,7 +2823,7 @@ fun SettingsScreen(
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = "${activePreset.label} • Active",
+                text = "$activeVoiceLabel • Active",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFF38BDF8),
@@ -2773,7 +2964,7 @@ fun SettingsScreen(
               }
             }
 
-            // 2. Bounded Scrollable Voice Preset List (No Filter Pills, No Expand All)
+            // 2. Bounded Scrollable Voice List (12 Curated Personas + Device & Downloaded Voices)
             NestedScrollListBox(
               scrollState = voiceListScrollState,
               maxHeight = 310.dp,
@@ -2798,7 +2989,7 @@ fun SettingsScreen(
                       )
                       .clickable {
                         if (preset.id != selectedVoicePresetId) {
-                          pendingConfirmPreset = preset
+                          pendingConfirmVoice = preset.id to preset.label
                         }
                       }
                       .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -2896,45 +3087,7 @@ fun SettingsScreen(
                           CircleShape
                         )
                         .clickable {
-                          if (isPlaying) {
-                            stopPersonaPreview()
-                          } else if (!personaTtsRequested || personaTts == null || !isPersonaTtsReady) {
-                            pendingPreviewPresetId = preset.id
-                            personaTtsRequested = true
-                          } else {
-                            val textToSpeak = customTestText.trim().ifBlank { preset.defaultSampleText }
-                            val needsBengali = AutomationManager.containsBengali(textToSpeak)
-                            if (needsBengali &&
-                              !AutomationManager.isBengaliTtsAvailable(personaTts) &&
-                              !triedPersonaGoogleFallback &&
-                              AutomationManager.hasGoogleTtsEngine(appContext)
-                            ) {
-                              triedPersonaGoogleFallback = true
-                              pendingPreviewPresetId = preset.id
-                              try {
-                                personaTts?.shutdown()
-                              } catch (_: Exception) {}
-                              try {
-                                var googleEngine: TextToSpeech? = null
-                                googleEngine = TextToSpeech(appContext, { gStatus ->
-                                  if (gStatus == TextToSpeech.SUCCESS) {
-                                    isPersonaTtsReady = true
-                                    personaTts = googleEngine
-                                    AutomationManager.configureAlarmTtsAttributes(googleEngine)
-                                    attachPersonaTtsListener(googleEngine)
-                                    val queued = pendingPreviewPresetId
-                                    if (queued != null) {
-                                      pendingPreviewPresetId = null
-                                      speakVoicePresetSample(googleEngine, AutomationManager.getVoicePreset(queued))
-                                    }
-                                  }
-                                }, "com.google.android.tts")
-                                personaTts = googleEngine
-                              } catch (_: Exception) {}
-                            } else {
-                              speakVoicePresetSample(personaTts, preset)
-                            }
-                          }
+                          triggerPersonaPreview(preset.id, preset.defaultSampleText, null)
                         }
                         .testTag("voice_preset_preview_${preset.id}"),
                       contentAlignment = Alignment.Center
@@ -2948,6 +3101,149 @@ fun SettingsScreen(
                     }
                   }
                 }
+
+                if (discoveredVoices.isNotEmpty()) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  HorizontalDivider(color = Color(0xFF1A2538), thickness = 1.dp)
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(
+                    text = "Device & Downloaded Voices (${discoveredVoices.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF7DD3FC),
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                  )
+                  discoveredVoices.forEach { dVoice ->
+                    val isSelected = selectedVoicePresetId == dVoice.id
+                    val isPlaying = playingPresetId == dVoice.id
+                    val sampleText = if (dVoice.localeTag.startsWith("bn", ignoreCase = true)) {
+                      AutomationManager.VOICE_PRESETS.first().defaultSampleText
+                    } else {
+                      "Hello! Your scheduled routine session is ready to begin."
+                    }
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) Color(0xFF132035) else Color(0xFF070B13))
+                        .border(
+                          width = 1.dp,
+                          color = if (isSelected) Color(0xFF38BDF8).copy(alpha = 0.7f) else Color(0xFF1A2538),
+                          shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                          if (dVoice.id != selectedVoicePresetId) {
+                            pendingConfirmVoice = dVoice.id to dVoice.label
+                          }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("voice_discovered_${dVoice.id}"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                      Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF38BDF8).copy(alpha = if (isSelected) 0.22f else 0.12f))
+                            .border(
+                              width = 1.dp,
+                              color = Color(0xFF38BDF8).copy(alpha = if (isSelected) 0.55f else 0.28f),
+                              shape = CircleShape
+                            ),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          Icon(
+                            imageVector = Icons.Default.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                          )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                          Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                          ) {
+                            Text(
+                              text = dVoice.label,
+                              fontSize = 13.sp,
+                              fontWeight = FontWeight.Bold,
+                              color = if (isSelected) Color(0xFFF8FAFC) else TextPrimary,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isSelected) {
+                              Row(
+                                modifier = Modifier
+                                  .clip(CircleShape)
+                                  .background(Color(0xFF38BDF8).copy(alpha = 0.18f))
+                                  .padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                              ) {
+                                Icon(
+                                  imageVector = Icons.Default.Check,
+                                  contentDescription = "Selected",
+                                  tint = Color(0xFF38BDF8),
+                                  modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                  text = "ACTIVE",
+                                  fontSize = 9.sp,
+                                  fontWeight = FontWeight.ExtraBold,
+                                  color = Color(0xFF38BDF8)
+                                )
+                              }
+                            }
+                          }
+                          Text(
+                            text = "${dVoice.languageLabel} • Offline system voice",
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                          )
+                        }
+                      }
+
+                      Spacer(modifier = Modifier.width(8.dp))
+
+                      Box(
+                        modifier = Modifier
+                          .size(36.dp)
+                          .clip(CircleShape)
+                          .background(
+                            if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.2f)
+                            else Color(0xFF162236)
+                          )
+                          .border(
+                            1.dp,
+                            if (isPlaying) Color(0xFFEF4444).copy(alpha = 0.7f) else Color(0xFF283A57),
+                            CircleShape
+                          )
+                          .clickable {
+                            triggerPersonaPreview(dVoice.id, sampleText, dVoice.enginePackage)
+                          }
+                          .testTag("voice_discovered_preview_${dVoice.id}"),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                          contentDescription = if (isPlaying) "Stop preview" else "Preview ${dVoice.label}",
+                          tint = if (isPlaying) Color(0xFFFCA5A5) else Color(0xFF38BDF8),
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -2955,9 +3251,9 @@ fun SettingsScreen(
       }
     }
 
-    pendingConfirmPreset?.let { presetToConfirm ->
+    pendingConfirmVoice?.let { (voiceIdToConfirm, voiceLabelToConfirm) ->
       AlertDialog(
-        onDismissRequest = { pendingConfirmPreset = null },
+        onDismissRequest = { pendingConfirmVoice = null },
         modifier = Modifier.testTag("voice_confirm_dialog"),
         containerColor = Color(0xFF0F172A),
         titleContentColor = Color(0xFFF8FAFC),
@@ -2971,7 +3267,7 @@ fun SettingsScreen(
         },
         text = {
           Text(
-            text = "Set “${presetToConfirm.label}” as the active voice for all routine alerts and previews (Bengali & English)?",
+            text = "Set “$voiceLabelToConfirm” as the active voice for all routine alerts and previews?",
             fontSize = 13.5.sp,
             lineHeight = 19.sp
           )
@@ -2979,8 +3275,9 @@ fun SettingsScreen(
         confirmButton = {
           Button(
             onClick = {
-              onSelectVoicePreset(presetToConfirm.id)
-              pendingConfirmPreset = null
+              onSelectVoicePreset(voiceIdToConfirm)
+              requestedPersonaEnginePkg = AutomationManager.parseSysVoiceId(voiceIdToConfirm)?.first
+              pendingConfirmVoice = null
             },
             colors = ButtonDefaults.buttonColors(
               containerColor = Color(0xFF06B6D4),
@@ -2997,7 +3294,7 @@ fun SettingsScreen(
         },
         dismissButton = {
           TextButton(
-            onClick = { pendingConfirmPreset = null },
+            onClick = { pendingConfirmVoice = null },
             modifier = Modifier.testTag("voice_confirm_cancel_button")
           ) {
             Text(
@@ -3695,7 +3992,7 @@ fun SettingsScreen(
                 color = Color.White
               )
               Text(
-                text = "Resumes automatically tomorrow at 00:00",
+                text = "Resumes when Sleep starts",
                 fontSize = 11.sp,
                 color = Color(0xFF94A3B8)
               )
@@ -4229,6 +4526,254 @@ private fun NestedScrollListBox(
             size = Size(size.width, thumbHeight),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
           )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CategoryTaskDrilldownContent(
+  category: AnalyticsCategory,
+  taskSummaries: List<AnalyticsTaskSummary>,
+  sessions: List<AnalyticsSessionEntry>,
+  range: AnalyticsTimeRange,
+  selectedTaskId: String?,
+  onSelectTask: (String?) -> Unit
+) {
+  if (taskSummaries.isEmpty()) {
+    CategoryHistoryBreakdown(
+      category = category,
+      sessions = sessions,
+      range = range
+    )
+    return
+  }
+
+  val selectedSummary = taskSummaries.firstOrNull { it.taskId == selectedTaskId }
+  val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.US) }
+  val dateFmt = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.US) }
+  val todayKey = remember { currentLocalDateIso() }
+  val yesterdayKey = remember { com.example.model.localDateIsoFromMillis(System.currentTimeMillis() - 86_400_000L) }
+
+  if (selectedSummary != null) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(8.dp))
+          .background(Color(0xFF0E131D))
+          .clickable { onSelectTask(null) }
+          .padding(horizontal = 8.dp, vertical = 6.dp)
+          .testTag("inspected_task_history_back_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back to tasks",
+            tint = Color(0xFF38BDF8),
+            modifier = Modifier.size(15.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = selectedSummary.taskTitle,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+          )
+          if (selectedSummary.isDeletedTask) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF334155))
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+              Text(
+                text = "Deleted",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFCBD5E1)
+              )
+            }
+          }
+        }
+        Text(
+          text = "All tasks",
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = Color(0xFF38BDF8)
+        )
+      }
+
+      selectedSummary.dateRecords.sortedByDescending { it.taskEndMillis }.forEach { record ->
+        val dateLabel = when (record.dateKey) {
+          todayKey -> "Today"
+          yesterdayKey -> "Yesterday"
+          else -> dateFmt.format(Date(record.taskEndMillis))
+        }
+        val startStr = timeFmt.format(Date(record.taskStartMillis))
+        val endStr = timeFmt.format(Date(record.taskEndMillis))
+        val timeWindow = if (record.scheduledMinutes <= 0) startStr else "$startStr → $endStr"
+        val earnedStr = formatAnalyticsDuration(record.earnedMinutesExact.roundToInt())
+        val schedStr = formatAnalyticsDuration(record.scheduledMinutes)
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF0E131D).copy(alpha = 0.65f))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = dateLabel,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = Color.White
+            )
+            Text(
+              text = "$timeWindow • ${if (record.ratingPct != null) "$earnedStr earned / $schedStr sched" else "Unrated ($schedStr sched)"}",
+              fontSize = 9.5.sp,
+              color = if (record.ratingPct != null) Color(0xFF38BDF8) else Color(0xFF94A3B8)
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          if (record.ratingPct != null) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = Color(0xFF10B981).copy(alpha = 0.2f),
+              border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f))
+            ) {
+              Text(
+                text = "★ ${record.ratingPct}%",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF10B981),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          } else {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = Color(0xFF1E293B),
+              border = BorderStroke(1.dp, Color(0xFF334155))
+            ) {
+              Text(
+                text = "Unrated",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF94A3B8),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          }
+        }
+      }
+    }
+  } else {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      taskSummaries.forEach { summary ->
+        val earnedStr = formatAnalyticsDuration(summary.totalEarnedMinutesExact.roundToInt())
+        val schedStr = formatAnalyticsDuration(summary.totalScheduledMinutes)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF0E131D))
+            .clickable { onSelectTask(summary.taskId) }
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+            .testTag("category_task_summary_${summary.taskId}"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              Text(
+                text = summary.taskTitle,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+              )
+              if (summary.isDeletedTask) {
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF334155))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                  Text(
+                    text = "Deleted",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCBD5E1)
+                  )
+                }
+              }
+            }
+            Text(
+              text = "$earnedStr earned / $schedStr sched • ${summary.sessionsCount}x",
+              fontSize = 10.sp,
+              color = Color(0xFF94A3B8)
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            if (summary.avgRatingPct != null) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF10B981).copy(alpha = 0.2f),
+                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f))
+              ) {
+                Text(
+                  text = "★ ${summary.avgRatingPct}%",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFF10B981),
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            } else {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1E293B),
+                border = BorderStroke(1.dp, Color(0xFF334155))
+              ) {
+                Text(
+                  text = "Unrated",
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = Color(0xFF94A3B8),
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+            Icon(
+              imageVector = Icons.Default.ChevronRight,
+              contentDescription = "View task history",
+              tint = Color(0xFF64748B),
+              modifier = Modifier.size(16.dp)
+            )
+          }
         }
       }
     }

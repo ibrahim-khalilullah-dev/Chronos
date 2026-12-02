@@ -98,10 +98,10 @@ class TaskModalBottomSheetUiTest {
   }
 
   @Test
-  fun `editing slot 1 anchor renders target sleep quota without reverse bedtime info box`() {
+  fun `editing slot 1 anchor renders sleep window and solid Anchor pill without reverse bedtime info box`() {
     val slot1 = RoutineTask(
       id = "anchor_slot_1",
-      title = "Reverse Sleep Recovery",
+      title = "Sleep",
       type = TaskType.ANCHOR_SLEEP,
       slotNumber = 1,
       startTimeMinute = 1380,
@@ -112,6 +112,7 @@ class TaskModalBottomSheetUiTest {
       MaterialTheme {
         TaskModalBottomSheet(
           initialTask = slot1,
+          slot2StartMinute = 300,
           onDismiss = {},
           onSaveTask = {},
           onSaveAnchorDetails = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
@@ -120,15 +121,20 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
-    composeTestRule.onNodeWithText("TARGET SLEEP QUOTA").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Edit Sleep").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Anchor").assertIsDisplayed()
+    composeTestRule.onNodeWithText("GALAXY ONE UI ENGINE").assertDoesNotExist()
+    composeTestRule.onNodeWithText("SLEEP WINDOW").assertIsDisplayed()
+    composeTestRule.onNodeWithText("11:00 PM → 05:00 AM (6h)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("TARGET SLEEP QUOTA").assertDoesNotExist()
     composeTestRule.onNodeWithText("REVERSE BEDTIME CALCULATION").assertDoesNotExist()
   }
 
   @Test
-  fun `editing slot 5 anchor renders hardware grid without accordion buffer guarantee box`() {
+  fun `editing slot 5 anchor renders auto schedule and hardware grid without accordion buffer guarantee box`() {
     val slot5 = RoutineTask(
       id = "anchor_slot_5",
-      title = "Elastic Rubber Buffer",
+      title = "Break",
       type = TaskType.ANCHOR_ELASTIC,
       slotNumber = 5,
       startTimeMinute = 990,
@@ -147,6 +153,10 @@ class TaskModalBottomSheetUiTest {
       }
     }
 
+    composeTestRule.onNodeWithText("Edit Break").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Anchor").assertIsDisplayed()
+    composeTestRule.onNodeWithText("AUTO SCHEDULE").assertIsDisplayed()
+    composeTestRule.onNodeWithText("GALAXY ONE UI ENGINE").assertDoesNotExist()
     composeTestRule.onNodeWithText("RECURRENCE SCHEDULE").performScrollTo()
     composeTestRule.onNodeWithTag("anchor_sound_switch").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("TASK ALERTS").performScrollTo().assertIsDisplayed()
@@ -560,7 +570,7 @@ class TaskModalBottomSheetUiTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("modal_active_flex_hint").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("⚡ Auto-flexed to 45m today (Birth duration: 60m preserved)").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("⚡ Auto-flexed to 45m today (Birth duration: 1h preserved)").performScrollTo().assertIsDisplayed()
     composeTestRule.onNode(hasText("1") and hasTestTag("duration_hours_input")).performScrollTo().assertIsDisplayed()
     composeTestRule.onNode(hasText("0") and hasTestTag("duration_mins_input")).performScrollTo().assertIsDisplayed()
 
@@ -2295,6 +2305,176 @@ class TaskModalBottomSheetUiTest {
     activeDay = today
     composeTestRule.waitForIdle()
     assertEquals("Auto-scroll must not re-fire after returning to today", 1, autoScrollTriggerCount)
+  }
+
+  @Test
+  fun `anchorEditBottomSheet renders v2_7 headers, solid Anchor pill, live Slot 1 SLEEP WINDOW and ENDING TIME`() {
+    val defaultAnchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360)
+    var currentAnchor by mutableStateOf(defaultAnchors.first { it.slotNumber == 1 })
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        AnchorEditBottomSheet(
+          anchor = currentAnchor,
+          slot2StartMinute = 300,
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Edit Sleep").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Anchor").assertIsDisplayed()
+    composeTestRule.onNodeWithText("SLEEP WINDOW").assertIsDisplayed()
+    composeTestRule.onNodeWithText("11:00 PM → 05:00 AM (6h)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("GALAXY ONE UI ENGINE").assertDoesNotExist()
+
+    // Live keystroke recomputation: change 6h 0m -> 7h 30m => 09:30 PM -> 05:00 AM (7h 30m)
+    composeTestRule.onNodeWithTag("anchor_duration_hours_input").performScrollTo().performTextReplacement("7")
+    composeTestRule.onNodeWithTag("anchor_duration_minutes_input").performScrollTo().performTextReplacement("30")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("09:30 PM → 05:00 AM (7h 30m)").performScrollTo().assertIsDisplayed()
+
+    // 0m Sleep alert-only message
+    composeTestRule.onNodeWithTag("anchor_duration_hours_input").performScrollTo().performTextReplacement("0")
+    composeTestRule.onNodeWithTag("anchor_duration_minutes_input").performScrollTo().performTextReplacement("0")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("05:00 AM • Alert Only (0m)").performScrollTo().assertIsDisplayed()
+
+    // Switch to Slot 3 -> Edit Anchor & ENDING TIME (not DURATION PREVIEW)
+    currentAnchor = defaultAnchors.first { it.slotNumber == 3 }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Edit Anchor").assertIsDisplayed()
+    composeTestRule.onAllNodes(hasText("ENDING TIME")).onFirst().performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("DURATION PREVIEW").assertDoesNotExist()
+  }
+
+  @Test
+  fun `universal Android branding in Settings, AutomationCenter, and Chronos User Guide v2_7`() {
+    var screenIndex by mutableStateOf(0)
+    composeTestRule.setContent {
+      MaterialTheme {
+        when (screenIndex) {
+          0 -> SettingsScreen(
+            bufferMinutes = 0,
+            onUpdateBufferMinutes = {}
+          )
+          1 -> com.example.ui.screens.AutomationCenterScreen(
+            isDndGranted = true,
+            isBatteryOptimizationIgnored = false
+          )
+          else -> com.example.ui.components.ChronosArchitectureGuideSheet(
+            anchors = com.example.engine.SchedulerEngine.createDefaultAnchors(360),
+            onDismiss = {}
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithText("Engine & Analytics").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Circadian analytics, voice & routine controls").assertIsDisplayed()
+
+    screenIndex = 1
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("DND, background execution & alarms").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Background Execution Whitelist").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Allow Unrestricted").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Samsung One UI", substring = true).assertDoesNotExist()
+
+    screenIndex = 2
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("chronos_architecture_guide_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Chronos User Guide").assertIsDisplayed()
+    composeTestRule.onNodeWithText("v2.7 • Quick Start").assertIsDisplayed()
+    composeTestRule.onNodeWithText("THE CHRONOS GAZETTE").assertDoesNotExist()
+  }
+
+  @Test
+  fun `settingsScreen historical category drilldown opens task summary list and date-by-date rating history`() {
+    val now = System.currentTimeMillis()
+    val twoDaysAgo = now - 2L * 86_400_000L
+    val dateKey = com.example.model.localDateIsoFromMillis(twoDaysAgo)
+    val record = com.example.ui.AnalyticsSessionEntry(
+      taskId = "archived_sprint_1",
+      taskTitle = "Old Sprint",
+      dateKey = dateKey,
+      scheduledMinutes = 60,
+      earnedMinutesExact = 45.0,
+      ratingPct = 75,
+      taskStartMillis = twoDaysAgo - 3_600_000L,
+      taskEndMillis = twoDaysAgo
+    )
+    val weekSummary = com.example.ui.RangeAnalyticsSummary(
+      range = com.example.ui.screens.AnalyticsTimeRange.WEEK,
+      totalLoggedMinutes = 45,
+      scheduledMinutes = 60,
+      earnedMinutesExact = 45.0,
+      totalSessionsCount = 1,
+      ratedSessionsCount = 1,
+      avgFocusRating = 75,
+      trendDeltaPct = null,
+      categoryItems = listOf(
+        com.example.ui.CategoryAnalyticsItem(
+          category = com.example.ui.screens.ANALYTICS_CATEGORIES.getValue("work"),
+          totalMinutes = 45,
+          scheduledMinutes = 60,
+          earnedMinutesExact = 45.0,
+          sessionsCount = 1,
+          ratedCount = 1,
+          avgRating = 75,
+          percentage = 100f,
+          sessions = listOf(record),
+          taskSummaries = listOf(
+            com.example.ui.AnalyticsTaskSummary(
+              taskId = "archived_sprint_1",
+              taskTitle = "Old Sprint",
+              isDeletedTask = true,
+              sessionsCount = 1,
+              totalScheduledMinutes = 60,
+              totalEarnedMinutesExact = 45.0,
+              avgRatingPct = 75,
+              dateRecords = listOf(record)
+            )
+          )
+        )
+      )
+    )
+
+    composeTestRule.setContent {
+      MaterialTheme {
+        SettingsScreen(
+          bufferMinutes = 0,
+          onUpdateBufferMinutes = {},
+          analyticsSummaries = mapOf(
+            com.example.ui.screens.AnalyticsTimeRange.WEEK to weekSummary
+          )
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("filter_range_week").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("view_mode_progress_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Expand Productive Work bar accordion -> shows Old Sprint summary with Deleted badge
+    composeTestRule.onNode(
+      hasText("Productive Work") and hasText("45m / 1h", substring = true)
+    ).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("category_task_summary_archived_sprint_1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Deleted").assertIsDisplayed()
+
+    // Tap task summary -> drills into date-by-date rating history with Back button
+    composeTestRule.onNodeWithTag("category_task_summary_archived_sprint_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("inspected_task_history_back_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("All tasks").assertIsDisplayed()
+
+    // Tap Back -> returns to category task list
+    composeTestRule.onNodeWithTag("inspected_task_history_back_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("category_task_summary_archived_sprint_1").assertIsDisplayed()
   }
 }
 

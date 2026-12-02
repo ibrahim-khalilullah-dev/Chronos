@@ -11,6 +11,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Anchor
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
@@ -144,6 +147,7 @@ import androidx.core.view.ViewCompat
 import com.example.model.RoutineDay
 import com.example.model.RoutineTask
 import com.example.model.TaskType
+import com.example.model.formatAnalyticsDuration
 import com.example.service.AutomationManager
 import com.example.service.RoutineAutomationService
 import com.example.ui.theme.AnchorGradientStart
@@ -580,20 +584,24 @@ fun TaskModalBottomSheet(
     }
   }
 
-  // Lazy TTS Engine Setup (uses applicationContext; only initialized when preview explicitly requested)
+  // Pre-warmed TTS Engine Setup (uses applicationContext; binds configured sys engine when selected)
   val modalAudioManager = remember(appContext) {
     appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
   }
+  val mainHandler = remember { Handler(Looper.getMainLooper()) }
   var modalAudioFocusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
   var ttsInstance by remember { mutableStateOf<TextToSpeech?>(null) }
   var isTtsReady by remember { mutableStateOf(false) }
   var isBengaliVoiceReady by remember { mutableStateOf(true) }
   var isSpeakingVoicePreview by remember { mutableStateOf(false) }
   var activeVoiceUtteranceId by remember { mutableStateOf<String?>(null) }
-  var ttsRequested by remember { mutableStateOf(false) }
+  var ttsRequested by remember { mutableStateOf(true) }
   var pendingVoicePreview by remember { mutableStateOf<Triple<String, Float, String>?>(null) }
+  var ttsRetryRunnable by remember { mutableStateOf<Runnable?>(null) }
 
   val stopPreviewPlayback: () -> Unit = {
+    ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    ttsRetryRunnable = null
     try {
       ttsInstance?.stop()
     } catch (_: Exception) {}
@@ -612,9 +620,45 @@ fun TaskModalBottomSheet(
     }
   }
 
-  DisposableEffect(appContext, ttsRequested) {
+  fun dispatchTtsSpeechWithRetry(
+    tts: TextToSpeech,
+    msg: String,
+    vol: Float,
+    uttId: String,
+    isDisposed: () -> Boolean = { false }
+  ) {
+    ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+    ttsRetryRunnable = null
+    AutomationManager.configureAlarmTtsAttributes(tts)
+    AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
+    modalAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(modalAudioManager)
+    val effectiveVol = vol.coerceIn(0f, 1f)
+    val params = AutomationManager.createTtsVolumeParams(effectiveVol)
+    isSpeakingVoicePreview = true
+    activeVoiceUtteranceId = uttId
+    val status = AutomationManager.speakWithAutoDetect(tts, msg, activeVoicePresetId, params, uttId)
+    if (status == TextToSpeech.ERROR) {
+      val retry = Runnable {
+        if (!isDisposed() && ttsInstance === tts && isTtsReady) {
+          val retryStatus = AutomationManager.speakWithAutoDetect(tts, msg, activeVoicePresetId, params, uttId)
+          if (retryStatus == TextToSpeech.ERROR) {
+            isSpeakingVoicePreview = false
+            activeVoiceUtteranceId = null
+            AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
+            modalAudioFocusRequest = null
+          }
+        }
+      }
+      ttsRetryRunnable = retry
+      mainHandler.postDelayed(retry, 180L)
+    }
+  }
+
+  DisposableEffect(appContext, ttsRequested, activeVoicePresetId) {
     if (!ttsRequested) {
       onDispose {
+        ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        ttsRetryRunnable = null
         AutomationManager.clearActivePreviewStop(stopPreviewPlayback)
         AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
         modalAudioFocusRequest = null
@@ -623,84 +667,108 @@ fun TaskModalBottomSheet(
       var currentTts: TextToSpeech? = null
       var triedGoogleTtsFallback = false
       var disposed = false
+      val configuredSysEngine = AutomationManager.parseSysVoiceId(activeVoicePresetId)?.first
 
       val progressListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
-          isSpeakingVoicePreview = true
-          activeVoiceUtteranceId = utteranceId
+          val baseId = utteranceId?.substringBefore("_seg_")
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = true
+              if (baseId != null) {
+                activeVoiceUtteranceId = baseId
+              }
+            }
+          }
         }
 
         override fun onDone(utteranceId: String?) {
-          if (activeVoiceUtteranceId == null || activeVoiceUtteranceId == utteranceId) {
-            isSpeakingVoicePreview = false
-            activeVoiceUtteranceId = null
-            AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
-            modalAudioFocusRequest = null
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed && (activeVoiceUtteranceId == null || activeVoiceUtteranceId == utteranceId)) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
+              modalAudioFocusRequest = null
+            }
           }
         }
 
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
-          isSpeakingVoicePreview = false
-          activeVoiceUtteranceId = null
-          AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
-          modalAudioFocusRequest = null
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
+              modalAudioFocusRequest = null
+            }
+          }
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {
-          isSpeakingVoicePreview = false
-          activeVoiceUtteranceId = null
-          AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
-          modalAudioFocusRequest = null
+          if (utteranceId != null && utteranceId.contains("_seg_")) return
+          mainHandler.post {
+            if (!disposed) {
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
+              AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
+              modalAudioFocusRequest = null
+            }
+          }
         }
       }
 
       fun createTts(enginePackage: String? = null) {
         var created: TextToSpeech? = null
         val listener = TextToSpeech.OnInitListener { status ->
-          if (disposed) {
-            try {
-              created?.shutdown()
-            } catch (_: Exception) {}
-            return@OnInitListener
-          }
-          val active = created ?: currentTts
-          if (status == TextToSpeech.SUCCESS && active != null) {
-            val bnAvailable = AutomationManager.isBengaliTtsAvailable(active)
-            if (!bnAvailable && !triedGoogleTtsFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
+          mainHandler.post {
+            if (disposed) {
+              try {
+                created?.shutdown()
+              } catch (_: Throwable) {}
+              return@post
+            }
+            val active = created ?: currentTts
+            if (status == TextToSpeech.SUCCESS && active != null) {
+              val bnAvailable = AutomationManager.isBengaliTtsAvailable(active)
+              if (configuredSysEngine == null &&
+                !bnAvailable &&
+                !triedGoogleTtsFallback &&
+                AutomationManager.hasGoogleTtsEngine(appContext)
+              ) {
+                triedGoogleTtsFallback = true
+                try {
+                  active.shutdown()
+                } catch (_: Throwable) {}
+                createTts("com.google.android.tts")
+                return@post
+              }
+              AutomationManager.configureAlarmTtsAttributes(active)
+              AutomationManager.applyTtsLanguage(active, "", activeVoicePresetId)
+              active.setOnUtteranceProgressListener(progressListener)
+              currentTts = active
+              ttsInstance = active
+              isBengaliVoiceReady = bnAvailable
+              isTtsReady = true
+              pendingVoicePreview?.let { (msg, vol, uttId) ->
+                pendingVoicePreview = null
+                dispatchTtsSpeechWithRetry(active, msg, vol, uttId) { disposed }
+              }
+            } else if (!triedGoogleTtsFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
               triedGoogleTtsFallback = true
               try {
-                active.shutdown()
-              } catch (_: Exception) {}
+                active?.shutdown()
+              } catch (_: Throwable) {}
               createTts("com.google.android.tts")
-              return@OnInitListener
-            }
-            AutomationManager.configureAlarmTtsAttributes(active)
-            AutomationManager.applyTtsLanguage(active, "", activeVoicePresetId)
-            active.setOnUtteranceProgressListener(progressListener)
-            currentTts = active
-            ttsInstance = active
-            isBengaliVoiceReady = bnAvailable
-            isTtsReady = true
-            pendingVoicePreview?.let { (msg, vol, uttId) ->
+            } else {
+              isBengaliVoiceReady = false
+              isTtsReady = false
+              isSpeakingVoicePreview = false
+              activeVoiceUtteranceId = null
               pendingVoicePreview = null
-              AutomationManager.configureAlarmTtsAttributes(active)
-              AutomationManager.applyTtsLanguage(active, msg, activeVoicePresetId)
-              AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
-              modalAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(modalAudioManager)
-              val effectiveVol = vol.coerceIn(0f, 1f)
-              active.speak(msg, TextToSpeech.QUEUE_FLUSH, AutomationManager.createTtsVolumeParams(effectiveVol), uttId)
             }
-          } else if (!triedGoogleTtsFallback && AutomationManager.hasGoogleTtsEngine(appContext)) {
-            triedGoogleTtsFallback = true
-            try {
-              active?.shutdown()
-            } catch (_: Exception) {}
-            createTts("com.google.android.tts")
-          } else {
-            isBengaliVoiceReady = false
-            isTtsReady = false
-            pendingVoicePreview = null
           }
         }
         created = try {
@@ -709,19 +777,23 @@ fun TaskModalBottomSheet(
           } else {
             TextToSpeech(appContext, listener)
           }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
           null
         }
         if (created != null) {
-          created.setOnUtteranceProgressListener(progressListener)
+          try {
+            created.setOnUtteranceProgressListener(progressListener)
+          } catch (_: Throwable) {}
           currentTts = created
           ttsInstance = created
         }
       }
 
-      createTts(null)
+      createTts(configuredSysEngine)
       onDispose {
         disposed = true
+        ttsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        ttsRetryRunnable = null
         isSpeakingVoicePreview = false
         activeVoiceUtteranceId = null
         pendingVoicePreview = null
@@ -733,23 +805,20 @@ fun TaskModalBottomSheet(
         try {
           currentTts?.stop()
           currentTts?.shutdown()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         try {
           activeRingtone?.stop()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
       }
     }
   }
 
   val speakVoicePreview: (String, Float, String) -> Unit = { msg, vol, utteranceId ->
+    isSpeakingVoicePreview = true
+    activeVoiceUtteranceId = utteranceId
     val activeTts = ttsInstance
     if (activeTts != null && isTtsReady) {
-      AutomationManager.configureAlarmTtsAttributes(activeTts)
-      AutomationManager.applyTtsLanguage(activeTts, msg, activeVoicePresetId)
-      AutomationManager.abandonTransientAlarmAudioFocus(modalAudioManager, modalAudioFocusRequest)
-      modalAudioFocusRequest = AutomationManager.requestTransientAlarmAudioFocus(modalAudioManager)
-      val effectiveVol = vol.coerceIn(0f, 1f)
-      activeTts.speak(msg, TextToSpeech.QUEUE_FLUSH, AutomationManager.createTtsVolumeParams(effectiveVol), utteranceId)
+      dispatchTtsSpeechWithRetry(activeTts, msg, vol, utteranceId)
     } else {
       pendingVoicePreview = Triple(msg, vol, utteranceId)
       ttsRequested = true
@@ -1094,8 +1163,8 @@ fun TaskModalBottomSheet(
       val validationError = when {
         pool < 2 -> "Total routine pool must be at least 2 minutes."
         p1Dur < 1 || p2Dur < 1 -> "Both Session 1 and Session 2 must be at least 1 minute."
-        part1SafetyFloor > p1Dur -> "Session 1 safety floor (${part1SafetyFloor}m) cannot exceed Session 1 duration (${p1Dur}m)."
-        part2SafetyFloor > p2Dur -> "Session 2 safety floor (${part2SafetyFloor}m) cannot exceed Session 2 duration (${p2Dur}m)."
+        part1SafetyFloor > p1Dur -> "Session 1 safety floor (${formatAnalyticsDuration(part1SafetyFloor)}) cannot exceed Session 1 duration (${formatAnalyticsDuration(p1Dur)})."
+        part2SafetyFloor > p2Dur -> "Session 2 safety floor (${formatAnalyticsDuration(part2SafetyFloor)}) cannot exceed Session 2 duration (${formatAnalyticsDuration(p2Dur)})."
         else -> null
       }
       if (validationError != null) {
@@ -1354,11 +1423,11 @@ fun TaskModalBottomSheet(
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = when {
-                  isSlot1 -> "Slot 1: Reverse Sleep Settings"
-                  isSlot5 -> "Slot 5: Elastic Rubber Buffer"
-                  isAnchor -> "Anchor Slot $slotNum"
-                  isEditing -> "Edit Routine Task"
-                  else -> "New Routine Task"
+                  isSlot1 -> "Edit Sleep"
+                  isSlot5 -> "Edit Break"
+                  isAnchor -> "Edit Anchor"
+                  isEditing -> "Edit Task"
+                  else -> "New Task"
                 },
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -1366,35 +1435,36 @@ fun TaskModalBottomSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
-              Text(
-                text = "GALAXY ONE UI ENGINE",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp,
-                color = Color(0xFF94A3B8)
-              )
             }
           }
 
           Spacer(modifier = Modifier.width(8.dp))
 
           if (isAnchor) {
-            // Subtle Glowing Badge for Anchors
+            val anchorDomain = RoutineDomainPalette.anchor
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF3B82F6).copy(alpha = 0.15f))
-                .border(BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f)), RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(CircleShape)
+                .background(anchorDomain.containerColor(false))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
-              Text(
-                text = "ANCHOR",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = Color(0xFFA5B4FC)
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(
+                  imageVector = anchorDomain.vectorIcon,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(11.dp)
+                )
+                Text(
+                  text = anchorDomain.title,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color.White
+                )
+              }
             }
           } else {
             // Header Pill Controls (Mutually Exclusive: Priority vs Split; Split locked when editing an existing Fluid Twin)
@@ -1511,6 +1581,10 @@ fun TaskModalBottomSheet(
             slotNum = slotNum ?: 1,
             isSlot1 = isSlot1,
             isSlot5 = isSlot5,
+            slot2StartMinute = slot2StartMinute,
+            slot5FormattedStart = initialTask?.formattedStartTime ?: "",
+            slot5FormattedEnd = initialTask?.formattedEndTime ?: "",
+            slot5DurationMinutes = initialTask?.durationMinutes ?: 0,
             title = title,
             onTitleChange = { title = it },
             startHour = startHour,
@@ -1740,7 +1814,7 @@ fun TaskModalBottomSheet(
                   .testTag("modal_active_flex_hint")
               ) {
                 Text(
-                  text = "⚡ Auto-flexed to ${activeFlexedMinutes}m today (Birth duration: ${initialRegularDuration}m preserved)",
+                  text = "⚡ Auto-flexed to ${formatAnalyticsDuration(activeFlexedMinutes)} today (Birth duration: ${formatAnalyticsDuration(initialRegularDuration)} preserved)",
                   color = Color(0xFFFCD34D),
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold
@@ -1755,7 +1829,7 @@ fun TaskModalBottomSheet(
             // ==============================================================
             LuxuryVoiceStudioCard(
               title = "Voice Announcement",
-              subtitle = "Hardware speech synthesis at start trigger",
+              subtitle = "Spoken alerts at start & end",
               accentColor = Color(0xFF10B981),
               playTint = Color(0xFF10B981),
               isVoiceEnabled = isVoiceEnabled,
@@ -2968,6 +3042,10 @@ private fun AnchorEditSection(
   slotNum: Int,
   isSlot1: Boolean,
   isSlot5: Boolean,
+  slot2StartMinute: Int = 300,
+  slot5FormattedStart: String = "",
+  slot5FormattedEnd: String = "",
+  slot5DurationMinutes: Int = 0,
   title: String,
   onTitleChange: (String) -> Unit,
   startHour: Int,
@@ -3232,7 +3310,7 @@ private fun AnchorEditSection(
       // Friday Voice Announcement Card
       LuxuryVoiceStudioCard(
         title = "Friday Voice Announcement",
-        subtitle = "Hardware speech synthesis at start trigger",
+        subtitle = "Spoken alerts at start & end",
         accentColor = Color(0xFF10B981),
         playTint = Color(0xFF6EE7B7),
         isVoiceEnabled = isVoiceEnabled,
@@ -3262,35 +3340,14 @@ private fun AnchorEditSection(
       // -----------------------------------------------------------
       // REGULAR DAYS / STANDARD ANCHOR FORM
       // -----------------------------------------------------------
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = "ANCHOR TITLE",
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          fontFamily = FontFamily.Monospace,
-          letterSpacing = 1.sp,
-          color = Color(0xFF94A3B8)
-        )
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(accentColor.copy(alpha = 0.15f))
-            .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-          Text(
-            text = "SLOT $slotNum",
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = accentLight
-          )
-        }
-      }
+      Text(
+        text = "ANCHOR TITLE",
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
+        letterSpacing = 1.sp,
+        color = Color(0xFF94A3B8)
+      )
 
       Spacer(modifier = Modifier.height(8.dp))
 
@@ -3355,7 +3412,18 @@ private fun AnchorEditSection(
         )
       }
 
-      // Slot 1 Sleep Duration Numeric Box & Target Sleep Quota (without REVERSE BEDTIME CALCULATION box)
+      // Slot 5 Auto Schedule Summary Box
+      if (isSlot5) {
+        Spacer(modifier = Modifier.height(10.dp))
+        LuxuryBottomSummaryRow(
+          label = "AUTO SCHEDULE",
+          valueText = "$slot5FormattedStart → $slot5FormattedEnd (${formatAnalyticsDuration(slot5DurationMinutes)})",
+          accentColor = Color(0xFFF59E0B),
+          badgeTextColor = Color(0xFFFEF3C7)
+        )
+      }
+
+      // Slot 1 Sleep Duration Numeric Box & Live Sleep Window
       if (isSlot1) {
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -3382,10 +3450,15 @@ private fun AnchorEditSection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val totalSleepMins = durationHours * 60 + durationMins
+        val dur = (durationHours * 60 + durationMins).coerceIn(0, 720)
+        val startMin = ((slot2StartMinute - dur) % 1440 + 1440) % 1440
         LuxuryBottomSummaryRow(
-          label = "TARGET SLEEP QUOTA",
-          valueText = if (totalSleepMins == 0) "0h 0m (Alert Only)" else "${durationHours}h ${durationMins}m ($totalSleepMins mins)",
+          label = "SLEEP WINDOW",
+          valueText = if (dur == 0) {
+            "${RoutineTask.formatTime(slot2StartMinute)} • Alert Only (0m)"
+          } else {
+            "${RoutineTask.formatTime(startMin)} → ${RoutineTask.formatTime(slot2StartMinute)} (${formatAnalyticsDuration(dur)})"
+          },
           accentColor = Color(0xFF6366F1),
           badgeTextColor = Color(0xFFA5B4FC)
         )
@@ -3397,7 +3470,7 @@ private fun AnchorEditSection(
       // Voice Message Announcement Card with inline TTS preview
       LuxuryVoiceStudioCard(
         title = "Voice Announcement",
-        subtitle = "Hardware speech synthesis at start trigger",
+        subtitle = "Spoken alerts at start & end",
         accentColor = accentColor,
         playTint = accentLight,
         isVoiceEnabled = isVoiceEnabled,
@@ -5044,7 +5117,7 @@ private fun DualSessionCard(
 
         val sessionEndMinute = ((startHour * 60 + startMinute + sessionDurationTotal) % 1440 + 1440) % 1440
         Text(
-          text = "${durationHours}h ${durationMins}m • → ${RoutineTask.formatTime(sessionEndMinute)}",
+          text = "${formatAnalyticsDuration(sessionDurationTotal)} • → ${RoutineTask.formatTime(sessionEndMinute)}",
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold,
           fontFamily = FontFamily.Monospace,
@@ -5150,7 +5223,7 @@ private fun DualSessionCard(
       if (isSafetyFloorExceeded) {
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-          text = "Safety floor (${safetyFloor}m) exceeds Session $sessionNumber duration (${sessionDurationTotal}m)",
+          text = "Safety floor (${formatAnalyticsDuration(safetyFloor)}) exceeds Session $sessionNumber duration (${formatAnalyticsDuration(sessionDurationTotal)})",
           color = Color(0xFFFCA5A5),
           fontSize = 11.sp,
           fontWeight = FontWeight.Medium

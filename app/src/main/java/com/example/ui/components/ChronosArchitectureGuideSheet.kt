@@ -149,17 +149,17 @@ fun ChronosArchitectureGuideSheet(
           Spacer(modifier = Modifier.width(8.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "THE CHRONOS GAZETTE",
+              text = "Chronos User Guide",
               fontSize = 22.sp,
               fontWeight = FontWeight.Black,
               fontFamily = FontFamily.Serif,
-              letterSpacing = 1.5.sp,
+              letterSpacing = 0.5.sp,
               color = Color(0xFFF8FAFC)
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "VOL. XVIII • CHRONOS USER GUIDE (v2.6)",
-              fontSize = 9.sp,
+              text = "v2.7 • Quick Start",
+              fontSize = 10.sp,
               fontWeight = FontWeight.Bold,
               fontFamily = FontFamily.Monospace,
               letterSpacing = 0.5.sp,
@@ -197,7 +197,7 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-          text = "YOUR DAILY SCHEDULE AT A GLANCE",
+          text = "Your Daily Routine, Simply Organized",
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
           fontFamily = FontFamily.Serif,
@@ -208,7 +208,7 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-          text = "A concise guide to setting fixed daily anchors, fitting flexible tasks around them, managing alerts and focus ratings, and editing routines in bulk.",
+          text = "Set fixed daily anchors, fit flexible tasks and split sessions around them, customize voice alerts, and review your focus history—all privately offline.",
           fontSize = 12.sp,
           fontStyle = FontStyle.Italic,
           color = Color(0xFF94A3B8),
@@ -225,15 +225,15 @@ fun ChronosArchitectureGuideSheet(
         EditorialArticleCard(
           dispatchNumber = "SECTION 01",
           title = "The 7 Daily Anchors",
-          lead = "Fixed daily checkpoints that organize your day",
+          lead = "Fixed checkpoints that frame your day",
           icon = Icons.Default.Lock,
           accentColor = AnchorGradientStart
         ) {
           Text(
-            text = "• All 7 slots share the unified Anchor category and never get pushed aside by regular tasks.\n" +
-              "• Slot 1 (Sleep) calculates your bedtime backwards from Slot 2's wake-up time.\n" +
-              "• Slot 3 includes a separate Friday Jumu'ah schedule without changing Saturday–Thursday.\n" +
-              "• Slot 5 (Break) always auto-spans the gap between Slot 4's end and Slot 6's start (at least 15m).",
+            text = "• Seven Anchors stay pinned in place under the Anchor category and never get pushed aside by regular tasks.\n" +
+              "• Sleep (Slot 1) calculates bedtime backwards from your Slot 2 wake-up time, and marks your logical day boundary—overnight tasks stay smoothly attached to the same day until Sleep begins.\n" +
+              "• Midday Anchor (Slot 3) includes an independent Friday Jumu'ah schedule without changing Saturday–Thursday.\n" +
+              "• Break (Slot 5) automatically stretches across the gap between Slot 4 and Slot 6 (at least 15m).",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp
@@ -254,14 +254,14 @@ fun ChronosArchitectureGuideSheet(
               slot = 1,
               task = anchor1,
               defaultTitle = "Sleep",
-              role = "Sleep target • Bedtime adjusts automatically from Slot 2's start time.",
+              role = "Sleep window & logical day end • Bedtime adjusts backwards from Slot 2's wake-up time.",
               accent = SleepGradientStart
             )
             NewspaperAnchorRow(
               slot = 2,
               task = anchor2,
               defaultTitle = "Fajr",
-              role = "Morning anchor • Sets your wake-up baseline for Slot 1.",
+              role = "Morning anchor • Sets the wake-up baseline for your Sleep window.",
               accent = AnchorGradientStart
             )
             NewspaperAnchorRow(
@@ -275,28 +275,28 @@ fun ChronosArchitectureGuideSheet(
               slot = 4,
               task = anchor4,
               defaultTitle = "Asr",
-              role = "Afternoon anchor • Marks the start boundary for Slot 5.",
+              role = "Afternoon anchor • Marks the start boundary for your Break (Slot 5).",
               accent = AnchorGradientStart
             )
             NewspaperAnchorRow(
               slot = 5,
               task = anchor5,
               defaultTitle = "Break",
-              role = "Auto-span break • Automatically fills the space between Slot 4 and Slot 6.",
+              role = "Auto-scheduled break • Spans the space between Slot 4 and Slot 6.",
               accent = ElasticGradientStart
             )
             NewspaperAnchorRow(
               slot = 6,
               task = anchor6,
               defaultTitle = "Maghrib",
-              role = "Evening anchor • Marks the end boundary for Slot 5.",
+              role = "Evening anchor • Marks the end boundary for your Break (Slot 5).",
               accent = AnchorGradientStart
             )
             NewspaperAnchorRow(
               slot = 7,
               task = anchor7,
               defaultTitle = "Isha",
-              role = "Night anchor • Prepares your evening wind-down before sleep.",
+              role = "Night anchor • Prepares your evening wind-down before Sleep.",
               accent = AnchorGradientStart
             )
           }
@@ -305,20 +305,20 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(18.dp))
 
         // ==============================================================
-        // 4. SECTION 2: TASKS, REMINDERS & SPLIT SESSIONS
+        // 4. SECTION 2: TASKS, 0M REMINDERS & FLUID SPLITS
         // ==============================================================
         EditorialArticleCard(
           dispatchNumber = "SECTION 02",
           title = "Tasks, 0m Reminders & Fluid Splits",
-          lead = "Flexible scheduling for work, habits, and quick alerts",
+          lead = "Flexible scheduling with cooperative overflow rescue",
           icon = Icons.AutoMirrored.Filled.CallSplit,
           accentColor = Color(0xFF8B5CF6)
         ) {
           Text(
-            text = "• Timed Tasks & Priority: Normal tasks adapt smoothly into open gaps. Priority tasks stay strictly inside their chosen anchor window and show in Overflow if that window is full.\n" +
-              "• Flexibility & Rest Buffer: Add 0–30m flexibility so tight tasks can shorten slightly to fit, plus an optional 0–30m rest gap afterward.\n" +
-              "• 0m Reminders: Zero-duration tasks trigger a quick alert at their exact time without blocking the timeline, and can optionally auto-delete after 1–365 days.\n" +
-              "• Fluid Split Twins: Link two sessions under one shared time pool so expanding one session trims the other while respecting each part's safety floor.",
+            text = "• Normal & Priority Tasks: Normal tasks glide cleanly into open gaps. Priority tasks hold their chosen time window; if a window gets tight, cooperative overflow rescue helps trim or shift neighbor gaps before moving tasks to Overflow.\n" +
+              "• Flexibility & Rest Gap: Give tasks 0–30m flexibility so they can shorten slightly when needed, plus an optional 0–30m rest gap afterward.\n" +
+              "• 0m Reminders: Zero-duration tasks fire at an exact minute without taking timeline space and can optionally auto-delete after 1–365 days.\n" +
+              "• Fluid Split Twins & Confirmation: Link two sessions in a shared time pool so lengthening one trims the other down to its safety floor. Confirm new changes in a 3-button bar (Save, Discard, or Smart Auto-Place).",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp
@@ -328,20 +328,20 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(18.dp))
 
         // ==============================================================
-        // 5. SECTION 3: DRAG SCHEDULING & PAUSE CONTROLS
+        // 5. SECTION 3: TIMELINE GESTURES & ROUTINE CONTROLS
         // ==============================================================
         EditorialArticleCard(
           dispatchNumber = "SECTION 03",
           title = "Timeline Gestures & Routine Controls",
-          lead = "Move, swap, park, or pause tasks effortlessly",
+          lead = "Adjust, reorder, park, or pause any session",
           icon = Icons.Default.SwapVert,
           accentColor = Color(0xFF38BDF8)
         ) {
           Text(
-            text = "• Sideways Time Scrub: Drag a task card left or right to slide its start time minute-by-minute while live gap pills show remaining free time.\n" +
-              "• Drag to Reorder or Swap: Drag vertically to move a task, or hover over the center of another timed card to swap both slots.\n" +
-              "• Hold / Park Shelf: Drop any task into the top Hold tray to set it aside temporarily, then auto-place or restore it later.\n" +
-              "• Preview & 3-Mode Pause: Schedule changes enter a preview bar before saving. In Engine, pause any task for Today, N Days, or Indefinitely without deleting it.",
+            text = "• Sideways Time Scrub: Drag a task left or right to slide its start time minute-by-minute while live gap pills show open space.\n" +
+              "• Drag to Move or Swap: Drag vertically to reposition a task, or hold over the center of another timed card to swap both slots.\n" +
+              "• Hold Tray: Drop any task into the top Hold tray to set it aside temporarily, then auto-place or restore it anytime.\n" +
+              "• 3-Mode Pause & Trash: Pause tasks for Today, N Days, or Indefinitely in Engine without deleting them, or recover deleted tasks from Trash.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp
@@ -351,20 +351,19 @@ fun ChronosArchitectureGuideSheet(
         Spacer(modifier = Modifier.height(18.dp))
 
         // ==============================================================
-        // 6. SECTION 4: ALERTS, DND & FOCUS ANALYTICS
+        // 6. SECTION 4: DYNAMIC VOICE STUDIO, AUTO DND & ANALYTICS
         // ==============================================================
         EditorialArticleCard(
           dispatchNumber = "SECTION 04",
-          title = "Voice Alerts, Auto DND & Focus Analytics",
-          lead = "Reliable reminders and progress tracking",
+          title = "Dynamic Voice Studio, Auto DND & Focus Analytics",
+          lead = "Clear spoken alerts, quiet focus, and full history",
           icon = Icons.Default.Star,
           accentColor = Color(0xFFF59E0B)
         ) {
           Text(
-            text = "• Start & End Voice Prompts: Tasks and anchors can speak custom start and ending voice messages on the alarm channel even if media volume is muted.\n" +
-              "• Instant Hardware Mute: Press the Power button or Volume keys anytime to silence active voice playback immediately.\n" +
-              "• Auto Do Not Disturb: Timed tasks and anchors can enable DND automatically on start (or after a 0–25m delay) and release it when the session ends.\n" +
-              "• Focus Ratings & 90-Day Analytics: Rate completed sessions from 0% to 100% (editable for 24h, catch-up for 7 days) to track earned hours and category trends in Settings.",
+            text = "• Dynamic Voice Studio: Pick from 12 studio personas or any offline voice installed on your device (auto-switching across Bangla, English, and more). Tap play anytime to preview, and press Power or Volume keys to mute immediately.\n" +
+              "• Auto Do Not Disturb: Timed tasks and anchors can enable Priority DND at start (or after a 0–25m delay) and restore normal sound when finished.\n" +
+              "• Unlimited Focus Analytics: Rate completed sessions from 0% to 100% (editable for 24h, catch-up for 7 days). All focus ratings and completed sessions are kept permanently—tap any category to see per-task totals and date-by-date history.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp
@@ -379,14 +378,14 @@ fun ChronosArchitectureGuideSheet(
         EditorialArticleCard(
           dispatchNumber = "SECTION 05",
           title = "Bulk Terminal & Storage Backup",
-          lead = "Tag-free pipe editing and safe folder backups",
+          lead = "Fast pipe-line editing and portable folder backups",
           icon = Icons.Default.Code,
           accentColor = Color(0xFF06B6D4)
         ) {
           Text(
-            text = "• Form-Order Pipe Syntax (v2.6): Write clean positional lines matching the manual form ([Priority] | [Category] | Title | Start Time | ...), with 4 field-label quick-insert templates and 0m/Timed/Split/Anchor directives.\n" +
-              "• Live Backup Export & Smart Compact: Tap Backup in the Bulk Terminal header to export editable lines, or use Compact on the Timeline whenever gaps or overflow can be optimized.\n" +
-              "• Folder Backup & Restore: Pick any storage folder in Automation Center to back up and restore your anchors, tasks, and rating history across devices or reinstalls.",
+            text = "• Pipe-Syntax Terminal: Add or edit routines in bulk using clean positional lines matching the manual form, with 4 quick-insert templates for 0m reminders, timed tasks, split twins, and anchors.\n" +
+              "• Live Export & Smart Compact: Tap Backup in the Bulk Terminal to export your live routine as editable lines, or tap Compact on the Timeline to optimize tight gaps.\n" +
+              "• Storage Folder Vault: Choose a Documents or Chronos folder in Automation Center to back up and restore your anchors, tasks, voice choice, and complete focus history across devices.",
             color = TextSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp
@@ -401,7 +400,7 @@ fun ChronosArchitectureGuideSheet(
         HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E293B))
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "CHRONOS ROUTINE SYSTEM v2.6 • 100% OFFLINE & PRIVATE",
+          text = "CHRONOS ROUTINE SYSTEM v2.7 • 100% OFFLINE & PRIVATE",
           fontSize = 9.sp,
           fontFamily = FontFamily.Monospace,
           color = Color(0xFF64748B),
